@@ -18,6 +18,7 @@ extends Control
 
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const PlayerScript := preload("res://scripts/player.gd")  # read speed constants for the summary
+const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
 
 ## Display-only kit stats for the summary panel (gameplay values live in weapon_manager.gd).
 const KIT_INFO := {
@@ -577,8 +578,8 @@ func _on_host_pressed() -> void:
 
 
 func _on_join_code_pressed() -> void:
-	var code: String = RoomCodeClient.normalize_code(_room_code_edit.text)
-	if not RoomCodeClient.is_valid_code(code):
+	var code: String = RoomCodeClientScript.normalize_code(_room_code_edit.text)
+	if not RoomCodeClientScript.is_valid_code(code):
 		_set_status("Enter a room code like S7-4829 (or just 4829).", STATUS_ERROR)
 		return
 	_room_code_edit.text = code

@@ -51,8 +51,10 @@ var players: Dictionary = {}
 ## this on _ready() so it can explain why the player was kicked back to the menu.
 var last_disconnect_reason: String = ""
 
+const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
+
 ## Milestone 6: HTTP helper that registers / looks up S7-XXXX room codes.
-var room_client: RoomCodeClient
+var room_client: RoomCodeClientScript
 
 ## True when this process was launched with `-- --dedicated-server` (headless host that
 ## does not play). A dedicated server never adds itself to `players`, so no avatar spawns.
@@ -79,7 +81,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 	# Milestone 6: room-code client lives as our child so it survives scene changes.
-	room_client = RoomCodeClient.new()
+	room_client = RoomCodeClientScript.new()
 	room_client.name = "RoomCodeClient"
 	add_child(room_client)
 	room_client.room_created.connect(_on_room_created)
