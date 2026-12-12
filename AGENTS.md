@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: Milestone 1 starter scaffold (Godot 4.3+, GDScript).
+Status: **v0.1.0** — Milestones 1–4 complete (Godot 4.3+, GDScript). Ready for playtesting before Milestone 5 (Multiplayer).
 
 ## Key documents
 

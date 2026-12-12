@@ -52,14 +52,14 @@ func _ready() -> void:
 	_build_arena_geometry()
 	_build_wreckage_props()
 	_build_warning_lights()
-	_spawn_pickups()
-	_spawn_bots()
-	_spawn_player()
-
-	# Shared MatchManager contract: the arena is ready, start the round.
+	# Start the match before spawning bots so their register_combatant() calls persist on the scoreboard.
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("start_match"):
 		mm.start_match()
+
+	_spawn_pickups()
+	_spawn_bots()
+	_spawn_player()
 
 
 ## Public API for player.gd: safe respawn positions around Sector 7 Ruins.
