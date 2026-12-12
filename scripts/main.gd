@@ -10,6 +10,11 @@ extends Control
 ## Milestone 5A: a third "MULTIPLAYER (LAN / LOCALHOST)" column lets players HOST or JOIN
 ## a match over ENet (see scripts/network_manager.gd). Once in a lobby it shows a live
 ## roster, a host-only START MATCH button, and LEAVE LOBBY.
+##
+## Milestone 6B: the same column adds Internet Room Codes. HOST MATCH also asks the room
+## server (Matchmaker URL) for a code like S7-4829, shown in the lobby with a COPY CODE
+## button; friends type it into Room Code and press JOIN BY CODE. If the room server is
+## offline, hosting still works on LAN / direct IP — only the code is missing.
 
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const PlayerScript := preload("res://scripts/player.gd")  # read speed constants for the summary
@@ -55,6 +60,13 @@ var _start_btn: Button
 var _waiting_label: Label
 var _leave_btn: Button
 var _status_label: Label
+# Milestone 6B room-code widgets
+var _room_code_edit: LineEdit       # joiner types S7-XXXX (or just XXXX)
+var _join_code_btn: Button
+var _matchmaker_edit: LineEdit      # bound to GameConfig.room_server_url
+var _room_banner: PanelContainer    # lobby: "ROOM CODE: S7-XXXX" + COPY CODE
+var _room_code_label: Label
+var _copy_code_btn: Button
 
 
 func _ready() -> void:
@@ -69,6 +81,8 @@ func _ready() -> void:
 	NetworkManager.connection_succeeded.connect(_on_connection_succeeded)
 	NetworkManager.connection_failed.connect(_on_connection_failed)
 	NetworkManager.server_disconnected.connect(_on_server_disconnected)
+	NetworkManager.room_code_ready.connect(_on_room_code_ready)
+	NetworkManager.room_code_failed.connect(_on_room_code_failed)
 
 	# Explain why we landed back here if the host dropped us mid-match.
 	if NetworkManager.last_disconnect_reason != "":
@@ -312,6 +326,7 @@ func _apply_selections_to_config() -> void:
 	GameConfig.starting_primary = "MP5" if _primary_btn.selected == 1 else "AR-15"
 	var callsign: String = _callsign_edit.text.strip_edges()
 	GameConfig.player_name = callsign if callsign != "" else "OPERATOR"
+	_apply_matchmaker_url()
 
 
 ## Restores the selectors from GameConfig so returning to the menu keeps your choices.
@@ -320,6 +335,7 @@ func _load_selections_from_config() -> void:
 	_skin_btn.select(1 if GameConfig.character_skin == "Biomech Infiltrator" else 0)
 	_primary_btn.select(1 if GameConfig.starting_primary == "MP5" else 0)
 	_callsign_edit.text = GameConfig.player_name
+	_matchmaker_edit.text = GameConfig.room_server_url
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
 
 
@@ -358,7 +374,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	margin.add_child(vbox)
 
 	var header := Label.new()
-	header.text = "MULTIPLAYER (LAN / LOCALHOST)"
+	header.text = "MULTIPLAYER (LAN / ROOM CODE)"
 	header.add_theme_font_size_override("font_size", 17)
 	header.add_theme_color_override("font_color", Color(0.6, 0.68, 0.76))
 	vbox.add_child(header)
@@ -416,8 +432,39 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_join_btn.pressed.connect(_on_join_pressed)
 	btn_row.add_child(_join_btn)
 
+	# --- Milestone 6B: join by room code ---
+	var code_label := Label.new()
+	code_label.text = "Room Code (from the host):"
+	_setup_box.add_child(code_label)
+
+	var code_row := HBoxContainer.new()
+	code_row.add_theme_constant_override("separation", 6)
+	_setup_box.add_child(code_row)
+
+	_room_code_edit = LineEdit.new()
+	_room_code_edit.placeholder_text = "S7-XXXX"
+	_room_code_edit.max_length = 7
+	_room_code_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_room_code_edit.text_submitted.connect(func(_t: String): _on_join_code_pressed())
+	code_row.add_child(_room_code_edit)
+
+	_join_code_btn = Button.new()
+	_join_code_btn.text = "JOIN BY CODE"
+	_join_code_btn.pressed.connect(_on_join_code_pressed)
+	code_row.add_child(_join_code_btn)
+
+	var mm_label := Label.new()
+	mm_label.text = "Matchmaker URL (room-code server):"
+	_setup_box.add_child(mm_label)
+
+	_matchmaker_edit = LineEdit.new()
+	_matchmaker_edit.text = GameConfig.room_server_url
+	_matchmaker_edit.placeholder_text = "http://127.0.0.1:8787"
+	_matchmaker_edit.text_changed.connect(func(_t: String): _apply_matchmaker_url())
+	_setup_box.add_child(_matchmaker_edit)
+
 	var hint := Label.new()
-	hint.text = "Host uses the Port field. Same PC: join 127.0.0.1.\nLAN: join the host's local IP (e.g. 192.168.x.x)."
+	hint.text = "Host uses the Port field and gets a room code if the matchmaker is online.\nSame PC: join 127.0.0.1. LAN: join the host's local IP (e.g. 192.168.x.x)."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", Color(0.5, 0.56, 0.64))
@@ -439,6 +486,26 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_lobby_header.add_theme_font_size_override("font_size", 18)
 	_lobby_header.add_theme_color_override("font_color", Color(0.85, 0.93, 1.0))
 	_lobby_box.add_child(_lobby_header)
+
+	# Milestone 6B: bold, copyable room-code banner (only while a code is active).
+	_room_banner = PanelContainer.new()
+	_lobby_box.add_child(_room_banner)
+	var banner_row := HBoxContainer.new()
+	banner_row.add_theme_constant_override("separation", 8)
+	_room_banner.add_child(banner_row)
+	_room_code_label = Label.new()
+	_room_code_label.add_theme_font_size_override("font_size", 22)
+	_room_code_label.add_theme_color_override("font_color", Color(0.45, 0.95, 0.6))
+	_room_code_label.add_theme_color_override("font_outline_color", Color(0.05, 0.2, 0.1))
+	_room_code_label.add_theme_constant_override("outline_size", 4)  # faux-bold
+	_room_code_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	_room_code_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_room_code_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	banner_row.add_child(_room_code_label)
+	_copy_code_btn = Button.new()
+	_copy_code_btn.text = "COPY CODE"
+	_copy_code_btn.pressed.connect(_on_copy_code_pressed)
+	banner_row.add_child(_copy_code_btn)
 
 	var roster_panel := PanelContainer.new()
 	roster_panel.custom_minimum_size = Vector2(0, 170)
@@ -475,7 +542,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.add_theme_font_size_override("font_size", 15)
 	vbox.add_child(_status_label)
-	_set_status("Offline. Host a match or join one by IP.", STATUS_INFO)
+	_set_status("Offline. Host a match, or join by room code or IP.", STATUS_INFO)
 
 	return panel
 
@@ -497,13 +564,60 @@ func _on_host_pressed() -> void:
 		_set_status("Invalid port. Enter a number from 1 to 65535 (default 7777).", STATUS_ERROR)
 		return
 	_apply_selections_to_config()
-	var err: Error = NetworkManager.host_game(port)
+	# Hosts the ENet match right away, then asks the matchmaker for a room code in the
+	# background. If the matchmaker is offline we just stay a normal LAN host.
+	var err: Error = NetworkManager.host_with_room_code(port)
 	if err == ERR_CANT_CREATE or err == ERR_ALREADY_IN_USE:
 		_set_status("Could not host: port %d is already in use (is another window already hosting?)." % port, STATUS_ERROR)
 	elif err != OK:
 		_set_status("Could not host on port %d: %s" % [port, error_string(err)], STATUS_ERROR)
 	else:
-		_set_status("Hosting on port %d. Friends join your IP on this port." % port, STATUS_OK)
+		_set_status("Hosting on port %d. Requesting room code..." % port, STATUS_OK)
+	_refresh_lobby()
+
+
+func _on_join_code_pressed() -> void:
+	var code: String = RoomCodeClient.normalize_code(_room_code_edit.text)
+	if not RoomCodeClient.is_valid_code(code):
+		_set_status("Enter a room code like S7-4829 (or just 4829).", STATUS_ERROR)
+		return
+	_room_code_edit.text = code
+	_apply_selections_to_config()
+	_join_code_btn.disabled = true  # re-enabled when the lookup / connection resolves
+	NetworkManager.join_by_room_code(code)
+	_set_status("Looking up room %s ..." % code, STATUS_INFO)
+
+
+## Copies the Matchmaker URL field into GameConfig (blank = default local server).
+func _apply_matchmaker_url() -> void:
+	if _matchmaker_edit == null:
+		return
+	var url: String = _matchmaker_edit.text.strip_edges()
+	GameConfig.room_server_url = url if url != "" else "http://127.0.0.1:8787"
+
+
+func _on_copy_code_pressed() -> void:
+	if GameConfig.active_room_code == "":
+		return
+	DisplayServer.clipboard_set(GameConfig.active_room_code)
+	_set_status("Copied %s to clipboard. Send it to your friends!" % GameConfig.active_room_code, STATUS_OK)
+
+
+func _on_room_code_ready(code: String) -> void:
+	_set_status("Room code %s is live. Friends press JOIN BY CODE (port %d must be reachable)." % [
+		code, _read_port()], STATUS_OK)
+	_refresh_lobby()
+
+
+func _on_room_code_failed(reason: String) -> void:
+	_join_code_btn.disabled = false
+	if NetworkManager.is_multiplayer_active() and NetworkManager.is_host():
+		# Hosting itself succeeded — only the code is missing. Never treat this as fatal.
+		var port: int = _read_port()
+		_set_status("Hosting LAN on port %d (Room server offline — friends can still join by IP).\n%s" % [
+			port if port > 0 else NetworkManager.DEFAULT_PORT, reason], STATUS_INFO)
+	else:
+		_set_status("Join by code failed: %s" % reason, STATUS_ERROR)
 	_refresh_lobby()
 
 
@@ -544,11 +658,13 @@ func _on_bots_toggled(pressed: bool) -> void:
 
 
 func _on_connection_succeeded() -> void:
+	_join_code_btn.disabled = false
 	_set_status("Connected! Waiting in lobby.", STATUS_OK)
 	_refresh_lobby()
 
 
 func _on_connection_failed(reason: String) -> void:
+	_join_code_btn.disabled = false
 	_set_status("Connection failed: %s" % reason, STATUS_ERROR)
 	_refresh_lobby()
 
@@ -578,6 +694,10 @@ func _refresh_lobby() -> void:
 	_waiting_label.visible = in_lobby and not is_host
 	_bots_check.disabled = in_lobby and not is_host
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
+
+	var room_code: String = GameConfig.active_room_code
+	_room_banner.visible = in_lobby and is_host and room_code != ""
+	_room_code_label.text = "ROOM CODE: %s" % room_code
 
 	if not in_lobby:
 		return
