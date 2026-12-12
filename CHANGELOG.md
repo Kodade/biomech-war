@@ -7,8 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Planned
-- **v0.1.8–v0.1.9:** Co-op Wave Survival, Bot Difficulty Presets & Gamepad/Controller Support.
+- **v0.1.9:** Bot Difficulty Presets (Recruit / Veteran / Terminator) & Gamepad/Controller Support.
 - **v0.2.0:** Zero-config internet multiplayer (WebRTC NAT traversal or public dedicated servers).
+
+## [0.1.8] - 2026-12-12
+
+### Added
+- **Co-op Wave Survival Mode (`scripts/wave_director.gd`, `scripts/match_manager.gd`, `scripts/game_config.gd`, `scripts/main.gd`)**:
+  - New **Co-op Wave Survival (10 Waves)** game mode playable solo or 2–8 player multiplayer across all 4 arenas (`Sector 7 Ruins`, `Foundry 09`, `Sub-Level Bio-Vault`, `Deadlock Bridge`), plus `--mode coop` for dedicated servers.
+  - Shared **Squad Lives** pool (replenished `+1` every wave cleared) and **6-second Resupply Intermissions** that heal all surviving operators (`+40 HP`, `+25 Armor`) between waves.
+  - Lifetime **Best Wave** stat persisted to `user://profile.cfg` and displayed in the Start Menu Operator Profile card.
+- **Escalating Biomech Enemy Tiers & Boss Waves (`scripts/biomech_bot.gd`)**:
+  - **T-800 Standard**, **T-850 Enforcer** (1.18× scale, 175 HP / 90 Armor, 4-round bursts), and **T-900 Juggernaut Boss** (1.42× scale, 380 HP / 180 Armor, 5-round heavy plasma bursts) deployed on **Wave 5 Boss Wave** and **Wave 10 Final Assault**.
+- **Co-op Wave HUD (`scripts/hud.gd`)**:
+  - Top-center live **WAVE X / 10 | HOSTILES | SQUAD LIVES** bar (and intermission countdown) plus animated center-screen **Wave / Boss Warning** banners.
 
 ## [0.1.7] - 2026-12-12
 

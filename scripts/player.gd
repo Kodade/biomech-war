@@ -48,6 +48,7 @@ var _last_attack_headshot: bool = false
 var _fp_sleeves: Node3D  # cosmetic first-person forearms (Milestone 3B)
 var _dead: bool = false
 var _respawn_timer: float = 0.0
+var _coop_can_respawn: bool = true
 var _last_killer_name: String = "BIOMECH"
 var _paused: bool = false
 var _match_ended: bool = false
@@ -91,6 +92,10 @@ func _is_tdm() -> bool:
 	return GameConfig.has_method("is_tdm") and bool(GameConfig.call("is_tdm"))
 
 
+func _is_coop() -> bool:
+	return GameConfig.has_method("is_coop") and bool(GameConfig.call("is_coop"))
+
+
 func _is_friendly_fire() -> bool:
 	var raw_ff: Variant = GameConfig.get("friendly_fire")
 	if raw_ff is bool:
@@ -109,6 +114,9 @@ func _get_node_team(node: Node) -> String:
 
 
 func _resolve_team_id() -> void:
+	if _is_coop():
+		team_id = "resistance"
+		return
 	if not _is_tdm():
 		team_id = ""
 		return
@@ -410,13 +418,14 @@ func _process(delta: float) -> void:
 		var hip_offset: Vector3 = weapon_manager.get("_hip_pos") if "_hip_pos" in weapon_manager else FP_HIP_POS
 		_fp_sleeves.transform = weapon_manager.transform * Transform3D(Basis.IDENTITY, -hip_offset)
 
-	# 3-second respawn countdown while eliminated
+	# 3-second respawn countdown while eliminated (disabled in Co-op when squad lives are exhausted)
 	if _dead and not _match_ended:
-		_respawn_timer -= delta
-		if _respawn_timer <= 0.0:
-			_respawn()
-		elif hud != null:
-			hud.show_respawn_banner(_last_killer_name, _respawn_timer)
+		if not _is_coop() or _coop_can_respawn:
+			_respawn_timer -= delta
+			if _respawn_timer <= 0.0:
+				_respawn()
+			elif hud != null:
+				hud.show_respawn_banner(_last_killer_name, _respawn_timer)
 
 	# Broadcast local player transform & state ~20 Hz in multiplayer
 	if _is_multiplayer():
@@ -607,6 +616,10 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	if _dead or _match_ended:
 		return
 
+	# Co-op Survival: always ignore friendly fire between human players.
+	if _is_coop() and attacker != null and attacker != self and attacker.is_in_group("player"):
+		return
+
 	# Friendly-fire guard in TDM: ignore damage from teammates unless friendly fire is enabled.
 	if team_id != "" and not _is_friendly_fire() and attacker != null and attacker != self:
 		var attacker_team: String = _get_node_team(attacker)
@@ -699,6 +712,7 @@ func _apply_local_damage(
 func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = "ELIMINATION") -> void:
 	_dead = true
 	_respawn_timer = RESPAWN_DELAY
+	_coop_can_respawn = true
 	_last_killer_name = killer_name
 	GameConfig.deaths += 1
 	velocity = Vector3.ZERO
@@ -712,10 +726,19 @@ func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = 
 	if _flashlight != null:
 		_flashlight.visible = false
 
-	if hud != null:
-		hud.show_respawn_banner(_last_killer_name, _respawn_timer)
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if _is_coop() and mm != null and mm.has_method("consume_squad_life"):
+		_coop_can_respawn = bool(mm.call("consume_squad_life"))
 
-	var mm := get_node_or_null("/root/MatchManager")
+	if hud != null:
+		if _is_coop() and not _coop_can_respawn:
+			if hud.has_method("show_eliminated_no_lives"):
+				hud.call("show_eliminated_no_lives", _last_killer_name)
+			else:
+				hud.show_toast("SQUAD LIVES EXHAUSTED", 4.0)
+		else:
+			hud.show_respawn_banner(_last_killer_name, _respawn_timer)
+
 	if _is_multiplayer():
 		# Immediately notify remote peers so our rig collapses without waiting for the next tick.
 		_broadcast_state()
@@ -731,6 +754,8 @@ func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = 
 func _respawn() -> void:
 	var mm := get_node_or_null("/root/MatchManager")
 	if _match_ended or (mm != null and not mm.is_match_active()):
+		return
+	if _is_coop() and not _coop_can_respawn:
 		return
 
 	_dead = false
@@ -867,6 +892,36 @@ func _apply_local_flashbang(origin: Vector3, intensity: float) -> void:
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null:
 		am.play_flashbang(final_intensity)
+
+
+## Co-op Wave Survival: heals living operators between waves up to max 100 HP / 100 Armor.
+func heal_between_waves(hp_gain: float, armor_gain: float) -> void:
+	if _dead or _match_ended:
+		return
+	if _is_multiplayer() and not is_local_authority():
+		_rpc_heal_between_waves.rpc_id(peer_id, hp_gain, armor_gain)
+		return
+	_apply_wave_heal(hp_gain, armor_gain)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_heal_between_waves(hp_gain: float, armor_gain: float) -> void:
+	if not is_local_authority():
+		return
+	_apply_wave_heal(hp_gain, armor_gain)
+
+
+func _apply_wave_heal(hp_gain: float, armor_gain: float) -> void:
+	if _dead or _match_ended:
+		return
+	hp = minf(100.0, hp + maxf(0.0, hp_gain))
+	armor = minf(100.0, armor + maxf(0.0, armor_gain))
+	if hud != null:
+		hud.update_vitals(hp, armor)
+		hud.show_toast("RESUPPLIED: +%d HP / +%d ARMOR" % [int(hp_gain), int(armor_gain)], 2.5)
+	var am: Node = get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("play_pickup"):
+		am.call("play_pickup", "vest")
 
 
 func collect_pickup(pickup_type: String) -> bool:

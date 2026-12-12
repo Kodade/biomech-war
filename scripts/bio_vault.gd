@@ -29,6 +29,7 @@ extends Node3D
 const PlayerScene := preload("res://scenes/player.tscn")
 const BotScene := preload("res://scenes/biomech_bot.tscn")
 const PickupScript := preload("res://scripts/pickup.gd")
+const WaveDirectorScript := preload("res://scripts/wave_director.gd")
 
 const HALF_SIZE: float = 24.0
 const CEILING_Y: float = 4.5
@@ -641,13 +642,6 @@ func _add_pickup(pos: Vector3, p_type: int, idx: int) -> void:
 
 
 func _spawn_bots() -> void:
-	# In multiplayer, only spawn Biomech AI bots if include_bots_in_mp is enabled.
-	if _is_multiplayer():
-		var raw_include: Variant = GameConfig.get("include_bots_in_mp")
-		var include_bots: bool = bool(raw_include) if raw_include != null else false
-		if not include_bots:
-			return
-
 	# Each entry: [name, spawn position, patrol waypoints (world space)].
 	# Every straight leg was checked against walls, doorways, racks, tubes and crates.
 	var bot_spawns := [
@@ -674,6 +668,27 @@ func _spawn_bots() -> void:
 			Vector3(-21, 0, 0),
 		]],
 	]
+
+	# Co-op Wave Survival: skip static bots and launch the 10-wave WaveDirector.
+	if _is_coop():
+		var bot_spawn_points: Array[Vector3] = []
+		var patrol_routes: Array = []
+		for raw_info in bot_spawns:
+			var info_arr: Array = raw_info as Array
+			bot_spawn_points.append(info_arr[1] as Vector3)
+			patrol_routes.append(info_arr[2])
+		var director: Node = WaveDirectorScript.new()
+		director.name = "WaveDirector"
+		add_child(director)
+		director.call("setup", bot_spawn_points, patrol_routes, self)
+		return
+
+	# In multiplayer, only spawn Biomech AI bots if include_bots_in_mp is enabled.
+	if _is_multiplayer():
+		var raw_include: Variant = GameConfig.get("include_bots_in_mp")
+		var include_bots: bool = bool(raw_include) if raw_include != null else false
+		if not include_bots:
+			return
 	var is_tdm: bool = _is_tdm()
 	var tdm_assignments: Array[Dictionary] = []
 	if is_tdm:
@@ -701,6 +716,10 @@ func _spawn_bots() -> void:
 
 func _is_tdm() -> bool:
 	return GameConfig.has_method("is_tdm") and bool(GameConfig.call("is_tdm"))
+
+
+func _is_coop() -> bool:
+	return GameConfig.has_method("is_coop") and bool(GameConfig.call("is_coop"))
 
 
 func _get_local_player_team() -> String:
@@ -784,10 +803,11 @@ func _build_tdm_bot_assignments(total_bots: int) -> Array[Dictionary]:
 
 func _spawn_player() -> void:
 	var is_tdm: bool = _is_tdm()
+	var is_coop: bool = _is_coop()
 	if not _is_multiplayer():
 		# Solo mode: one local player at the back of the north server lab.
 		var player := PlayerScene.instantiate()
-		player.team_id = _get_local_player_team() if is_tdm else ""
+		player.team_id = "resistance" if is_coop else (_get_local_player_team() if is_tdm else "")
 		player.position = _player_spawn_points[0]
 		add_child(player)
 		_register_combatant_safe("YOU", player.team_id)
@@ -816,7 +836,9 @@ func _spawn_player() -> void:
 			player.display_name = String(info.get("name", "Player %d" % pid))
 		player.remote_gender = String(info.get("gender", "Man"))
 		player.remote_skin = String(info.get("skin", "Human Resistance"))
-		if is_tdm:
+		if is_coop:
+			player.team_id = "resistance"
+		elif is_tdm:
 			var p_team: String = "resistance" if idx % 2 == 0 else "biomech"
 			if nm.has_method("get_player_team"):
 				var raw_t: Variant = nm.call("get_player_team", pid)
