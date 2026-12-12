@@ -1,4 +1,8 @@
+![BioMech War — Sector 7 · 2029](assets/brand/social/github-social-1280x640.png)
+
 # BioMech War
+
+**[Website & Downloads](https://biomechwar.kodade.com/) · [Documentation](https://biomechwar.kodade.com/docs/) · [Releases](https://github.com/Kodade/biomech-war/releases)**
 
 A gritty, Terminator-inspired biomechanical first-person shooter built in **Godot 4** as a hands-on project to learn game development and AI-assisted coding.
 

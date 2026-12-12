@@ -18,7 +18,7 @@
    - **Windows:** `winget install GodotEngine.GodotEngine`
 2. **Clone the repository:**
    ```bash
-   git clone https://github.com/ContractorKeith/biomech-war.git
+   git clone https://github.com/Kodade/biomech-war.git
    cd biomech-war
    ```
 3. **Launch the game:**

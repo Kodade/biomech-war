@@ -8,7 +8,7 @@
 set -euo pipefail
 
 TAG="${1:-v0.1.3}"
-REPO="${GITHUB_REPO:-ContractorKeith/biomech-war}"
+REPO="${GITHUB_REPO:-Kodade/biomech-war}"
 IDENTITY="${APPLE_SIGN_IDENTITY:-Developer ID Application: Keith Bloemendaal (7J7BA9AK78)}"
 WORK_DIR="$(mktemp -d /tmp/biomech-sign.XXXXXX)"
 trap 'rm -rf "$WORK_DIR"' EXIT
