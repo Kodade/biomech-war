@@ -282,10 +282,7 @@ func _rpc_sync_bot(pos: Vector3, yaw: float, speed: float, stunned: bool, dead_s
 		_body_shape.set_deferred("disabled", true)
 		_head_shape.set_deferred("disabled", true)
 		rig.play_death_collapse()
-		get_tree().create_timer(CORPSE_TIME).timeout.connect(func():
-			if is_instance_valid(self) and _dead:
-				visible = false
-		)
+		_schedule_hide_corpse()
 	elif not dead_state and _dead:
 		_dead = false
 		global_position = pos
@@ -777,11 +774,33 @@ func _die(
 		if attacker and attacker.has_method("notify_kill"):
 			attacker.notify_kill(bot_name)
 
-	get_tree().create_timer(CORPSE_TIME).timeout.connect(func():
-		if is_instance_valid(self) and _dead:
-			visible = false
-	)
-	get_tree().create_timer(RESPAWN_DELAY).timeout.connect(_respawn)
+	_schedule_hide_corpse()
+	var respawn_timer := Timer.new()
+	respawn_timer.one_shot = true
+	respawn_timer.wait_time = RESPAWN_DELAY
+	respawn_timer.autostart = true
+	respawn_timer.timeout.connect(_on_respawn_timer.bind(respawn_timer))
+	add_child(respawn_timer)
+
+
+func _schedule_hide_corpse() -> void:
+	var hide_timer := Timer.new()
+	hide_timer.one_shot = true
+	hide_timer.wait_time = CORPSE_TIME
+	hide_timer.autostart = true
+	hide_timer.timeout.connect(_on_hide_corpse.bind(hide_timer))
+	add_child(hide_timer)
+
+
+func _on_hide_corpse(t: Timer) -> void:
+	t.queue_free()
+	if _dead:
+		visible = false
+
+
+func _on_respawn_timer(t: Timer) -> void:
+	t.queue_free()
+	_respawn()
 
 
 func _respawn() -> void:

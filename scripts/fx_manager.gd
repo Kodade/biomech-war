@@ -72,12 +72,14 @@ static func spawn_impact_sparks(parent: Node, pos: Vector3, normal: Vector3, is_
 	var light_tween := light.create_tween()
 	light_tween.tween_property(light, "light_energy", 0.0, 0.09 if is_metal else 0.06)
 
-	# Auto-free container after particles finish
-	var cleanup_delay := particles.lifetime + 0.18
-	parent.get_tree().create_timer(cleanup_delay).timeout.connect(func() -> void:
-		if is_instance_valid(root):
-			root.queue_free()
-	)
+	# Auto-free container using a child Timer so it cancels cleanly if the scene changes
+	var cleanup_delay: float = particles.lifetime + 0.18
+	var cleanup_timer := Timer.new()
+	cleanup_timer.one_shot = true
+	cleanup_timer.wait_time = cleanup_delay
+	cleanup_timer.autostart = true
+	cleanup_timer.timeout.connect(root.queue_free)
+	root.add_child(cleanup_timer)
 
 
 ## Spawns a layered explosion effect: expanding shockwave sphere, bright flash light,
@@ -165,8 +167,10 @@ static func spawn_explosion_fx(parent: Node, pos: Vector3, radius: float) -> voi
 	root.add_child(sparks)
 	sparks.emitting = true
 
-	# Auto-free container after all sub-effects complete
-	parent.get_tree().create_timer(0.75).timeout.connect(func() -> void:
-		if is_instance_valid(root):
-			root.queue_free()
-	)
+	# Auto-free container using a child Timer so it cancels cleanly if the scene changes
+	var cleanup_timer := Timer.new()
+	cleanup_timer.one_shot = true
+	cleanup_timer.wait_time = 0.75
+	cleanup_timer.autostart = true
+	cleanup_timer.timeout.connect(root.queue_free)
+	root.add_child(cleanup_timer)

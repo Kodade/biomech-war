@@ -239,17 +239,26 @@ func _handle_reload() -> void:
 	if am != null:
 		am.play_reload()
 	_emit_state()
-	var slot_at_start := current_slot
-	get_tree().create_timer(w["reload_time"]).timeout.connect(func():
-		if not _reloading or current_slot != slot_at_start:
-			return
-		var needed: int = w["mag_size"] - w["mag"]
-		var loaded: int = min(needed, w["reserve"])
-		w["mag"] += loaded
-		w["reserve"] -= loaded
-		_reloading = false
-		_emit_state()
-	)
+	var slot_at_start: int = current_slot
+	var reload_timer := Timer.new()
+	reload_timer.one_shot = true
+	reload_timer.wait_time = float(w["reload_time"])
+	reload_timer.autostart = true
+	reload_timer.timeout.connect(_finish_reload.bind(slot_at_start, reload_timer))
+	add_child(reload_timer)
+
+
+func _finish_reload(slot_at_start: int, reload_timer: Timer) -> void:
+	reload_timer.queue_free()
+	if not _reloading or current_slot != slot_at_start:
+		return
+	var w: Dictionary = weapons[current_slot]
+	var needed: int = int(w["mag_size"]) - int(w["mag"])
+	var loaded: int = mini(needed, int(w["reserve"]))
+	w["mag"] = int(w["mag"]) + loaded
+	w["reserve"] = int(w["reserve"]) - loaded
+	_reloading = false
+	_emit_state()
 
 
 func _handle_firing() -> void:

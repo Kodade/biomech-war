@@ -92,10 +92,7 @@ func _on_body_entered(body: Node3D) -> void:
 			_rpc_set_active.rpc(false)
 		else:
 			_set_active(false)
-			get_tree().create_timer(respawn_time).timeout.connect(func():
-				if is_instance_valid(self):
-					_set_active(true)
-			)
+			_schedule_respawn()
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -103,15 +100,27 @@ func _rpc_set_active(state: bool) -> void:
 	_set_active(state)
 	# Host owns the authoritative respawn timer so pickups still respawn if a client disconnects.
 	if not state and _is_multiplayer() and _is_host():
-		_respawn_gen += 1
-		var gen: int = _respawn_gen
-		get_tree().create_timer(respawn_time).timeout.connect(func():
-			if is_instance_valid(self) and not _active and _respawn_gen == gen:
-				if _is_multiplayer():
-					_rpc_set_active.rpc(true)
-				else:
-					_set_active(true)
-		)
+		_schedule_respawn()
+
+
+func _schedule_respawn() -> void:
+	_respawn_gen += 1
+	var gen: int = _respawn_gen
+	var t := Timer.new()
+	t.one_shot = true
+	t.wait_time = respawn_time
+	t.autostart = true
+	t.timeout.connect(_on_respawn_timeout.bind(gen, t))
+	add_child(t)
+
+
+func _on_respawn_timeout(gen: int, t: Timer) -> void:
+	t.queue_free()
+	if not _active and _respawn_gen == gen:
+		if _is_multiplayer():
+			_rpc_set_active.rpc(true)
+		else:
+			_set_active(true)
 
 
 func _set_active(state: bool) -> void:
