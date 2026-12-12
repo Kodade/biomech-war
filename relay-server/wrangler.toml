@@ -1,9 +1,9 @@
-name = "biotechwar-rooms"
+name = "biomechwar-rooms"
 main = "worker.js"
 compatibility_date = "2026-01-01"
 
 routes = [
-  { pattern = "biotechwar.kodade.com", custom_domain = true }
+  { pattern = "biomechwar.kodade.com", custom_domain = true }
 ]
 
 # Run once: npx wrangler kv namespace create ROOMS

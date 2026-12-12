@@ -49,9 +49,9 @@ No router port-forwarding and no cloud server required:
 
 ---
 
-## Option 4: Different Houses Over the Internet — Public `S7-XXXX` Room Codes (`https://biotechwar.kodade.com`)
+## Option 4: Different Houses Over the Internet — Public `S7-XXXX` Room Codes (`https://biomechwar.kodade.com`)
 
-BioMech War ships pre-configured with **`https://biotechwar.kodade.com`** as the default Matchmaker URL so friends don't have to type a server address. You can host it for **$0/month** in either of two ways:
+BioMech War ships pre-configured with **`https://biomechwar.kodade.com`** as the default Matchmaker URL so friends don't have to type a server address. You can host it for **$0/month** in either of two ways:
 
 ### Path A: Ubuntu Home Server + Cloudflare Tunnel (Recommended)
 1. Copy `relay-server/` to `/opt/biomech-war/relay-server` on your Ubuntu server and install the systemd service:
@@ -59,8 +59,8 @@ BioMech War ships pre-configured with **`https://biotechwar.kodade.com`** as the
    sudo cp relay-server/ubuntu/biomech-war-rooms.service /etc/systemd/system/
    sudo systemctl enable --now biomech-war-rooms
    ```
-2. Route `biotechwar.kodade.com` → `http://127.0.0.1:8787` using `relay-server/ubuntu/cloudflared-config.yml` (`cloudflared tunnel route dns <tunnel> biotechwar.kodade.com`).
-3. Verify in a browser: `https://biotechwar.kodade.com/health` returns `{"ok":true,"rooms":0}`.
+2. Route `biomechwar.kodade.com` → `http://127.0.0.1:8787` using `relay-server/ubuntu/cloudflared-config.yml` (`cloudflared tunnel route dns <tunnel> biomechwar.kodade.com`).
+3. Verify in a browser: `https://biomechwar.kodade.com/health` returns `{"ok":true,"rooms":0}`.
 
 ### Path B: Cloudflare Workers + KV (Serverless, $0 Free Tier)
 ```bash
@@ -72,6 +72,6 @@ npx wrangler deploy
 ### Hosting Actual Match Traffic (UDP Port `7777`)
 Forward **UDP port `7777`** on your router to your Ubuntu server (or Host machine), or launch the headless dedicated server:
 ```bash
-godot --headless --path . -- --dedicated-server --port 7777 --room-server https://biotechwar.kodade.com --start-players 2
+godot --headless --path . -- --dedicated-server --port 7777 --room-server https://biomechwar.kodade.com --start-players 2
 ```
 Share the printed **`S7-XXXX`** code with your friends — they paste it into **Room Code** and click **JOIN BY CODE**!

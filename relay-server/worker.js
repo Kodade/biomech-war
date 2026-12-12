@@ -1,5 +1,5 @@
 /**
- * BioMech War — Cloudflare Worker Room-Code Server (biotechwar.kodade.com)
+ * BioMech War — Cloudflare Worker Room-Code Server (biomechwar.kodade.com)
  *
  * Implements the exact same JSON API as relay-server/server.js using Cloudflare
  * Workers + KV (Free tier: 100k reads/day, 1k writes/day, $0/month).
@@ -52,7 +52,7 @@ export default {
       return json({
         ok: true,
         service: "BioMech War Room-Code Server (Cloudflare Worker)",
-        domain: "biotechwar.kodade.com",
+        domain: "biomechwar.kodade.com",
       });
     }
 

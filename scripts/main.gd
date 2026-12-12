@@ -460,7 +460,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 
 	_matchmaker_edit = LineEdit.new()
 	_matchmaker_edit.text = GameConfig.room_server_url
-	_matchmaker_edit.placeholder_text = "https://biotechwar.kodade.com"
+	_matchmaker_edit.placeholder_text = "https://biomechwar.kodade.com"
 	_matchmaker_edit.text_changed.connect(func(_t: String): _apply_matchmaker_url())
 	_setup_box.add_child(_matchmaker_edit)
 
@@ -594,7 +594,7 @@ func _apply_matchmaker_url() -> void:
 	if _matchmaker_edit == null:
 		return
 	var url: String = _matchmaker_edit.text.strip_edges()
-	GameConfig.room_server_url = url if url != "" else "https://biotechwar.kodade.com"
+	GameConfig.room_server_url = url if url != "" else "https://biomechwar.kodade.com"
 
 
 func _on_copy_code_pressed() -> void:

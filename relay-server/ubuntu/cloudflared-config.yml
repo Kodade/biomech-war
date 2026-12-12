@@ -1,11 +1,11 @@
 # Example Cloudflare Tunnel config for Ubuntu home server
 # Save to /etc/cloudflared/config.yml (or merge into your existing tunnel ingress)
-# Then route DNS: cloudflared tunnel route dns <YOUR_TUNNEL_NAME> biotechwar.kodade.com
+# Then route DNS: cloudflared tunnel route dns <YOUR_TUNNEL_NAME> biomechwar.kodade.com
 
 tunnel: REPLACE_WITH_YOUR_TUNNEL_UUID
 credentials-file: /etc/cloudflared/REPLACE_WITH_YOUR_TUNNEL_UUID.json
 
 ingress:
-  - hostname: biotechwar.kodade.com
+  - hostname: biomechwar.kodade.com
     service: http://127.0.0.1:8787
   - service: http_status:404

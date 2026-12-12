@@ -1,5 +1,5 @@
 [Unit]
-Description=BioMech War Room-Code Matchmaker Server (biotechwar.kodade.com)
+Description=BioMech War Room-Code Matchmaker Server (biomechwar.kodade.com)
 After=network.target
 
 [Service]
