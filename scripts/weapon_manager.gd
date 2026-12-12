@@ -5,6 +5,7 @@ extends Node3D
 const RocketScript := preload("res://scripts/projectile_rocket.gd")
 const GrenadeScript := preload("res://scripts/projectile_grenade.gd")
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
+const WeaponModelsScript := preload("res://scripts/weapon_models.gd")
 
 signal weapon_updated(weapon_name: String, mag: int, reserve: int, is_reloading: bool)
 signal hit_confirmed(is_headshot: bool)
@@ -27,8 +28,9 @@ var weapons: Dictionary = {
 		"reload_time": 1.9,
 		"recoil": 0.018,
 		"unlocked": true,
-		"color": Color(0.18, 0.2, 0.22),
-		"size": Vector3(0.08, 0.12, 0.68),
+		"model_id": "ar15",
+		"hip_pos": Vector3(0.24, -0.20, -0.44),
+		"ads_pos": Vector3(0.0, -0.082, -0.28),
 	},
 	2: {
 		"name": "MP5",
@@ -42,8 +44,9 @@ var weapons: Dictionary = {
 		"reload_time": 1.6,
 		"recoil": 0.012,
 		"unlocked": true,
-		"color": Color(0.14, 0.16, 0.19),
-		"size": Vector3(0.075, 0.12, 0.5),
+		"model_id": "mp5",
+		"hip_pos": Vector3(0.23, -0.19, -0.40),
+		"ads_pos": Vector3(0.0, -0.058, -0.26),
 	},
 	3: {
 		"name": "1911 .45",
@@ -57,8 +60,9 @@ var weapons: Dictionary = {
 		"reload_time": 1.3,
 		"recoil": 0.024,
 		"unlocked": true,
-		"color": Color(0.32, 0.34, 0.38),
-		"size": Vector3(0.05, 0.09, 0.28),
+		"model_id": "pistol_1911",
+		"hip_pos": Vector3(0.22, -0.18, -0.38),
+		"ads_pos": Vector3(0.0, -0.052, -0.32),
 	},
 	4: {
 		"name": "RPG-7",
@@ -72,8 +76,9 @@ var weapons: Dictionary = {
 		"reload_time": 2.4,
 		"recoil": 0.06,
 		"unlocked": false,
-		"color": Color(0.24, 0.29, 0.22),
-		"size": Vector3(0.11, 0.11, 0.85),
+		"model_id": "rpg7",
+		"hip_pos": Vector3(0.28, -0.21, -0.44),
+		"ads_pos": Vector3(0.058, -0.068, -0.26),
 	},
 	5: {
 		"name": "FRAG GRENADE",
@@ -87,8 +92,9 @@ var weapons: Dictionary = {
 		"reload_time": 0.4,
 		"recoil": 0.01,
 		"unlocked": true,
-		"color": Color(0.22, 0.36, 0.2),
-		"size": Vector3(0.09, 0.12, 0.09),
+		"model_id": "frag",
+		"hip_pos": Vector3(0.24, -0.22, -0.40),
+		"ads_pos": Vector3(0.14, -0.16, -0.34),
 	},
 	6: {
 		"name": "FLASHBANG",
@@ -102,20 +108,22 @@ var weapons: Dictionary = {
 		"reload_time": 0.4,
 		"recoil": 0.01,
 		"unlocked": true,
-		"color": Color(0.75, 0.82, 0.9),
-		"size": Vector3(0.08, 0.13, 0.08),
+		"model_id": "flashbang",
+		"hip_pos": Vector3(0.24, -0.22, -0.40),
+		"ads_pos": Vector3(0.14, -0.16, -0.34),
 	},
 }
 
 var current_slot: int = 1
 var _cooldown: float = 0.0
 var _reloading: bool = false
-var _viewmodel: MeshInstance3D
+var _viewmodel_root: Node3D
+var _active_muzzle: Node3D = null
 var _muzzle_light: OmniLight3D
 var _muzzle_flash_timer: float = 0.0
-var _hip_pos: Vector3 = Vector3(0.26, -0.22, -0.45)
-var _ads_pos: Vector3 = Vector3(0.0, -0.16, -0.35)
-var _base_pos: Vector3 = Vector3(0.26, -0.22, -0.45)
+var _hip_pos: Vector3 = Vector3(0.24, -0.20, -0.44)
+var _ads_pos: Vector3 = Vector3(0.0, -0.082, -0.28)
+var _base_pos: Vector3 = Vector3(0.24, -0.20, -0.44)
 var _recoil_offset: Vector3 = Vector3.ZERO
 var _recoil_rot: Vector3 = Vector3.ZERO
 var _reload_blend: float = 0.0
@@ -131,8 +139,10 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	else:
 		current_slot = 1
 
-	_viewmodel = MeshInstance3D.new()
-	add_child(_viewmodel)
+	# Container node that holds the active multi-part weapon model (or .glb override)
+	_viewmodel_root = Node3D.new()
+	_viewmodel_root.name = "ViewmodelRoot"
+	add_child(_viewmodel_root)
 
 	# Muzzle flash light attached to the weapon rig (flashes briefly on hitscan fire)
 	_muzzle_light = OmniLight3D.new()
@@ -143,9 +153,9 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	_muzzle_light.visible = false
 	add_child(_muzzle_light)
 
+	_refresh_viewmodel()
 	_base_pos = _hip_pos
 	position = _hip_pos
-	_refresh_viewmodel()
 	_emit_state()
 
 
@@ -296,9 +306,28 @@ func _handle_firing() -> void:
 func _trigger_muzzle_flash() -> void:
 	if _muzzle_light == null:
 		return
+	_sync_muzzle_light_position()
 	_muzzle_light.visible = true
 	_muzzle_light.light_energy = 6.5
 	_muzzle_flash_timer = 0.05
+
+
+func _get_muzzle_world_position() -> Vector3:
+	if _active_muzzle != null and is_instance_valid(_active_muzzle) and _active_muzzle.is_inside_tree():
+		return _active_muzzle.global_position
+	return global_position
+
+
+func _sync_muzzle_light_position() -> void:
+	if _muzzle_light == null:
+		return
+	if _active_muzzle != null and is_instance_valid(_active_muzzle):
+		if is_inside_tree() and _active_muzzle.is_inside_tree():
+			_muzzle_light.position = to_local(_active_muzzle.global_position)
+		else:
+			_muzzle_light.position = _active_muzzle.position
+	else:
+		_muzzle_light.position = Vector3(0.0, 0.04, -0.45)
 
 
 func _fire_hitscan(damage: float, weapon_name: String) -> void:
@@ -344,7 +373,7 @@ func _fire_hitscan(damage: float, weapon_name: String) -> void:
 		# Spawn glowing metal sparks on bots/targets or concrete dust puffs on world geometry
 		FxManagerScript.spawn_impact_sparks(get_tree().current_scene, end_point, hit_normal, is_metal)
 
-	_spawn_tracer(global_position, end_point)
+	_spawn_tracer(_get_muzzle_world_position(), end_point)
 
 
 func _spawn_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
@@ -406,15 +435,27 @@ func resupply_ammo() -> void:
 
 
 func _refresh_viewmodel() -> void:
+	if _viewmodel_root == null:
+		return
+
+	# Remove and free any previously equipped weapon model cleanly
+	for child in _viewmodel_root.get_children():
+		_viewmodel_root.remove_child(child)
+		child.queue_free()
+
 	var w: Dictionary = weapons[current_slot]
-	var box := BoxMesh.new()
-	box.size = w["size"]
-	_viewmodel.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = w["color"]
-	mat.metallic = 0.65
-	mat.roughness = 0.35
-	_viewmodel.material_override = mat
+	var model_id: String = w["model_id"]
+	var model: Node3D = WeaponModelsScript.build_weapon_model(model_id)
+	_viewmodel_root.add_child(model)
+
+	# Locate the model's "Muzzle" Marker3D (also accepts Node3D empties from .glb overrides)
+	var muzzle_node := model.find_child("Muzzle", true, false)
+	_active_muzzle = muzzle_node as Node3D if muzzle_node is Node3D else null
+
+	# Apply per-weapon hip & ADS alignment offsets so optics/sights line up with the crosshair
+	_hip_pos = w["hip_pos"]
+	_ads_pos = w["ads_pos"]
+	_sync_muzzle_light_position()
 
 
 func get_current_weapon_name() -> String:
