@@ -30,6 +30,13 @@ extends Control
 ## v0.1.8: third GAME MODE option, Co-op Wave Survival (10 Waves). While it is selected the
 ## Team picker and Friendly Fire box are hidden (everyone defends as Resistance) and a short
 ## hint explains the mode. CAREER STATS shows BEST WAVE once a Co-op wave has been reached.
+##
+## v0.1.9: BOT DIFFICULTY dropdown (Recruit / Veteran / Terminator) — host-controlled in a
+## lobby and synced live by NetworkManager, saved to user://profile.cfg. Difficulty only
+## tunes Biomech AI bots; human operators stay identical (Fair PvP). The SETTINGS modal adds
+## Gamepad Sensitivity, Stick Deadzone, Invert Look Y and a controller detection status line.
+## `--difficulty recruit|veteran|terminator` on the command line (e.g. with
+## `--dedicated-server`) picks the preset at launch.
 
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const PlayerScript := preload("res://scripts/player.gd")  # read speed constants for the summary
@@ -68,6 +75,8 @@ const SKIN_INFO := {
 const MODE_IDS: Array[String] = ["ffa", "tdm", "coop"]  # v0.1.8: + Co-op Wave Survival
 const COOP_MODE_HINT: String = "All operators defend together vs. 10 escalating Biomech waves"
 const TEAM_IDS: Array[String] = ["resistance", "biomech"]
+## v0.1.9: _difficulty_btn item index -> GameConfig.DIFF_* ID (order must match add_item calls).
+const DIFFICULTY_IDS: Array[String] = ["recruit", "veteran", "terminator"]
 ## Lobby status-line colours.
 const STATUS_INFO := Color(0.6, 0.68, 0.76)
 const STATUS_OK := Color(0.45, 0.95, 0.6)
@@ -86,6 +95,8 @@ var _team_label: Label
 var _team_btn: OptionButton
 var _mode_hint_label: Label  # v0.1.8: Co-op explanation under the Game Mode dropdown
 var _ff_check: CheckBox
+# v0.1.9 bot difficulty widget (host-controlled in a lobby)
+var _difficulty_btn: OptionButton
 
 # Operator Profile panel widgets
 var _preview_rig: CharacterRigScript
@@ -136,6 +147,13 @@ var _volume_value: Label
 var _fov_slider: HSlider
 var _fov_value: Label
 var _fullscreen_check: CheckBox
+# v0.1.9 gamepad settings widgets
+var _pad_sens_slider: HSlider
+var _pad_sens_value: Label
+var _deadzone_slider: HSlider
+var _deadzone_value: Label
+var _invert_y_check: CheckBox
+var _controller_status_label: Label
 ## Debounces profile saves while a slider is dragged or a text field is typed in.
 var _save_timer: Timer
 
@@ -150,6 +168,7 @@ func _ready() -> void:
 	add_child(_save_timer)
 
 	_build_menu()
+	_apply_cli_difficulty()
 	_load_selections_from_config()
 	_refresh_summary()
 	_refresh_career()
@@ -168,6 +187,8 @@ func _ready() -> void:
 	NetworkManager.server_disconnected.connect(_on_server_disconnected)
 	NetworkManager.room_code_ready.connect(_on_room_code_ready)
 	NetworkManager.room_code_failed.connect(_on_room_code_failed)
+	# v0.1.9: keep the Settings controller status line current as pads plug in / out.
+	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 
 	# Explain why we landed back here if the host dropped us mid-match.
 	if NetworkManager.last_disconnect_reason != "":
@@ -334,6 +355,18 @@ func _build_menu() -> void:
 	_ff_check.text = "Friendly Fire"
 	vbox.add_child(_ff_check)
 
+	# v0.1.9: Biomech bot difficulty (host-controlled in a lobby). Bots only — humans are
+	# always identical, so this never touches the Fair PvP invariant.
+	var diff_label := Label.new()
+	diff_label.text = "Bot Difficulty:"
+	vbox.add_child(diff_label)
+
+	_difficulty_btn = OptionButton.new()
+	_difficulty_btn.add_item("Recruit (Easy)")
+	_difficulty_btn.add_item("Veteran (Standard)")
+	_difficulty_btn.add_item("Terminator (Brutal)")
+	vbox.add_child(_difficulty_btn)
+
 	vbox.add_child(HSeparator.new())
 
 	_deploy_btn = Button.new()
@@ -371,6 +404,7 @@ func _build_menu() -> void:
 	_mode_btn.item_selected.connect(_on_mode_selected)
 	_team_btn.item_selected.connect(_on_team_selected)
 	_ff_check.toggled.connect(_on_friendly_fire_toggled)
+	_difficulty_btn.item_selected.connect(_on_difficulty_selected)
 
 	row.add_child(_build_profile_panel())
 	row.add_child(_build_multiplayer_panel())
@@ -633,6 +667,29 @@ func _on_friendly_fire_toggled(pressed: bool) -> void:
 	_refresh_lobby()
 
 
+## v0.1.9: Recruit / Veteran / Terminator. NetworkManager ignores this on lobby clients and
+## syncs it live to everyone when we host. Saved to the profile right away.
+func _on_difficulty_selected(index: int) -> void:
+	if index < 0 or index >= DIFFICULTY_IDS.size():
+		return
+	NetworkManager.set_bot_difficulty(DIFFICULTY_IDS[index])
+	_refresh_lobby()
+	_save_profile_now()
+
+
+## v0.1.9: `--difficulty recruit|veteran|terminator` launch flag (works with or without
+## `--dedicated-server`; NetworkManager also reads it before a dedicated server starts
+## hosting). Not saved to the profile, so a one-off launch doesn't change your default.
+func _apply_cli_difficulty() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	var idx: int = args.find("--difficulty")
+	if idx < 0 or idx + 1 >= args.size():
+		return
+	var diff_arg: String = args[idx + 1].to_lower()
+	if GameConfig.is_valid_difficulty(diff_arg):
+		NetworkManager.set_bot_difficulty(diff_arg)
+
+
 ## v0.1.7: sync the mode / team / friendly-fire widgets with GameConfig (which a lobby host
 ## may have just changed) and lock what this player is not allowed to edit.
 func _refresh_mode_widgets() -> void:
@@ -662,6 +719,13 @@ func _refresh_mode_widgets() -> void:
 	_ff_check.visible = tdm
 	_ff_check.disabled = is_client or not tdm
 	_ff_check.set_pressed_no_signal(GameConfig.friendly_fire)
+
+	# v0.1.9: bot difficulty follows the host in a lobby; clients see it but can't change it.
+	if _difficulty_btn != null:
+		var diff_index: int = maxi(0, DIFFICULTY_IDS.find(GameConfig.bot_difficulty))
+		if _difficulty_btn.selected != diff_index:
+			_difficulty_btn.select(diff_index)
+		_difficulty_btn.disabled = is_client
 
 
 func _on_loadout_changed() -> void:
@@ -1061,8 +1125,9 @@ func _refresh_lobby() -> void:
 		mode_name = "CO-OP WAVE SURVIVAL (10 WAVES)"
 	if GameConfig.is_tdm() and GameConfig.friendly_fire:
 		mode_name += "  -  FRIENDLY FIRE"
-	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s\nMODE: %s" % [
-		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else "", map_name, mode_name]
+	var diff_name: String = GameConfig.get_difficulty_display_name()
+	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s\nMODE: %s\nBOTS: %s" % [
+		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else "", map_name, mode_name, diff_name]
 	_start_btn.disabled = count < 1
 
 	for child in _roster_list.get_children():
@@ -1366,6 +1431,37 @@ func _build_settings_overlay() -> Control:
 	_fullscreen_check.toggled.connect(_on_fullscreen_toggled)
 	vbox.add_child(_fullscreen_check)
 
+	# v0.1.9: gamepad / controller settings.
+	vbox.add_child(HSeparator.new())
+
+	var pad_head := HBoxContainer.new()
+	vbox.add_child(pad_head)
+	var pad_title := Label.new()
+	pad_title.text = "CONTROLLER"
+	pad_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pad_title.add_theme_color_override("font_color", COLOR_ICE)
+	pad_head.add_child(pad_title)
+	_controller_status_label = Label.new()
+	_controller_status_label.add_theme_font_size_override("font_size", 12)
+	if _mono_font != null:
+		_controller_status_label.add_theme_font_override("font", _mono_font)
+	pad_head.add_child(_controller_status_label)
+
+	_pad_sens_value = Label.new()
+	_pad_sens_slider = _add_setting_slider(vbox, "Gamepad Sensitivity", _pad_sens_value,
+		ProfileManager.GAMEPAD_SENS_MIN, ProfileManager.GAMEPAD_SENS_MAX, 0.1)
+	_pad_sens_slider.value_changed.connect(_on_pad_sensitivity_changed)
+
+	_deadzone_value = Label.new()
+	_deadzone_slider = _add_setting_slider(vbox, "Stick Deadzone", _deadzone_value,
+		ProfileManager.DEADZONE_MIN, ProfileManager.DEADZONE_MAX, 0.01)
+	_deadzone_slider.value_changed.connect(_on_deadzone_changed)
+
+	_invert_y_check = CheckBox.new()
+	_invert_y_check.text = "Invert Look Y"
+	_invert_y_check.toggled.connect(_on_invert_y_toggled)
+	vbox.add_child(_invert_y_check)
+
 	vbox.add_child(HSeparator.new())
 
 	var close_btn := Button.new()
@@ -1409,7 +1505,11 @@ func _open_settings() -> void:
 	_volume_slider.set_value_no_signal(roundf(GameConfig.master_volume * 100.0))
 	_fov_slider.set_value_no_signal(GameConfig.base_fov)
 	_fullscreen_check.set_pressed_no_signal(GameConfig.fullscreen)
+	_pad_sens_slider.set_value_no_signal(GameConfig.gamepad_sensitivity)
+	_deadzone_slider.set_value_no_signal(GameConfig.gamepad_deadzone)
+	_invert_y_check.set_pressed_no_signal(GameConfig.invert_y)
 	_refresh_setting_labels()
+	_refresh_controller_status()
 	_settings_overlay.visible = true
 	_sens_slider.grab_focus()
 
@@ -1430,6 +1530,8 @@ func _refresh_setting_labels() -> void:
 	_sens_value.text = "%.4f" % GameConfig.mouse_sensitivity
 	_volume_value.text = "%d%%" % int(roundf(GameConfig.master_volume * 100.0))
 	_fov_value.text = "%d°" % int(roundf(GameConfig.base_fov))
+	_pad_sens_value.text = "%.1fx" % GameConfig.gamepad_sensitivity
+	_deadzone_value.text = "%.2f" % GameConfig.gamepad_deadzone
 
 
 func _on_sensitivity_changed(value: float) -> void:
@@ -1455,3 +1557,39 @@ func _on_fullscreen_toggled(pressed: bool) -> void:
 	GameConfig.fullscreen = pressed
 	ProfileManager.apply_settings()
 	_save_profile_now()
+
+
+## v0.1.9 gamepad settings ------------------------------------------------------
+
+func _on_pad_sensitivity_changed(value: float) -> void:
+	GameConfig.gamepad_sensitivity = clampf(value, ProfileManager.GAMEPAD_SENS_MIN, ProfileManager.GAMEPAD_SENS_MAX)
+	_refresh_setting_labels()
+	_queue_profile_save()
+
+
+func _on_deadzone_changed(value: float) -> void:
+	GameConfig.gamepad_deadzone = clampf(value, ProfileManager.DEADZONE_MIN, ProfileManager.DEADZONE_MAX)
+	_refresh_setting_labels()
+	_queue_profile_save()
+
+
+func _on_invert_y_toggled(pressed: bool) -> void:
+	GameConfig.invert_y = pressed
+	_save_profile_now()
+
+
+func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
+	_refresh_controller_status()
+
+
+## Subtle status line in the Settings modal: is any gamepad plugged in right now?
+func _refresh_controller_status() -> void:
+	if _controller_status_label == null:
+		return
+	var pads: Array[int] = Input.get_connected_joypads()
+	if pads.size() > 0:
+		_controller_status_label.text = "CONTROLLER DETECTED"
+		_controller_status_label.add_theme_color_override("font_color", STATUS_OK)
+	else:
+		_controller_status_label.text = "KEYBOARD + MOUSE"
+		_controller_status_label.add_theme_color_override("font_color", COLOR_MUTED)

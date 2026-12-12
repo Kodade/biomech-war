@@ -52,6 +52,9 @@ var players: Dictionary = {}
 ## together with the roster. Mirrored into GameConfig.game_mode / GameConfig.friendly_fire.
 var game_mode: String = GameConfig.MODE_FFA
 var friendly_fire: bool = false
+## v0.1.9: Biomech bot difficulty preset ("recruit" / "veteran" / "terminator"), decided by
+## the host and synced to every client with the roster. Mirrored into GameConfig.bot_difficulty.
+var bot_difficulty: String = GameConfig.DIFF_VETERAN
 
 ## Human-readable reason for the most recent unexpected disconnect. The main menu reads
 ## this on _ready() so it can explain why the player was kicked back to the menu.
@@ -79,6 +82,8 @@ var _room_request: RoomRequest = RoomRequest.NONE
 func _ready() -> void:
 	# Start in a clean offline state so is_multiplayer_active() is false for Solo play.
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	# v0.1.9: ProfileManager (an earlier autoload) has already restored the saved difficulty.
+	bot_difficulty = GameConfig.bot_difficulty
 
 	# These MultiplayerAPI signals drive the whole Host-and-Join flow.
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -145,6 +150,7 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 	# The host's menu choices become the lobby's mode / friendly-fire settings.
 	game_mode = GameConfig.game_mode
 	friendly_fire = GameConfig.friendly_fire
+	bot_difficulty = GameConfig.bot_difficulty
 	player_list_changed.emit()
 	return OK
 
@@ -232,7 +238,7 @@ func start_multiplayer_match() -> void:
 	var target_scene: String = MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
 	# Make sure everyone has the final roster + bot + map + mode settings before the scene loads.
 	_broadcast_roster()
-	_rpc_load_arena.rpc(target_scene, game_mode, friendly_fire)
+	_rpc_load_arena.rpc(target_scene, game_mode, friendly_fire, bot_difficulty)
 
 
 ## Re-send our profile after the player edits Callsign / Man-Woman / Skin / Primary
@@ -282,6 +288,19 @@ func set_game_mode(mode_id: String) -> void:
 			friendly_fire = false
 		GameConfig.player_team = GameConfig.TEAM_RESISTANCE
 		_force_all_resistance()
+	_broadcast_roster()
+
+
+## v0.1.9: choose the Biomech bot difficulty (GameConfig.DIFF_*). Offline this just stores
+## the choice; the host syncs it live to every client. Clients cannot change it.
+func set_bot_difficulty(diff_id: String) -> void:
+	var id: String = diff_id.to_lower()
+	if not GameConfig.is_valid_difficulty(id):
+		return
+	if is_multiplayer_active() and not multiplayer.is_server():
+		return
+	GameConfig.bot_difficulty = id
+	bot_difficulty = id
 	_broadcast_roster()
 
 
@@ -335,7 +354,7 @@ func get_player_team(peer_id: int) -> String:
 func _broadcast_roster() -> void:
 	if not is_multiplayer_active() or not multiplayer.is_server():
 		return
-	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id, game_mode, friendly_fire)
+	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id, game_mode, friendly_fire, bot_difficulty)
 
 
 # ---------------------------------------------------------------------------
@@ -389,7 +408,8 @@ func _rpc_sync_roster(
 	include_bots: bool,
 	map_id: String = "sector7_ruins",
 	mode_id: String = "ffa",
-	ff_enabled: bool = false
+	ff_enabled: bool = false,
+	diff_id: String = "veteran"
 ) -> void:
 	players = roster.duplicate(true)
 	GameConfig.include_bots_in_mp = include_bots
@@ -398,16 +418,19 @@ func _rpc_sync_roster(
 	else:
 		GameConfig.selected_map_id = MapRegistryScript.DEFAULT_MAP_ID
 	_apply_mode_settings(mode_id, ff_enabled)
+	_apply_difficulty(diff_id)
 	player_list_changed.emit()
 
 
 ## Server -> Everyone: load the selected arena. call_local makes the host load it too.
 @rpc("authority", "call_local", "reliable")
-func _rpc_load_arena(scene_path: String = "", mode_id: String = "ffa", ff_enabled: bool = false) -> void:
+func _rpc_load_arena(scene_path: String = "", mode_id: String = "ffa", ff_enabled: bool = false, diff_id: String = "veteran") -> void:
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
 	# v0.1.7: lock in the final mode / friendly fire / our team before the arena reads them.
 	_apply_mode_settings(mode_id, ff_enabled)
+	# v0.1.9: lock in the host's bot difficulty before any Biomech bot spawns.
+	_apply_difficulty(diff_id)
 	var target_scene: String = scene_path if scene_path != "" else MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
 	# Deferred so we don't swap scenes in the middle of processing network packets.
 	get_tree().call_deferred("change_scene_to_file", target_scene)
@@ -508,6 +531,8 @@ func _on_room_error(message: String) -> void:
 #   --map <ID>             Arena map ID to host (default: sector7_ruins; see map_registry.gd).
 #   --mode <ffa|tdm|coop>  Game mode: Free-For-All (default), Team Deathmatch, or
 #                          Co-op Wave Survival (v0.1.8).
+#   --difficulty <recruit|veteran|terminator>
+#                          Biomech bot difficulty preset (v0.1.9, default: veteran).
 
 func _parse_dedicated_server_args() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -561,6 +586,14 @@ func _parse_dedicated_server_args() -> void:
 					push_warning("[BioMech War] Ignoring unknown --mode '%s'; use ffa, tdm or coop. Using '%s'." % [
 						value, GameConfig.game_mode])
 				i += 1
+			"--difficulty":
+				var diff_arg: String = value.to_lower()
+				if GameConfig.is_valid_difficulty(diff_arg):
+					GameConfig.bot_difficulty = diff_arg
+				else:
+					push_warning("[BioMech War] Ignoring unknown --difficulty '%s'; use recruit, veteran or terminator. Using '%s'." % [
+						value, GameConfig.bot_difficulty])
+				i += 1
 		i += 1
 
 	GameConfig.player_name = "DEDICATED SERVER"
@@ -584,6 +617,7 @@ func _parse_dedicated_server_args() -> void:
 	elif GameConfig.is_coop():
 		mode_desc = "Co-op Wave Survival (%d waves)" % MatchManager.COOP_MAX_WAVES
 	print("[BioMech War] Game mode: %s" % mode_desc)
+	print("[BioMech War] Bot difficulty: %s" % GameConfig.get_difficulty_display_name())
 	print("[BioMech War] LAN address: %s:%d" % [get_local_lan_address(), port])
 	if register_room:
 		print("[BioMech War] Registering room code with %s ..." % GameConfig.room_server_url)
@@ -626,6 +660,7 @@ func _reset_peer() -> void:
 	# Back offline: the lobby settings follow this machine's own menu choices again.
 	game_mode = GameConfig.game_mode
 	friendly_fire = GameConfig.friendly_fire
+	bot_difficulty = GameConfig.bot_difficulty
 
 
 ## Snapshot of this machine's choices from GameConfig.
@@ -655,6 +690,15 @@ func _apply_mode_settings(mode_id: String, ff_enabled: bool) -> void:
 	# v0.1.8: Co-op — we are always Resistance, whatever the roster says.
 	if mode == GameConfig.MODE_COOP:
 		GameConfig.player_team = GameConfig.TEAM_RESISTANCE
+
+
+## v0.1.9: copy the host's bot difficulty into GameConfig (unknown IDs fall back to Veteran).
+func _apply_difficulty(diff_id: String) -> void:
+	var id: String = diff_id.to_lower()
+	if not GameConfig.is_valid_difficulty(id):
+		id = GameConfig.DIFF_VETERAN
+	bot_difficulty = id
+	GameConfig.bot_difficulty = id
 
 
 ## v0.1.8 (server): move every roster entry onto the Resistance side for Co-op.

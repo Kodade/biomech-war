@@ -9,7 +9,7 @@ extends Node
 
 ## Game version shown in the menu badge and compared against GitHub releases by
 ## scripts/update_checker.gd. Keep in sync with export_presets.cfg.
-const APP_VERSION: String = "0.1.8"
+const APP_VERSION: String = "0.1.9"
 
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
@@ -52,6 +52,20 @@ var game_mode: String = MODE_FFA              # MODE_FFA, MODE_TDM or MODE_COOP 
 var player_team: String = TEAM_RESISTANCE     # Our side in Team Deathmatch (ignored in FFA)
 var friendly_fire: bool = false               # TDM: may teammates damage each other?
 
+# v0.1.9 Biomech bot difficulty presets. The host's choice is synced to every client by
+# NetworkManager (exactly like game_mode / selected_map) and read by biomech_bot.gd through
+# get_difficulty_profile(). Difficulty only ever changes AI bots — never human players —
+# so the Fair PvP invariant (identical hitbox / HP / speed for every human) is untouched.
+const DIFF_RECRUIT: String = "recruit"        # Easy: slower, softer, less accurate bots
+const DIFF_VETERAN: String = "veteran"        # Standard: the original v0.1.8 tuning
+const DIFF_TERMINATOR: String = "terminator"  # Brutal: tougher, faster, sharper bots
+var bot_difficulty: String = DIFF_VETERAN     # One of the DIFF_* IDs above
+
+# v0.1.9 gamepad settings (edited in the Start Menu SETTINGS panel, saved by ProfileManager).
+var gamepad_sensitivity: float = 2.6          # Right-stick look speed multiplier (1.0 .. 5.0)
+var gamepad_deadzone: float = 0.16            # Stick deadzone; smaller tilts are ignored (0.05 .. 0.35)
+var invert_y: bool = false                    # Invert vertical look (mouse + right stick)
+
 
 func _ready() -> void:
 	_ensure_input_actions()
@@ -85,6 +99,60 @@ func get_team_color(team_id: String) -> Color:
 	return Color(0.9, 0.93, 0.97)        # neutral off-white
 
 
+## v0.1.9: true for every bot difficulty ID this build understands.
+func is_valid_difficulty(diff_id: String) -> bool:
+	return diff_id == DIFF_RECRUIT or diff_id == DIFF_VETERAN or diff_id == DIFF_TERMINATOR
+
+
+## v0.1.9: "RECRUIT" / "VETERAN" / "TERMINATOR" for HUD + lobby text.
+## An empty diff_id means "the current GameConfig.bot_difficulty".
+func get_difficulty_display_name(diff_id: String = "") -> String:
+	var id: String = diff_id if diff_id != "" else bot_difficulty
+	if id == DIFF_RECRUIT:
+		return "RECRUIT"
+	if id == DIFF_TERMINATOR:
+		return "TERMINATOR"
+	return "VETERAN"
+
+
+## v0.1.9: multipliers a Biomech bot applies to its base stats. 1.0 = original tuning.
+##   hp_mult       bot max health
+##   damage_mult   damage each bot hit deals
+##   spread_mult   aim spread (bigger = less accurate)
+##   reaction_mult time before a bot reacts / opens fire (bigger = slower)
+##   cooldown_mult time between bot shots (bigger = fires less often)
+##   speed_mult    bot movement speed
+## An empty (or unknown) diff_id uses the current GameConfig.bot_difficulty.
+func get_difficulty_profile(diff_id: String = "") -> Dictionary:
+	var id: String = diff_id if diff_id != "" else bot_difficulty
+	if id == DIFF_RECRUIT:
+		return {
+			"hp_mult": 0.78,
+			"damage_mult": 0.65,
+			"spread_mult": 1.55,
+			"reaction_mult": 1.45,
+			"cooldown_mult": 1.35,
+			"speed_mult": 0.88,
+		}
+	if id == DIFF_TERMINATOR:
+		return {
+			"hp_mult": 1.25,
+			"damage_mult": 1.30,
+			"spread_mult": 0.62,
+			"reaction_mult": 0.65,
+			"cooldown_mult": 0.75,
+			"speed_mult": 1.12,
+		}
+	return {
+		"hp_mult": 1.0,
+		"damage_mult": 1.0,
+		"spread_mult": 1.0,
+		"reaction_mult": 1.0,
+		"cooldown_mult": 1.0,
+		"speed_mult": 1.0,
+	}
+
+
 func _ensure_input_actions() -> void:
 	_add_key_action("move_forward", [KEY_W, KEY_UP])
 	_add_key_action("move_back", [KEY_S, KEY_DOWN])
@@ -115,6 +183,32 @@ func _ensure_input_actions() -> void:
 	_add_mouse_action("fire", MOUSE_BUTTON_LEFT)
 	_add_mouse_action("ads", MOUSE_BUTTON_RIGHT)
 
+	# v0.1.9: standard gamepad bindings, added ALONGSIDE the keyboard / mouse events above
+	# (both input methods always work). Right-stick look is read directly by player.gd
+	# using GameConfig.gamepad_sensitivity / gamepad_deadzone / invert_y.
+	_add_joy_axis_action("move_forward", JOY_AXIS_LEFT_Y, -1.0)
+	_add_joy_axis_action("move_back", JOY_AXIS_LEFT_Y, 1.0)
+	_add_joy_axis_action("move_left", JOY_AXIS_LEFT_X, -1.0)
+	_add_joy_axis_action("move_right", JOY_AXIS_LEFT_X, 1.0)
+
+	_add_joy_button_action("jump", JOY_BUTTON_A)
+	_add_joy_button_action("crouch", JOY_BUTTON_B)
+	_add_joy_button_action("sprint", JOY_BUTTON_LEFT_STICK)
+	_add_joy_button_action("reload", JOY_BUTTON_X)
+	_add_joy_button_action("scoreboard", JOY_BUTTON_BACK)
+	_add_joy_button_action("toggle_flashlight", JOY_BUTTON_DPAD_UP)
+	_add_joy_button_action("throw_frag", JOY_BUTTON_DPAD_RIGHT)
+	_add_joy_button_action("throw_flash", JOY_BUTTON_DPAD_LEFT)
+	_add_joy_button_action("throw_smoke", JOY_BUTTON_DPAD_DOWN)
+	# New v0.1.9 actions (gamepad-only for now): cycle weapons + open the pause menu.
+	_add_joy_button_action("weapon_next", JOY_BUTTON_RIGHT_SHOULDER)
+	_add_joy_button_action("weapon_prev", JOY_BUTTON_LEFT_SHOULDER)
+	_add_joy_button_action("pause_menu", JOY_BUTTON_START)
+
+	# Triggers are analog axes: Right Trigger fires, Left Trigger aims down sights.
+	_add_joy_axis_action("fire", JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_add_joy_axis_action("ads", JOY_AXIS_TRIGGER_LEFT, 1.0)
+
 
 func _add_key_action(action_name: String, keys: Array[Key]) -> void:
 	if not InputMap.has_action(action_name):
@@ -131,5 +225,30 @@ func _add_mouse_action(action_name: String, button: MouseButton) -> void:
 		InputMap.add_action(action_name)
 	var ev := InputEventMouseButton.new()
 	ev.button_index = button
+	if not InputMap.action_has_event(action_name, ev):
+		InputMap.action_add_event(action_name, ev)
+
+
+## v0.1.9: bind a gamepad button to an action (creating the action if needed).
+## device = -1 means "any connected controller".
+func _add_joy_button_action(action_name: String, button: JoyButton) -> void:
+	if not InputMap.has_action(action_name):
+		InputMap.add_action(action_name)
+	var ev := InputEventJoypadButton.new()
+	ev.device = -1
+	ev.button_index = button
+	if not InputMap.action_has_event(action_name, ev):
+		InputMap.action_add_event(action_name, ev)
+
+
+## v0.1.9: bind one direction of a gamepad axis (stick or trigger) to an action.
+## axis_value is -1.0 or 1.0: which way the stick / trigger must move to press the action.
+func _add_joy_axis_action(action_name: String, axis: JoyAxis, axis_value: float) -> void:
+	if not InputMap.has_action(action_name):
+		InputMap.add_action(action_name)
+	var ev := InputEventJoypadMotion.new()
+	ev.device = -1
+	ev.axis = axis
+	ev.axis_value = axis_value
 	if not InputMap.action_has_event(action_name, ev):
 		InputMap.action_add_event(action_name, ev)
