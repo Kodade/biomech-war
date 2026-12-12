@@ -135,11 +135,23 @@ Your finished builds appear in `builds/` (which is git-ignored so large binaries
 | **Windows** | `builds/windows/BioMechWar.exe` |
 | **Linux** | `builds/linux/BioMechWar.x86_64` |
 
-### Sending Builds to Your Friend (First-Launch Notes)
+### Signing & Apple Notarization (macOS Releases)
 
-Because indie/hobby builds aren't signed with paid Apple or Microsoft developer certificates, your friend's OS may show a one-time warning:
+Official Kodade macOS releases are signed with `Developer ID Application: Keith Bloemendaal (7J7BA9AK78)` and notarized + stapled with Apple's Notary Service using the shared `kodade-notarize` keychain profile (`scripts/sign_macos_dmg.sh`).
 
-- **macOS (`.dmg`):** Open the `.dmg`, drag `BioMech War.app` to Applications. On first launch, **Right-Click -> Open** (or allow it in *System Settings -> Privacy & Security -> Open Anyway*).
+Once GitHub Actions uploads `BioMechWar-macOS.zip` to a `v*` release, run from your MacBook (where the login keychain is unlocked):
+
+```bash
+./scripts/sign_macos_dmg.sh v0.1.6
+```
+
+This downloads `BioMechWar-macOS.zip`, signs `BioMech War.app` with Hardened Runtime + Godot JIT entitlements, builds and signs `BioMechWar-<tag>-macOS-signed.dmg`, submits it to Apple Notary Service (`--keychain-profile kodade-notarize --wait`), staples the ticket, verifies with `spctl`, and uploads it straight to the GitHub Release.
+
+### First-Launch Notes (Unsigned Local Exports)
+
+For locally exported unsigned test builds:
+
+- **macOS (`.dmg`):** Official releases from `https://biomechwar.kodade.com/#download` are signed and notarized (open directly with zero Gatekeeper warnings). For local unsigned exports, use *Right-Click -> Open* or *System Settings -> Privacy & Security -> Open Anyway*.
 - **Windows (`.exe`):** Because `embed_pck=true` is enabled, `BioMechWar.exe` is a single self-contained file! If Windows SmartScreen pops up, click **More info -> Run anyway**.
 - **Linux (`.x86_64`):** Run `chmod +x BioMechWar.x86_64 && ./BioMechWar.x86_64`.
 

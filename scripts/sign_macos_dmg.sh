@@ -3,13 +3,15 @@
 # optionally notarizes + staples it, and uploads it to the GitHub Release.
 #
 # Usage (run on your MacBook where your Developer ID keychain is unlocked):
-#   ./scripts/sign_macos_dmg.sh v0.1.3
-#   NOTARY_PROFILE=AC_PASSWORD ./scripts/sign_macos_dmg.sh v0.1.3
+#   ./scripts/sign_macos_dmg.sh v0.1.6
+#   NOTARY_PROFILE=other-profile ./scripts/sign_macos_dmg.sh v0.1.6
+#   NOTARY_PROFILE="" ./scripts/sign_macos_dmg.sh v0.1.6   # skip notarization
 set -euo pipefail
 
-TAG="${1:-v0.1.3}"
+TAG="${1:-v0.1.6}"
 REPO="${GITHUB_REPO:-Kodade/biomech-war}"
 IDENTITY="${APPLE_SIGN_IDENTITY:-Developer ID Application: Keith Bloemendaal (7J7BA9AK78)}"
+NOTARY_PROFILE="${NOTARY_PROFILE-kodade-notarize}"
 WORK_DIR="$(mktemp -d /tmp/biomech-sign.XXXXXX)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -56,14 +58,14 @@ echo "==> Signing DMG..."
 codesign --force --timestamp --sign "$IDENTITY" "$OUT_DMG"
 codesign --verify --verbose=2 "$OUT_DMG"
 
-if [ -n "${NOTARY_PROFILE:-}" ]; then
+if [ -n "$NOTARY_PROFILE" ]; then
   echo "==> Submitting to Apple Notary Service (profile: $NOTARY_PROFILE)..."
   xcrun notarytool submit "$OUT_DMG" --keychain-profile "$NOTARY_PROFILE" --wait
   xcrun stapler staple "$OUT_DMG"
   spctl -a -vv -t open --context context:primary-signature "$OUT_DMG"
 else
-  echo "Note: Signed with Developer ID (skipping Apple notarization because NOTARY_PROFILE is not set)."
-  echo "      To notarize too, run once: xcrun notarytool store-credentials AC_PASSWORD --apple-id <email> --team-id 7J7BA9AK78"
+  echo "Note: Signed with Developer ID (skipping Apple notarization because NOTARY_PROFILE is empty)."
+  echo "      Default Kodade profile is 'kodade-notarize' (stored via xcrun notarytool store-credentials)."
 fi
 
 echo "==> Uploading signed DMG to GitHub Release $TAG..."

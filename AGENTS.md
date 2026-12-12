@@ -14,3 +14,12 @@ Status: **v0.1.6** — 4 Arena Maps, 10 Weapon/Tactical Classes, Tactical Flashl
 - Keep all `.tscn` scene files and `.gd` scripts clean, modular, and heavily commented where beginners will read them.
 - Preserve fair PvP invariants: Man/Woman and Human/Biomech character choices are **cosmetic only** (identical hitbox, movement speed, and HP).
 - Keep multiplayer networking authority-friendly (use Godot's `MultiplayerAPI` / `ENetMultiplayerPeer` patterns so local play upgrades cleanly to Host-and-Join).
+
+## macOS Release Signing & Notarization
+
+- Every `v*` GitHub Release should ship a signed **and Apple-notarized + stapled** macOS `.dmg` (`BioMechWar-<tag>-macOS-signed.dmg`).
+- `scripts/sign_macos_dmg.sh` defaults to `Developer ID Application: Keith Bloemendaal (7J7BA9AK78)` and `NOTARY_PROFILE=kodade-notarize` (shared across Kodade macOS apps).
+- **Run locally on Keith's MacBook** (unlocked login keychain required — remote SSH sessions hit `keychainLocked`):
+  ```bash
+  ~/projects/biomech-war/scripts/sign_macos_dmg.sh <tag>
+  ```
