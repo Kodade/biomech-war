@@ -29,6 +29,13 @@ const BRAND_AMBER: Color = Color(1.0, 0.74, 0.28, 1.0)
 ## TDM Team Accent Colors (Resistance #47C2FF / Biomech #FF2A1F).
 const TEAM_BLUE: Color = Color(0.278, 0.761, 1.0, 1.0)         # #47C2FF
 const TEAM_RED: Color = BRAND_CRIMSON                          # #FF2A1F
+## Bot AI Difficulty Pill Accent Colors (Recruit green / Veteran ice-blue / Terminator crimson).
+const DIFF_RECRUIT_COLOR: Color = Color(0.28, 0.88, 0.56, 1.0)
+const DIFF_VETERAN_COLOR: Color = BRAND_CYAN
+const DIFF_TERMINATOR_COLOR: Color = BRAND_CRIMSON
+## Bottom-right quick-control hints for Keyboard+Mouse vs. Gamepad.
+const HINT_TEXT_KBM: String = "[1]AR15 [2]MP5 [3]1911 [4]RPG [7]M870 [8]M24 [9]PLASMA\n[G]Frag [Q]Flash [F]Smoke [R]Reload [L]Light [Tab]Scores"
+const HINT_TEXT_GAMEPAD: String = "[LB/RB] SWAP  [X] RELOAD  [D-UP] LIGHT\n[RT] FIRE  [LT] ADS  [A] JUMP  [B] CROUCH  [START] PAUSE"
 ## Directional damage indicator, tactical radar, and reload bar tuning.
 const DAMAGE_INDICATOR_DURATION: float = 0.85
 const DAMAGE_INDICATOR_RADIUS: float = 78.0
@@ -72,6 +79,10 @@ var _was_reloading: bool = false
 var _spawn_shield_panel: PanelContainer = null
 var _spawn_shield_label: Label = null
 var _flashlight_badge: Label = null
+var _controls_hint_label: Label = null
+var _last_using_gamepad: bool = false
+var _scoreboard_diff_pill: PanelContainer = null
+var _scoreboard_diff_label: Label = null
 var _career_recorded: bool = false
 
 # Match-loop UI nodes
@@ -249,6 +260,52 @@ func _is_coop() -> bool:
 	return GameConfig.has_method("is_coop") and bool(GameConfig.call("is_coop"))
 
 
+func _get_difficulty_display_name() -> String:
+	if GameConfig != null and GameConfig.has_method("get_difficulty_display_name"):
+		var raw: Variant = GameConfig.call("get_difficulty_display_name")
+		if raw is String and String(raw) != "":
+			return String(raw).to_upper()
+	return "VETERAN"
+
+
+func _get_difficulty_color(diff_name: String) -> Color:
+	match diff_name.to_upper():
+		"RECRUIT":
+			return DIFF_RECRUIT_COLOR
+		"TERMINATOR":
+			return DIFF_TERMINATOR_COLOR
+		_:
+			return DIFF_VETERAN_COLOR
+
+
+func _apply_difficulty_pill_style(pill: PanelContainer, lbl: Label, prefix: String = "") -> void:
+	if pill == null or lbl == null:
+		return
+	var diff_name: String = _get_difficulty_display_name()
+	var accent: Color = _get_difficulty_color(diff_name)
+	var bg: Color = Color(accent.r * 0.16, accent.g * 0.16, accent.b * 0.16, 0.88)
+	var border: Color = Color(accent.r, accent.g, accent.b, 0.88)
+	pill.add_theme_stylebox_override("panel", _make_panel_style(bg, border, 10, 10, 2))
+	lbl.text = "%s%s" % [prefix, diff_name]
+	lbl.add_theme_color_override("font_color", accent)
+
+
+func _make_difficulty_pill(prefix: String = "", font_size: int = 11) -> PanelContainer:
+	var pill := PanelContainer.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var lbl := Label.new()
+	lbl.name = "DifficultyLabel"
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_apply_mono_font(lbl)
+	lbl.add_theme_font_size_override("font_size", font_size)
+	pill.add_child(lbl)
+	_apply_difficulty_pill_style(pill, lbl, prefix)
+	return pill
+
+
 func _get_local_player_team() -> String:
 	var player: Node3D = _get_local_player()
 	var p_team: String = _get_node_team(player)
@@ -309,9 +366,13 @@ func _infer_row_team(entry: Dictionary) -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Allow pressing Esc to close the Pause Menu while the scene tree is paused
+	# Allow pressing Esc or Gamepad Start to close the Pause Menu while the scene tree is paused
 	if _pause_panel != null and _pause_panel.visible:
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if (
+			(event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_ESCAPE)
+			or (InputMap.has_action("pause_menu") and event.is_action_pressed("pause_menu"))
+			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_START)
+		):
 			get_viewport().set_input_as_handled()
 			resume_requested.emit()
 
@@ -362,6 +423,7 @@ func _process(delta: float) -> void:
 		if _scoreboard_panel.visible != want_scoreboard:
 			_scoreboard_panel.visible = want_scoreboard
 			if want_scoreboard:
+				_apply_difficulty_pill_style(_scoreboard_diff_pill, _scoreboard_diff_label, "AI: ")
 				_refresh_scoreboard_rows(_scoreboard_rows_box)
 
 	# Hide crosshair during modal overlays or respawn countdown
@@ -655,13 +717,13 @@ func _build_ui() -> void:
 	ammo_label.add_theme_color_override("font_color", AMMO_COLOR)
 	ammo_box.add_child(ammo_label)
 
-	var hint := Label.new()
-	hint.text = "[1]AR15 [2]MP5 [3]1911 [4]RPG [7]M870 [8]M24 [9]PLASMA\n[G]Frag [Q]Flash [F]Smoke [R]Reload [L]Light [Tab]Scores"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_apply_mono_font(hint)
-	hint.add_theme_font_size_override("font_size", 10)
-	hint.add_theme_color_override("font_color", Color(0.62, 0.72, 0.85))
-	ammo_box.add_child(hint)
+	_controls_hint_label = Label.new()
+	_controls_hint_label.text = HINT_TEXT_KBM
+	_controls_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_apply_mono_font(_controls_hint_label)
+	_controls_hint_label.add_theme_font_size_override("font_size", 10)
+	_controls_hint_label.add_theme_color_override("font_color", Color(0.62, 0.72, 0.85))
+	ammo_box.add_child(_controls_hint_label)
 
 	# Milestone 4B overlays (ordered back-to-front)
 	_build_respawn_banner()
@@ -1077,13 +1139,22 @@ func _update_status_badges(player: Node3D, hud_visible: bool) -> void:
 			var rem: float = float(player.call("get_spawn_protect_remaining"))
 			_spawn_shield_label.text = "SPAWN SHIELD  %.1fs" % maxf(0.0, rem)
 
+	var gamepad_active: bool = false
+	if player != null and "using_gamepad" in player:
+		gamepad_active = bool(player.get("using_gamepad"))
+
 	if _flashlight_badge != null and player != null and player.has_method("is_flashlight_on"):
 		var light_on: bool = bool(player.call("is_flashlight_on"))
-		_flashlight_badge.text = "[L] LIGHT: ON" if light_on else "[L] LIGHT: OFF"
+		var light_key: String = "[D-UP]" if gamepad_active else "[L]"
+		_flashlight_badge.text = "%s LIGHT: %s" % [light_key, "ON" if light_on else "OFF"]
 		_flashlight_badge.add_theme_color_override(
 			"font_color",
 			BRAND_CYAN if light_on else Color(0.45, 0.53, 0.64)
 		)
+
+	if _controls_hint_label != null and gamepad_active != _last_using_gamepad:
+		_last_using_gamepad = gamepad_active
+		_controls_hint_label.text = HINT_TEXT_GAMEPAD if gamepad_active else HINT_TEXT_KBM
 
 
 func _make_bar_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
@@ -1099,11 +1170,12 @@ func _build_match_bar() -> void:
 	var tdm_active: bool = _is_tdm()
 	var coop_active: bool = _is_coop()
 
-	# Classic FFA top-center Match Bar (timer + personal kill limit progress)
+	# Classic FFA top-center Match Bar (timer + personal kill limit progress + solo AI pill)
+	var show_solo_diff: bool = not _is_multiplayer() or bool(GameConfig.get("include_bots_in_mp"))
 	_ffa_match_bar = PanelContainer.new()
 	_ffa_match_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_ffa_match_bar.offset_left = -165
-	_ffa_match_bar.offset_right = 165
+	_ffa_match_bar.offset_left = -225 if show_solo_diff else -165
+	_ffa_match_bar.offset_right = 225 if show_solo_diff else 165
 	_ffa_match_bar.offset_top = 10
 	_ffa_match_bar.offset_bottom = 52
 	_ffa_match_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1142,6 +1214,15 @@ func _build_match_bar() -> void:
 	_match_kills_label.add_theme_color_override("font_color", BRAND_CYAN)
 	_match_kills_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(_match_kills_label)
+
+	if show_solo_diff:
+		var diff_div := Label.new()
+		diff_div.text = "|"
+		diff_div.add_theme_font_size_override("font_size", 18)
+		diff_div.add_theme_color_override("font_color", Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.55))
+		diff_div.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(diff_div)
+		row.add_child(_make_difficulty_pill("", 11))
 
 	# v0.1.7 TDM Score Banner: RESISTANCE <score> | <time> | <score> BIOMECH + FIRST TO 35
 	_tdm_match_bar = PanelContainer.new()
@@ -1225,6 +1306,12 @@ func _build_match_bar() -> void:
 	bio_name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tdm_row.add_child(bio_name_lbl)
 
+	var tdm_sub_row := HBoxContainer.new()
+	tdm_sub_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	tdm_sub_row.add_theme_constant_override("separation", 10)
+	tdm_sub_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_vbox.add_child(tdm_sub_row)
+
 	_tdm_subtitle_label = Label.new()
 	_tdm_subtitle_label.text = "FIRST TO %d" % (35 if tdm_active else _kill_limit)
 	_tdm_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1232,7 +1319,10 @@ func _build_match_bar() -> void:
 	_tdm_subtitle_label.add_theme_font_size_override("font_size", 11)
 	_tdm_subtitle_label.add_theme_color_override("font_color", Color(0.68, 0.78, 0.90))
 	_tdm_subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tdm_vbox.add_child(_tdm_subtitle_label)
+	tdm_sub_row.add_child(_tdm_subtitle_label)
+
+	if show_solo_diff:
+		tdm_sub_row.add_child(_make_difficulty_pill("", 10))
 
 	# v0.1.8 Co-op Wave Survival Bar & Center-Screen Wave Banner
 	_build_coop_wave_hud(coop_active)
@@ -1242,8 +1332,8 @@ func _build_coop_wave_hud(coop_active: bool) -> void:
 	_coop_wave_bar = PanelContainer.new()
 	_coop_wave_bar.name = "CoopWaveBar"
 	_coop_wave_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_coop_wave_bar.offset_left = -290
-	_coop_wave_bar.offset_right = 290
+	_coop_wave_bar.offset_left = -345
+	_coop_wave_bar.offset_right = 345
 	_coop_wave_bar.offset_top = 10
 	_coop_wave_bar.offset_bottom = 58
 	_coop_wave_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1297,6 +1387,15 @@ func _build_coop_wave_hud(coop_active: bool) -> void:
 	_coop_lives_label.add_theme_color_override("font_color", BRAND_CYAN)
 	_coop_lives_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	coop_row.add_child(_coop_lives_label)
+
+	var sep_3 := Label.new()
+	sep_3.text = "|"
+	sep_3.add_theme_font_size_override("font_size", 16)
+	sep_3.add_theme_color_override("font_color", Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.45))
+	sep_3.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coop_row.add_child(sep_3)
+
+	coop_row.add_child(_make_difficulty_pill("", 11))
 
 	# Dramatic center-screen Wave Banner (Boss Waves in crimson, standard/cleared in ice-blue).
 	_wave_banner_panel = PanelContainer.new()
@@ -1443,6 +1542,12 @@ func _build_scoreboard_overlay() -> void:
 	outer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scoreboard_panel.add_child(outer)
 
+	var title_row := HBoxContainer.new()
+	title_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_row.add_theme_constant_override("separation", 12)
+	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer.add_child(title_row)
+
 	var title := Label.new()
 	title.text = "%s — LIVE SCOREBOARD" % MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1450,7 +1555,11 @@ func _build_scoreboard_overlay() -> void:
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", BRAND_BLUE)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	outer.add_child(title)
+	title_row.add_child(title)
+
+	_scoreboard_diff_pill = _make_difficulty_pill("AI: ", 11)
+	_scoreboard_diff_label = _scoreboard_diff_pill.get_node("DifficultyLabel") as Label
+	title_row.add_child(_scoreboard_diff_pill)
 
 	outer.add_child(_make_scoreboard_header())
 

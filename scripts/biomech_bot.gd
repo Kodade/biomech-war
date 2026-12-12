@@ -89,9 +89,14 @@ var armor: float = 50.0
 var _max_hp: float = 100.0
 var _max_armor: float = 50.0
 var _tier_scale: float = 1.0
+var _patrol_speed: float = PATROL_SPEED
 var _chase_speed: float = CHASE_SPEED
+var _strafe_speed: float = STRAFE_SPEED
 var _burst_size: int = BURST_SIZE
 var _shot_damage: float = SHOT_DAMAGE
+var _spread_deg: float = SPREAD_DEG
+var _reaction_delay: float = REACTION_DELAY
+var _burst_cooldown_duration: float = BURST_COOLDOWN
 var state: State = State.PATROL
 var last_known_player_pos: Vector3 = Vector3.ZERO
 
@@ -204,6 +209,26 @@ func _ready() -> void:
 			mm.call("register_combatant", bot_name)
 
 
+func _get_difficulty_profile() -> Dictionary:
+	var fallback: Dictionary = {
+		"hp_mult": 1.0,
+		"damage_mult": 1.0,
+		"spread_mult": 1.0,
+		"reaction_mult": 1.0,
+		"cooldown_mult": 1.0,
+		"speed_mult": 1.0,
+	}
+	if GameConfig != null and GameConfig.has_method("get_difficulty_profile"):
+		var raw: Variant = GameConfig.call("get_difficulty_profile")
+		if raw is Dictionary:
+			var prof: Dictionary = raw as Dictionary
+			for key: String in fallback.keys():
+				var val: Variant = prof.get(key, 1.0)
+				if val is float or val is int:
+					fallback[key] = float(val)
+	return fallback
+
+
 func _apply_tier_config() -> void:
 	match bot_tier.to_lower():
 		"enforcer":
@@ -227,6 +252,26 @@ func _apply_tier_config() -> void:
 			_chase_speed = CHASE_SPEED
 			_burst_size = BURST_SIZE
 			_shot_damage = SHOT_DAMAGE
+
+	# Stack global Bot AI difficulty multipliers cleanly on top of base/tier stats.
+	var diff: Dictionary = _get_difficulty_profile()
+	var hp_mult: float = maxf(0.25, float(diff.get("hp_mult", 1.0)))
+	var damage_mult: float = maxf(0.25, float(diff.get("damage_mult", 1.0)))
+	var spread_mult: float = maxf(0.2, float(diff.get("spread_mult", 1.0)))
+	var reaction_mult: float = maxf(0.2, float(diff.get("reaction_mult", 1.0)))
+	var cooldown_mult: float = maxf(0.25, float(diff.get("cooldown_mult", 1.0)))
+	var speed_mult: float = maxf(0.4, float(diff.get("speed_mult", 1.0)))
+
+	_max_hp *= hp_mult
+	_max_armor *= hp_mult
+	_shot_damage *= damage_mult
+	_spread_deg = SPREAD_DEG * spread_mult
+	_reaction_delay = REACTION_DELAY * reaction_mult
+	_burst_cooldown_duration = BURST_COOLDOWN * cooldown_mult
+	_patrol_speed = PATROL_SPEED * speed_mult
+	_chase_speed *= speed_mult
+	_strafe_speed = STRAFE_SPEED * speed_mult
+
 	hp = _max_hp
 	armor = _max_armor
 
@@ -516,7 +561,7 @@ func _set_state(new_state: State) -> void:
 		State.ATTACK:
 			# A beat to "acquire" the target before the first burst (fairness).
 			# Shorter if the bot was already hunting you (it was expecting you).
-			_reaction_timer = REACTION_DELAY if previous == State.PATROL else REACTION_DELAY * 0.5
+			_reaction_timer = _reaction_delay if previous == State.PATROL else _reaction_delay * 0.5
 		State.PATROL:
 			_burst_shots_left = 0
 			_last_route_dist = INF
@@ -553,7 +598,7 @@ func _tick_patrol(delta: float) -> Vector3:
 
 	var dir := flat / dist
 	_face_direction(dir, delta)
-	return dir * PATROL_SPEED
+	return dir * _patrol_speed
 
 
 func _advance_waypoint() -> void:
@@ -598,13 +643,13 @@ func _tick_attack(delta: float) -> Vector3:
 	if _is_blocked(right * _strafe_dir, 1.4):
 		_strafe_dir *= -1.0
 		_strafe_timer = STRAFE_SWITCH_TIME
-	var move := right * _strafe_dir * STRAFE_SPEED
+	var move: Vector3 = right * _strafe_dir * _strafe_speed
 
 	# Keep a comfortable fighting distance.
 	if dist > PREFERRED_MAX_DIST:
-		move += forward * STRAFE_SPEED * 0.6
+		move += forward * _strafe_speed * 0.6
 	elif dist < PREFERRED_MIN_DIST and not _is_blocked(-forward, 1.2):
-		move -= forward * STRAFE_SPEED * 0.6
+		move -= forward * _strafe_speed * 0.6
 
 	_tick_weapon(delta)
 	return move
@@ -638,7 +683,7 @@ func _tick_weapon(delta: float) -> void:
 		_burst_shots_left -= 1
 		_shot_timer = SHOT_INTERVAL
 		if _burst_shots_left <= 0:
-			_burst_cooldown = BURST_COOLDOWN
+			_burst_cooldown = _burst_cooldown_duration
 
 
 ## Fires one crimson plasma bolt at the player with slight random spread.
@@ -650,7 +695,7 @@ func _fire_plasma_shot() -> void:
 	# Aim at the player's chest, then nudge the direction inside a ~4 degree cone.
 	var aim_point := _player.global_position + Vector3.UP * 1.1
 	var dir := (aim_point - muzzle).normalized()
-	dir = _apply_spread(dir, deg_to_rad(SPREAD_DEG))
+	dir = _apply_spread(dir, deg_to_rad(_spread_deg))
 	var max_dist := muzzle.distance_to(aim_point) + 6.0
 
 	var query := PhysicsRayQueryParameters3D.create(muzzle, muzzle + dir * max_dist)

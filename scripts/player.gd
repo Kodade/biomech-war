@@ -16,6 +16,9 @@ const HIP_FOV: float = 78.0
 const ADS_FOV: float = 56.0
 const SCOPED_FOV: float = 22.0
 const SCOPED_SENSITIVITY_MULT: float = 0.35
+const ADS_SENSITIVITY_MULT: float = 0.60
+const GAMEPAD_SENSITIVITY_DEFAULT: float = 2.6
+const GAMEPAD_DEADZONE_DEFAULT: float = 0.16
 const RESPAWN_DELAY: float = 3.0
 const SPAWN_PROTECT_DURATION: float = 2.5
 const NET_SYNC_INTERVAL: float = 0.05  # ~20 Hz transform sync in multiplayer
@@ -56,6 +59,8 @@ var _is_scoped: bool = false  # true while ADS through the M24 Sniper scope
 var _flashlight: SpotLight3D = null
 var _flashlight_on: bool = true
 var _spawn_protect_timer: float = SPAWN_PROTECT_DURATION
+## Tracks whether the player's most recent input came from a gamepad (drives dynamic HUD hints).
+var using_gamepad: bool = false
 
 # Remote-player visual rig & network interpolation state (Milestone 5B)
 var _remote_rig: CharacterRigScript = null
@@ -159,6 +164,45 @@ func _get_base_fov() -> float:
 	if cfg_fov is float or cfg_fov is int:
 		return clampf(float(cfg_fov), 60.0, 110.0)
 	return HIP_FOV
+
+
+func _get_gamepad_sensitivity() -> float:
+	var sens: Variant = GameConfig.get("gamepad_sensitivity")
+	if sens is float or sens is int:
+		return clampf(float(sens), 0.4, 8.0)
+	return GAMEPAD_SENSITIVITY_DEFAULT
+
+
+func _get_gamepad_deadzone() -> float:
+	var dz: Variant = GameConfig.get("gamepad_deadzone")
+	if dz is float or dz is int:
+		return clampf(float(dz), 0.04, 0.45)
+	return GAMEPAD_DEADZONE_DEFAULT
+
+
+func _is_invert_y() -> bool:
+	var raw_inv: Variant = GameConfig.get("invert_y")
+	if raw_inv is bool:
+		return bool(raw_inv)
+	return false
+
+
+func _rumble(weak: float, strong: float, duration: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var joypads: PackedInt32Array = Input.get_connected_joypads()
+	if joypads.is_empty():
+		return
+	Input.start_joy_vibration(
+		int(joypads[0]),
+		clampf(weak, 0.0, 1.0),
+		clampf(strong, 0.0, 1.0),
+		maxf(0.01, duration)
+	)
+
+
+func _on_weapon_fired(_recoil_amount: float) -> void:
+	_rumble(0.12, 0.22, 0.06)
 
 
 func _toggle_flashlight() -> void:
@@ -293,6 +337,7 @@ func _build_player_nodes() -> void:
 	weapon_manager.weapon_updated.connect(hud.update_weapon)
 	weapon_manager.hit_confirmed.connect(hud.show_hitmarker)
 	weapon_manager.weapon_fired.connect(hud.bloom_crosshair)
+	weapon_manager.weapon_fired.connect(_on_weapon_fired)
 	weapon_manager.scope_toggled.connect(_on_scope_toggled)
 	hud.resume_requested.connect(_on_resume_requested)
 	weapon_manager.setup(camera, self)
@@ -534,23 +579,62 @@ func _rpc_spawn_remote_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_local_authority():
 		return
+
+	# Track whether the player is actively using a gamepad or keyboard+mouse.
+	if event is InputEventJoypadButton:
+		if (event as InputEventJoypadButton).pressed:
+			using_gamepad = true
+	elif event is InputEventJoypadMotion:
+		if absf((event as InputEventJoypadMotion).axis_value) > _get_gamepad_deadzone():
+			using_gamepad = true
+	elif event is InputEventKey:
+		if (event as InputEventKey).pressed:
+			using_gamepad = false
+	elif event is InputEventMouseButton:
+		if (event as InputEventMouseButton).pressed:
+			using_gamepad = false
+	elif event is InputEventMouseMotion:
+		if (event as InputEventMouseMotion).relative.length_squared() > 0.25:
+			using_gamepad = false
+
 	if event is InputEventMouseMotion:
 		if not _dead and not _paused and not _match_ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			var mouse_ev: InputEventMouseMotion = event as InputEventMouseMotion
 			var base_sens: float = _get_mouse_sensitivity()
 			var sens: float = base_sens * (SCOPED_SENSITIVITY_MULT if _is_scoped else 1.0)
-			rotate_y(-event.relative.x * sens)
-			head_pivot.rotate_x(-event.relative.y * sens)
+			var y_sign: float = 1.0 if _is_invert_y() else -1.0
+			rotate_y(-mouse_ev.relative.x * sens)
+			head_pivot.rotate_x(mouse_ev.relative.y * y_sign * sens)
 			head_pivot.rotation.x = clampf(head_pivot.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		if not _match_ended:
-			_set_paused(not _paused)
-			get_viewport().set_input_as_handled()
+	elif not _match_ended and (
+		(event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_ESCAPE)
+		or (InputMap.has_action("pause_menu") and event.is_action_pressed("pause_menu"))
+		or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_START)
+	):
+		_set_paused(not _paused)
+		get_viewport().set_input_as_handled()
 	elif not _dead and not _paused and not _match_ended and (
 		(InputMap.has_action("toggle_flashlight") and event.is_action_pressed("toggle_flashlight"))
-		or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_L)
+		or (event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_L)
+		or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_DPAD_UP)
 	):
 		_toggle_flashlight()
 		get_viewport().set_input_as_handled()
+	elif not _dead and not _paused and not _match_ended and weapon_manager != null and weapon_manager.has_method("cycle_weapon"):
+		if (
+			(InputMap.has_action("weapon_next") and event.is_action_pressed("weapon_next"))
+			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_RIGHT_SHOULDER)
+			or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_WHEEL_DOWN)
+		):
+			weapon_manager.call("cycle_weapon", 1)
+			get_viewport().set_input_as_handled()
+		elif (
+			(InputMap.has_action("weapon_prev") and event.is_action_pressed("weapon_prev"))
+			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_LEFT_SHOULDER)
+			or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_WHEEL_UP)
+		):
+			weapon_manager.call("cycle_weapon", -1)
+			get_viewport().set_input_as_handled()
 
 
 func _physics_process(delta: float) -> void:
@@ -572,6 +656,27 @@ func _physics_process(delta: float) -> void:
 	var is_ads := Input.is_action_pressed("ads")
 	var sprinting := Input.is_action_pressed("sprint") and not crouching and not is_ads
 	var speed := CROUCH_SPEED if crouching else (SPRINT_SPEED if sprinting else WALK_SPEED)
+
+	# Dual-stick gamepad look (right stick with radial deadzone + 1.5 response curve).
+	var joypads: PackedInt32Array = Input.get_connected_joypads()
+	if not joypads.is_empty():
+		var joy_id: int = int(joypads[0])
+		var rx: float = Input.get_joy_axis(joy_id, JOY_AXIS_RIGHT_X)
+		var ry: float = Input.get_joy_axis(joy_id, JOY_AXIS_RIGHT_Y)
+		var stick: Vector2 = Vector2(rx, ry)
+		var mag: float = stick.length()
+		var deadzone: float = _get_gamepad_deadzone()
+		if mag > deadzone:
+			using_gamepad = true
+			var norm_mag: float = clampf((mag - deadzone) / maxf(1.0 - deadzone, 0.01), 0.0, 1.0)
+			var curved: float = pow(norm_mag, 1.5)
+			var dir: Vector2 = stick / mag
+			var aim_mult: float = SCOPED_SENSITIVITY_MULT if _is_scoped else (ADS_SENSITIVITY_MULT if is_ads else 1.0)
+			var look_speed: float = _get_gamepad_sensitivity() * aim_mult
+			var y_sign: float = 1.0 if _is_invert_y() else -1.0
+			rotate_y(-dir.x * curved * look_speed * delta)
+			head_pivot.rotate_x(dir.y * y_sign * curved * look_speed * delta)
+			head_pivot.rotation.x = clampf(head_pivot.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
 
 	# Smooth camera height for crouch & FOV for ADS
 	var target_eye_y := 1.05 if crouching else 1.6
@@ -701,6 +806,7 @@ func _apply_local_damage(
 				am.play_armor_hit(broke)
 
 	hp = maxf(0.0, hp - dmg)
+	_rumble(0.25, 0.55, 0.16)
 	if hud != null:
 		hud.update_vitals(hp, armor)
 		hud.trigger_damage_flash()
