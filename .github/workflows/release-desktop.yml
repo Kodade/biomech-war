@@ -90,3 +90,108 @@ jobs:
           else
             gh release create "$TAG" dist/* --title "BioMech War $TAG" --generate-notes
           fi
+
+  sign-notarize-macos:
+    needs: export-desktop
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    runs-on: macos-latest
+    steps:
+      - name: Check signing secrets
+        id: check-secrets
+        env:
+          HAS_CERT: ${{ secrets.APPLE_CERT_P12 != '' }}
+          HAS_NOTARY: ${{ secrets.APPLE_NOTARY_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_CERT" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping macOS signing/notarization (APPLE_CERT_P12 secret not set)."
+          fi
+
+      - name: Download exported desktop builds
+        if: steps.check-secrets.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: biomech-war-desktop-builds
+          path: dist
+
+      - name: Import Developer ID certificate, sign, notarize, and upload DMG
+        if: steps.check-secrets.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY || 'Developer ID Application: Keith Bloemendaal (7J7BA9AK78)' }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          CERT_PATH="$RUNNER_TEMP/developer_id.p12"
+
+          printf '%s' "$APPLE_CERT_P12" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+          WORK_DIR="$RUNNER_TEMP/biomech-sign"
+          mkdir -p "$WORK_DIR/unzipped" "$WORK_DIR/dmg_root"
+          unzip -q dist/BioMechWar-macOS.zip -d "$WORK_DIR/unzipped"
+          APP_PATH="$(find "$WORK_DIR/unzipped" -maxdepth 2 -name "*.app" | head -n 1)"
+
+          cat > "$WORK_DIR/entitlements.plist" << 'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>com.apple.security.cs.allow-jit</key>
+            <true/>
+            <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+            <true/>
+            <key>com.apple.security.cs.disable-library-validation</key>
+            <true/>
+          </dict>
+          </plist>
+          PLIST
+
+          codesign --deep --force --options runtime --timestamp \
+            --entitlements "$WORK_DIR/entitlements.plist" \
+            --sign "$APPLE_SIGN_IDENTITY" "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+
+          cp -R "$APP_PATH" "$WORK_DIR/dmg_root/BioMech War.app"
+          ln -s /Applications "$WORK_DIR/dmg_root/Applications"
+
+          OUT_DMG="$WORK_DIR/BioMechWar-${TAG}-macOS-signed.dmg"
+          hdiutil create -volname "BioMech War" -srcfolder "$WORK_DIR/dmg_root" -ov -format UDZO "$OUT_DMG"
+          codesign --force --timestamp --sign "$APPLE_SIGN_IDENTITY" "$OUT_DMG"
+          codesign --verify --verbose=2 "$OUT_DMG"
+
+          if [ -n "$APPLE_NOTARY_PASSWORD" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            xcrun notarytool submit "$OUT_DMG" \
+              --apple-id "$APPLE_ID" \
+              --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_NOTARY_PASSWORD" \
+              --wait
+            xcrun stapler staple "$OUT_DMG"
+            spctl -a -vv -t open --context context:primary-signature "$OUT_DMG"
+          fi
+
+          gh release upload "$TAG" "$OUT_DMG" --clobber
+
+      - name: Clean up temporary keychain
+        if: always() && steps.check-secrets.outputs.enabled == 'true'
+        run: |
+          rm -f "$RUNNER_TEMP/developer_id.p12"
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" 2>/dev/null || true

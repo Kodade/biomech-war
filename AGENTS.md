@@ -17,9 +17,8 @@ Status: **v0.1.6** — 4 Arena Maps, 10 Weapon/Tactical Classes, Tactical Flashl
 
 ## macOS Release Signing & Notarization
 
-- Every `v*` GitHub Release should ship a signed **and Apple-notarized + stapled** macOS `.dmg` (`BioMechWar-<tag>-macOS-signed.dmg`).
-- `scripts/sign_macos_dmg.sh` defaults to `Developer ID Application: Keith Bloemendaal (7J7BA9AK78)` and `NOTARY_PROFILE=kodade-notarize` (shared across Kodade macOS apps).
-- **Run locally on Keith's MacBook** (unlocked login keychain required — remote SSH sessions hit `keychainLocked`):
+- Every `v*` GitHub Release automatically builds, signs, Apple-notarizes, staples, and uploads `BioMechWar-<tag>-macOS-signed.dmg` in [.github/workflows/release-desktop.yml](.github/workflows/release-desktop.yml) whenever the `Kodade` org secrets (`APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_NOTARY_PASSWORD`) are configured.
+- Manual MacBook fallback (defaults to `Developer ID Application: Keith Bloemendaal (7J7BA9AK78)` and `NOTARY_PROFILE=kodade-notarize`; requires an unlocked local keychain):
   ```bash
   ~/projects/biomech-war/scripts/sign_macos_dmg.sh <tag>
   ```
