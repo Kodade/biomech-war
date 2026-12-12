@@ -21,6 +21,9 @@ var camera: Camera3D
 var weapon_manager: Node3D
 var hud: CanvasLayer
 var _collider: CollisionShape3D
+var _footstep_timer: float = 0.0
+var _last_attack_weapon: String = "AR-15"
+var _last_attack_headshot: bool = false
 
 
 func _ready() -> void:
@@ -59,7 +62,9 @@ func _build_player_nodes() -> void:
 
 	weapon_manager.weapon_updated.connect(hud.update_weapon)
 	weapon_manager.hit_confirmed.connect(hud.show_hitmarker)
+	weapon_manager.weapon_fired.connect(hud.bloom_crosshair)
 	weapon_manager.setup(camera, self)
+	_last_attack_weapon = weapon_manager.get_current_weapon_name()
 	hud.update_vitals(hp, armor)
 
 
@@ -83,14 +88,16 @@ func _physics_process(delta: float) -> void:
 		velocity.y = JUMP_VELOCITY
 
 	var crouching := Input.is_action_pressed("crouch")
-	var sprinting := Input.is_action_pressed("sprint") and not crouching and not Input.is_action_pressed("ads")
+	var is_ads := Input.is_action_pressed("ads")
+	var sprinting := Input.is_action_pressed("sprint") and not crouching and not is_ads
 	var speed := CROUCH_SPEED if crouching else (SPRINT_SPEED if sprinting else WALK_SPEED)
 
 	# Smooth camera height for crouch & FOV for ADS
 	var target_eye_y := 1.05 if crouching else 1.6
 	head_pivot.position.y = lerp(head_pivot.position.y, target_eye_y, delta * 12.0)
-	var target_fov := 56.0 if Input.is_action_pressed("ads") else 78.0
+	var target_fov := 56.0 if is_ads else 78.0
 	camera.fov = lerp(camera.fov, target_fov, delta * 12.0)
+	hud.set_ads(is_ads)
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var move_dir := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
@@ -104,6 +111,18 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+	# Footstep cadence while moving on the floor
+	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and horiz_speed > 0.8:
+		_footstep_timer -= delta
+		if _footstep_timer <= 0.0:
+			var am := get_node_or_null("/root/AudioManager")
+			if am != null:
+				am.play_footstep(sprinting)
+			_footstep_timer = 0.32 if sprinting else (0.58 if crouching else 0.45)
+	else:
+		_footstep_timer = min(_footstep_timer, 0.1)
+
 
 func apply_recoil(amount: float) -> void:
 	head_pivot.rotation.x = clamp(head_pivot.rotation.x + amount, deg_to_rad(-85.0), deg_to_rad(85.0))
@@ -116,6 +135,11 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, _attacke
 		var absorbed: float = min(armor, dmg * absorb_ratio)
 		armor -= absorbed
 		dmg -= absorbed
+		if absorbed > 0.0:
+			var broke := armor <= 0.0
+			var am := get_node_or_null("/root/AudioManager")
+			if am != null:
+				am.play_armor_hit(broke)
 
 	hp = max(0.0, hp - dmg)
 	hud.update_vitals(hp, armor)
@@ -135,9 +159,13 @@ func apply_flashbang(origin: Vector3, intensity: float) -> void:
 	var look_dot := (-camera.global_transform.basis.z).dot(to_flash)
 	var final_intensity := intensity if look_dot > 0.25 else intensity * 0.35
 	hud.trigger_flashbang(final_intensity)
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null:
+		am.play_flashbang(final_intensity)
 
 
 func collect_pickup(pickup_type: String) -> bool:
+	var collected := false
 	match pickup_type:
 		"vest":
 			if armor >= 100.0:
@@ -145,19 +173,34 @@ func collect_pickup(pickup_type: String) -> bool:
 			armor = 100.0
 			hud.update_vitals(hp, armor)
 			hud.show_toast("BULLETPROOF VEST EQUIPPED (+100 ARMOR)")
-			return true
+			collected = true
 		"rpg":
 			weapon_manager.grant_rpg()
 			hud.show_toast("RPG-7 ACQUIRED!")
-			return true
+			collected = true
 		"ammo":
 			weapon_manager.resupply_ammo()
 			hud.show_toast("AMMO & TACTICALS RESUPPLIED")
-			return true
-	return false
+			collected = true
+	if collected:
+		var am := get_node_or_null("/root/AudioManager")
+		if am != null:
+			am.play_pickup(pickup_type)
+	return collected
 
 
-func notify_kill(bot_name: String) -> void:
+## Records the weapon & headshot flag right before dealing damage so notify_kill()
+## can populate the HUD Kill Feed even when called with only bot_name.
+func set_last_attack_context(weapon_name: String, is_headshot: bool) -> void:
+	_last_attack_weapon = weapon_name
+	_last_attack_headshot = is_headshot
+
+
+func notify_kill(bot_name: String, weapon_name: String = "", is_headshot: bool = false) -> void:
 	GameConfig.kills += 1
 	hud.update_score()
+	var used_weapon := weapon_name if weapon_name != "" else _last_attack_weapon
+	var was_headshot := is_headshot if weapon_name != "" else _last_attack_headshot
+	_last_attack_headshot = false
+	hud.add_kill_feed_entry("YOU", used_weapon, bot_name, was_headshot)
 	hud.show_toast("ELIMINATED %s" % bot_name, 2.0)
