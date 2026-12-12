@@ -99,10 +99,9 @@ jobs:
       - name: Check signing secrets
         id: check-secrets
         env:
-          HAS_CERT: ${{ secrets.APPLE_CERT_P12 != '' }}
-          HAS_NOTARY: ${{ secrets.APPLE_NOTARY_PASSWORD != '' }}
+          APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
         run: |
-          if [ "$HAS_CERT" = "true" ]; then
+          if [ -n "$APPLE_CERT_P12" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
@@ -125,9 +124,10 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
-          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY || 'Developer ID Application: Keith Bloemendaal (7J7BA9AK78)' }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
         run: |
           set -euo pipefail
+          APPLE_SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-Developer ID Application: Keith Bloemendaal (7J7BA9AK78)}"
           TAG="${{ inputs.release_tag }}"
           if [ -z "$TAG" ]; then
             TAG="${GITHUB_REF_NAME}"
