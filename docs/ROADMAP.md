@@ -96,13 +96,43 @@ This roadmap is designed for **two people learning game dev + AI-assisted coding
 
 ---
 
-## Milestone 6: Internet Multiplayer (Room Codes) & Desktop Export
+## Milestone 6: Internet Room Codes & Desktop Exports *(Shipped in v0.1.2 / v0.1.3!)*
 
 **Goal:** Send your friend the standalone `BioMech War` desktop app, host a match, text them a 6-letter room code, and play over the internet.
 
-**Concepts taught:** NAT traversal / relay servers, packaging & shipping native desktop builds.
+**Concepts taught:** HTTP matchmakers, Cloudflare Workers + KV, packaging & code-signing native desktop builds.
 
-**Tasks:**
-- [ ] Add a tiny relay/signaling server (Node.js/WebSocket or Godot WebRTC signaling) deployed to a free/cheap host (e.g. Fly.io or Render) that maps 6-character room codes (`S7-XXXX`) to active hosts.
-- [ ] Export native desktop builds via Godot Export Presets (Windows `.exe`, macOS `.dmg`, Linux binary).
-- [ ] Playtest an 8-player match (you + friends + Biomech bots) in Sector 7 Ruins!
+**Completed:**
+- [x] Deployed zero-dependency `S7-XXXX` Room-Code Server + branded docs & landing page live at `https://biomechwar.kodade.com`.
+- [x] Added GitHub Actions automated desktop builds for macOS, Windows, and Linux (`v0.1.3`).
+- [x] Signed macOS `.dmg` with Apple Developer ID (`7J7BA9AK78`).
+
+---
+
+## Upcoming Release Plan (v0.1.x → v0.2.0)
+
+### v0.1.4 — 3 New Arena Maps + Map Selector
+- [ ] **Foundry 09 (Cybernetics Assembly Plant):** Multi-level catwalks, glowing crimson assembly vats, steam vents, central RPG pedestal.
+- [ ] **Sub-Level Bio-Vault (Underground Lab):** Tight server corridors, cryo-tubes, flickering emergency lights — close-quarters shotgun/MP5/flashbang arena.
+- [ ] **Deadlock Bridge (Collapsed Highway Span):** Long AR-15/sniper sightlines across burnt-out convoy wreckage with under-bridge flank catwalks.
+- [ ] **Map Selector** in Start Menu & Multiplayer Lobby (Host selects map, synced to all peers).
+
+### v0.1.5 — Expanded Arsenal
+- [ ] **M870 Tactical Shotgun** (pump-action multi-pellet spread for tight corridors).
+- [ ] **M24 Precision Sniper Rifle** (high-zoom scope overlay, 1-shot headshot).
+- [ ] **Phase-40 Plasma Rifle** (contested biomechanical energy weapon pickup with heat gauge instead of mags).
+- [ ] **Smoke Grenade** (tactical vision blocker for crossing open sightlines).
+
+### v0.1.6 — UI/UX & Brand Integration Polish
+- [ ] Wire official **Brand Kit** into the Godot app: native app icons (`icon.icns`, `icon.ico`, `icon.svg`), self-hosted **Chakra Petch / Inter / JetBrains Mono** fonts in menus & HUD, and `logo-stacked-dark.svg` on the Start Menu.
+- [ ] **Settings Menu** (mouse sensitivity, master/SFX volume, FOV slider, fullscreen toggle — saved to `user://settings.cfg`).
+- [ ] **Directional Damage Indicator** (crimson arc showing incoming fire direction), **Reload Progress Ring**, and **Tactical Motion Radar**.
+
+### v0.1.7 — Game Modes & Gameplay Depth *(Proposed Pre-v0.2.0)*
+- [ ] **Team Deathmatch** (Human Resistance in Moonlight Blue vs. Biomech Infiltrators in Optic Red).
+- [ ] **Co-op Wave Survival** (2–8 players vs. escalating waves of T-800s & Heavy Hunter-Killers).
+- [ ] **Bot Difficulty Selector** (Recruit / Veteran / Terminator) & **Gamepad / Controller Support**.
+
+### v0.2.0 — Zero-Config Internet Multiplayer (No Port Forwarding)
+- [ ] Evaluate & implement the best zero-router-config transport (**WebRTC NAT traversal** vs. **Public Dedicated Game Servers**).
+- [ ] Mobile / touch-controls exploration (iOS via TestFlight & Android `.apk`).

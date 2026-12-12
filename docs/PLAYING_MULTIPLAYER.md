@@ -1,77 +1,50 @@
-# Multiplayer Guide (Same PC, LAN, Tailscale & Internet Room Codes)
+# Multiplayer Guide
 
 BioMech War supports **2–8 players** (with optional Biomech AI bots) using Godot's built-in **ENet** networking and **`S7-XXXX` Room Codes**.
 
----
-
-## Option 1: Two Windows on One Computer (Testing)
-
-1. **Tab 1 — Start the local Room-Code Server:**
-   ```bash
-   node ~/projects/biomech-war/relay-server/server.js
-   ```
-   *(Leave this tab running. It is a background JSON API for the game — not a web page. You can check `http://127.0.0.1:8787/health` in a browser if you want to verify it's alive.)*
-
-2. **Tab 2 (`Cmd + T`) — Open two game windows side-by-side:**
-   ```bash
-   /Applications/Godot.app/Contents/MacOS/Godot --path ~/projects/biomech-war --position 40,80 --resolution 800x550 &
-   /Applications/Godot.app/Contents/MacOS/Godot --path ~/projects/biomech-war --position 860,80 --resolution 800x550 &
-   ```
-
-3. **Connect both windows:**
-   - **Window 1:** Click **HOST MATCH** → click **COPY CODE** on the green `ROOM CODE: S7-XXXX` banner.
-   - **Window 2:** Paste the code into **Room Code** and click **JOIN BY CODE**.
-   - **Window 1:** Click **START MATCH** (on the right-hand Multiplayer column, not Solo Deploy).
-
-4. **Switching between windows while playing:** Press **`Esc`** in Window 1 to unlock the mouse cursor (the multiplayer match stays running), then click Window 2.
+> **Regular players do NOT need to set up any server.** Every desktop app ships pre-configured with the live public Room-Code Server at **`https://biomechwar.kodade.com`**.
 
 ---
 
-## Option 2: Two Computers on the Same Wi-Fi (LAN)
+## For Players (No Server Setup Needed)
 
-1. **Host:** Find your local Wi-Fi IP:
-   - **macOS:** `ipconfig getifaddr en0` (e.g. `192.168.1.42`)
-   - **Windows:** `ipconfig` (look for `IPv4 Address`)
-   - **Linux:** `hostname -I`
-2. **Host:** Open BioMech War and click **HOST MATCH** (default port `7777`).
-3. **Friend:** Type the host's IP (`192.168.1.42`) into **Join Address** and click **JOIN MATCH**.
-   - *(Or run `node relay-server/server.js` on the Host, set Friend's **Matchmaker URL** to `http://192.168.1.42:8787`, and use the `S7-XXXX` room code.)*
+### 1. Same Wi-Fi / Same House
+1. **Host:** Open BioMech War → enter your Callsign → click **HOST MATCH**.
+   - You'll automatically receive a green **`ROOM CODE: S7-XXXX`** banner (click **COPY CODE**).
+2. **Friend:** Paste the code into **Room Code** and click **JOIN BY CODE** (or type the Host's local IP like `192.168.1.42` and click **JOIN MATCH**).
+3. **Host:** Click **START MATCH** on the right-hand Multiplayer panel.
 
----
+### 2. Different Houses Over the Internet
+Because match traffic travels directly from the Host's computer over **UDP port `7777`**, home routers block outside friends unless the Host uses one of these two quick options:
 
-## Option 3: Different Houses Over the Internet — Free Tailscale (Easiest)
+- **Option A — Free Tailscale (Easiest, zero router settings):**
+  1. Both you and your friend install [Tailscale](https://tailscale.com) (free, takes 2 minutes).
+  2. **Host:** Click **HOST MATCH**.
+  3. **Friend:** Enter the Host's Tailscale IP (`100.x.y.z`) in **Join Address** and click **JOIN MATCH**.
+- **Option B — Router Port Forward (`S7-XXXX` Room Codes):**
+  1. **Host:** Forward **UDP port `7777`** on your home router to your computer's local IP.
+  2. **Host:** Click **HOST MATCH** → copy the **`S7-XXXX`** room code and text it to your friends.
+  3. **Friends:** Paste the code into **Room Code** → click **JOIN BY CODE**!
 
-No router port-forwarding and no cloud server required:
+*(Zero-router-config online play via WebRTC NAT traversal or public dedicated servers is planned for **v0.2.0** — see the [Roadmap](ROADMAP.md).)*
 
-1. Both you and your friend install [Tailscale](https://tailscale.com) (free) and join the same Tailnet (or share the host machine).
-2. **Host:** Click **HOST MATCH**.
-3. **Friend:** Enter the Host's Tailscale IP (`100.x.y.z`) in **Join Address** and click **JOIN MATCH**.
-
----
-
-## Option 4: Different Houses Over the Internet — Public `S7-XXXX` Room Codes (`https://biomechwar.kodade.com`)
-
-BioMech War ships pre-configured with **`https://biomechwar.kodade.com`** as the default Matchmaker URL so friends don't have to type a server address. You can host it for **$0/month** in either of two ways:
-
-### Path A: Ubuntu Home Server + Cloudflare Tunnel (Recommended)
-1. Copy `relay-server/` to `/opt/biomech-war/relay-server` on your Ubuntu server and install the systemd service:
-   ```bash
-   sudo cp relay-server/ubuntu/biomech-war-rooms.service /etc/systemd/system/
-   sudo systemctl enable --now biomech-war-rooms
-   ```
-2. Route `biomechwar.kodade.com` → `http://127.0.0.1:8787` using `relay-server/ubuntu/cloudflared-config.yml` (`cloudflared tunnel route dns <tunnel> biomechwar.kodade.com`).
-3. Verify in a browser: `https://biomechwar.kodade.com/health` returns `{"ok":true,"rooms":0}`.
-
-### Path B: Cloudflare Workers + KV (Serverless, $0 Free Tier)
+### 3. Testing Two Windows on One Computer (macOS)
 ```bash
-cd relay-server
-npx wrangler kv namespace create ROOMS   # paste id into relay-server/wrangler.toml
-npx wrangler deploy
+/Applications/Godot.app/Contents/MacOS/Godot --path ~/projects/biomech-war --position 40,80 --resolution 800x550 &
+/Applications/Godot.app/Contents/MacOS/Godot --path ~/projects/biomech-war --position 860,80 --resolution 800x550 &
 ```
+Press **`Esc`** in Window 1 to unlock the mouse cursor (the multiplayer match keeps running), then click Window 2.
 
-### Hosting Actual Match Traffic (UDP Port `7777`)
-Forward **UDP port `7777`** on your router to your Ubuntu server (or Host machine), or launch the headless dedicated server:
-```bash
-godot --headless --path . -- --dedicated-server --port 7777 --room-server https://biomechwar.kodade.com --start-players 2
-```
-Share the printed **`S7-XXXX`** code with your friends — they paste it into **Room Code** and click **JOIN BY CODE**!
+---
+
+## For Self-Hosters (Optional)
+
+Because BioMech War is open-core (**GNU AGPL-3.0**), anyone can run their own Room-Code Server or Headless Dedicated Game Server for free:
+
+- **Local Room-Code Server:** `node relay-server/server.js` (listens on `http://127.0.0.1:8787`; change the **Matchmaker URL** in the Start Menu to point at it).
+- **Serverless Cloudflare Worker + KV:** See `relay-server/worker.js` and `relay-server/wrangler.toml`.
+- **Headless Dedicated Game Server:**
+  ```bash
+  godot --headless --path . -- --dedicated-server --port 7777 --room-server https://biomechwar.kodade.com --start-players 2
+  ```
+  See [Server Deployment & Hosting](DEPLOY.md) for full self-hosting instructions.
