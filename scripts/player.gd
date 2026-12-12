@@ -4,6 +4,7 @@ extends CharacterBody3D
 
 const WeaponManagerScript := preload("res://scripts/weapon_manager.gd")
 const HudScript := preload("res://scripts/hud.gd")
+const CharacterRigScript := preload("res://scripts/character_rig.gd")
 
 const WALK_SPEED: float = 6.2
 const SPRINT_SPEED: float = 9.2
@@ -11,9 +12,17 @@ const CROUCH_SPEED: float = 3.6
 const JUMP_VELOCITY: float = 5.4
 const MOUSE_SENSITIVITY: float = 0.0022
 const RESPAWN_DELAY: float = 3.0
+const NET_SYNC_INTERVAL: float = 0.05  # ~20 Hz transform sync in multiplayer
+const REMOTE_HEAD_HEIGHT: float = 1.62
 ## Weapon viewmodel hip position (mirrors weapon_manager.gd _hip_pos). The first-person
 ## sleeves are authored relative to this so they ride along with ADS / recoil / reload.
 const FP_HIP_POS: Vector3 = Vector3(0.26, -0.22, -0.45)
+
+# Multiplayer identity (configured by sector7_ruins.gd before add_child)
+var peer_id: int = 1
+var display_name: String = "YOU"
+var remote_gender: String = "Man"
+var remote_skin: String = "Human Resistance"
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var hp: float = 100.0
@@ -35,6 +44,28 @@ var _last_killer_name: String = "BIOMECH"
 var _paused: bool = false
 var _match_ended: bool = false
 
+# Remote-player visual rig & network interpolation state (Milestone 5B)
+var _remote_rig: CharacterRigScript = null
+var _remote_head_area: Area3D = null
+var _remote_head_shape: CollisionShape3D = null
+var _name_label: Label3D = null
+var _net_sync_timer: float = 0.0
+var _net_target_pos: Vector3 = Vector3.ZERO
+var _net_target_yaw: float = 0.0
+var _net_target_pitch: float = 0.0
+var _net_move_speed: float = 0.0
+
+
+func _is_multiplayer() -> bool:
+	var nm := get_node_or_null("/root/NetworkManager")
+	return nm != null and nm.has_method("is_multiplayer_active") and nm.is_multiplayer_active()
+
+
+func is_local_authority() -> bool:
+	if not _is_multiplayer():
+		return true
+	return peer_id == multiplayer.get_unique_id()
+
 
 func is_dead() -> bool:
 	return _dead
@@ -44,9 +75,15 @@ func _ready() -> void:
 	add_to_group("damageable")
 	add_to_group("player")
 	spawn_position = global_position
-	_build_player_nodes()
-	_connect_match_manager()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_net_target_pos = global_position
+	_net_target_yaw = rotation.y
+
+	if is_local_authority():
+		_build_player_nodes()
+		_connect_match_manager()
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	else:
+		_build_remote_nodes()
 
 
 func _exit_tree() -> void:
@@ -61,9 +98,52 @@ func _connect_match_manager() -> void:
 		return
 	if not mm.is_match_active():
 		mm.start_match()
-	mm.register_combatant("YOU")
+	mm.register_combatant(display_name)
 	if not mm.match_ended.is_connected(_on_match_ended):
 		mm.match_ended.connect(_on_match_ended)
+
+
+func _build_remote_nodes() -> void:
+	# Standardized fair PvP capsule collider (identical for all genders & skins).
+	_collider = CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.4
+	cap.height = 1.8
+	_collider.shape = cap
+	_collider.position = Vector3(0, 0.9, 0)
+	add_child(_collider)
+
+	# Articulated third-person character rig configured with this peer's cosmetics.
+	_remote_rig = CharacterRigScript.new()
+	_remote_rig.name = "CharacterRig"
+	add_child(_remote_rig)
+	_remote_rig.setup(remote_gender, remote_skin)
+
+	# Dedicated headshot Area3D (2x damage, bypasses vest armor).
+	# Must remain a DIRECT child of Player so weapon_manager's get_parent().apply_damage() works.
+	_remote_head_area = Area3D.new()
+	_remote_head_area.name = "HeadHitbox"
+	_remote_head_area.add_to_group("head_hitbox")
+	_remote_head_shape = CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.26
+	_remote_head_shape.shape = sphere
+	_remote_head_area.position = Vector3(0, REMOTE_HEAD_HEIGHT, 0)
+	_remote_head_area.add_child(_remote_head_shape)
+	add_child(_remote_head_area)
+
+	# Floating callsign above the remote player's head.
+	_name_label = Label3D.new()
+	_name_label.name = "CallsignLabel"
+	_name_label.text = display_name
+	_name_label.position = Vector3(0, 2.08, 0)
+	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_name_label.no_depth_test = false
+	_name_label.font_size = 36
+	_name_label.pixel_size = 0.005
+	_name_label.outline_size = 8
+	_name_label.modulate = Color(0.85, 0.95, 1.0)
+	add_child(_name_label)
 
 
 func _build_player_nodes() -> void:
@@ -198,6 +278,10 @@ func _fp_mat(color: Color, metallic: float, roughness: float) -> StandardMateria
 
 
 func _process(delta: float) -> void:
+	if not is_local_authority():
+		_process_remote(delta)
+		return
+
 	# Sleeves ride rigidly with the weapon viewmodel (hip / ADS / recoil / reload tilt)
 	# by copying its transform relative to the hip pose. Read-only: weapon_manager is
 	# never modified from here.
@@ -210,16 +294,121 @@ func _process(delta: float) -> void:
 		_respawn_timer -= delta
 		if _respawn_timer <= 0.0:
 			_respawn()
-		else:
+		elif hud != null:
 			hud.show_respawn_banner(_last_killer_name, _respawn_timer)
+
+	# Broadcast local player transform & state ~20 Hz in multiplayer
+	if _is_multiplayer():
+		_net_sync_timer += delta
+		if _net_sync_timer >= NET_SYNC_INTERVAL:
+			_net_sync_timer = 0.0
+			_broadcast_state()
+
+
+func _process_remote(delta: float) -> void:
+	# Smoothly interpolate remote player position & yaw; snap on long teleports (respawn).
+	var blend: float = clampf(delta * 15.0, 0.0, 1.0)
+	if global_position.distance_to(_net_target_pos) > 8.0:
+		global_position = _net_target_pos
+	else:
+		global_position = global_position.lerp(_net_target_pos, blend)
+	rotation.y = lerp_angle(rotation.y, _net_target_yaw, blend)
+
+	if _remote_rig != null and not _dead:
+		_remote_rig.update_locomotion(delta, _net_move_speed, false)
+		_sync_remote_head_hitbox()
+
+
+func _sync_remote_head_hitbox() -> void:
+	if _remote_rig == null or _remote_head_area == null:
+		return
+	var local_head: Vector3 = to_local(_remote_rig.get_head_world_position())
+	var standard: Vector3 = Vector3(0, REMOTE_HEAD_HEIGHT, 0)
+	var offset: Vector3 = local_head - standard
+	if offset.length() > 0.15:
+		offset = offset.normalized() * 0.15
+	_remote_head_area.position = standard + offset
+
+
+func _broadcast_state() -> void:
+	var horiz_speed: float = Vector2(velocity.x, velocity.z).length() if not _dead else 0.0
+	var pitch: float = head_pivot.rotation.x if head_pivot != null else 0.0
+	_rpc_sync_state.rpc(global_position, rotation.y, pitch, horiz_speed, _dead)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, dead_state: bool) -> void:
+	if is_local_authority():
+		return
+	_net_target_pos = pos
+	_net_target_yaw = yaw
+	_net_target_pitch = pitch
+	_net_move_speed = move_speed
+
+	if dead_state and not _dead:
+		_dead = true
+		if _collider != null:
+			_collider.set_deferred("disabled", true)
+		if _remote_head_shape != null:
+			_remote_head_shape.set_deferred("disabled", true)
+		if _remote_rig != null:
+			_remote_rig.play_death_collapse()
+		if _name_label != null:
+			_name_label.visible = false
+	elif not dead_state and _dead:
+		_dead = false
+		global_position = pos
+		if _collider != null:
+			_collider.set_deferred("disabled", false)
+		if _remote_head_shape != null:
+			_remote_head_shape.set_deferred("disabled", false)
+		if _remote_rig != null:
+			_remote_rig.reset_pose()
+		if _remote_head_area != null:
+			_remote_head_area.position = Vector3(0, REMOTE_HEAD_HEIGHT, 0)
+		if _name_label != null:
+			_name_label.visible = true
+
+
+func broadcast_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
+	if _is_multiplayer() and is_local_authority():
+		_rpc_spawn_remote_tracer.rpc(from_pos, to_pos)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_spawn_remote_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var dist: float = from_pos.distance_to(to_pos)
+	if dist < 0.2:
+		return
+	var beam := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.018, 0.018, dist)
+	beam.mesh = box
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.85, 0.45)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.72, 0.25)
+	mat.emission_energy_multiplier = 3.0
+	beam.material_override = mat
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scene.add_child(beam)
+	beam.global_position = from_pos.lerp(to_pos, 0.5)
+	if absf(from_pos.direction_to(to_pos).dot(Vector3.UP)) < 0.99:
+		beam.look_at(to_pos, Vector3.UP)
+	get_tree().create_timer(0.045).timeout.connect(beam.queue_free)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not is_local_authority():
+		return
 	if event is InputEventMouseMotion:
 		if not _dead and not _paused and not _match_ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
 			head_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
-			head_pivot.rotation.x = clamp(head_pivot.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
+			head_pivot.rotation.x = clampf(head_pivot.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if not _match_ended:
 			_set_paused(not _paused)
@@ -227,6 +416,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not is_local_authority():
+		return
 	if _dead or _paused or _match_ended:
 		return
 
@@ -274,37 +465,85 @@ func _physics_process(delta: float) -> void:
 
 
 func apply_recoil(amount: float) -> void:
-	head_pivot.rotation.x = clamp(head_pivot.rotation.x + amount, deg_to_rad(-85.0), deg_to_rad(85.0))
+	if head_pivot == null:
+		return
+	head_pivot.rotation.x = clampf(head_pivot.rotation.x + amount, deg_to_rad(-85.0), deg_to_rad(85.0))
 
 
 func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker: Node3D) -> void:
 	if _dead or _match_ended:
 		return
 
-	var dmg := amount * (2.0 if is_headshot else 1.0)
+	var attacker_name: String = "BIOMECH"
+	var weapon_name: String = "ELIMINATION"
+	if attacker != null:
+		if "display_name" in attacker and String(attacker.get("display_name")) != "":
+			attacker_name = String(attacker.get("display_name"))
+		elif "bot_name" in attacker and String(attacker.get("bot_name")) != "":
+			attacker_name = String(attacker.get("bot_name"))
+		if "_last_attack_weapon" in attacker and String(attacker.get("_last_attack_weapon")) != "":
+			weapon_name = String(attacker.get("_last_attack_weapon"))
+		elif attacker.is_in_group("biomech_bot"):
+			weapon_name = "PLASMA"
+	if is_explosive and weapon_name == "ELIMINATION":
+		weapon_name = "EXPLOSIVE"
+
+	# In multiplayer, damage dealt to a remote player is forwarded to that victim's
+	# authoritative peer so they compute armor/HP/death and broadcast the kill cleanly.
+	if _is_multiplayer() and not is_local_authority():
+		if _remote_rig != null:
+			_remote_rig.flash_damage(is_headshot)
+		rpc_take_damage.rpc_id(peer_id, amount, is_headshot, is_explosive, attacker_name, weapon_name)
+		return
+
+	_apply_local_damage(amount, is_headshot, is_explosive, attacker_name, weapon_name)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func rpc_take_damage(
+	amount: float,
+	is_headshot: bool,
+	is_explosive: bool,
+	attacker_name: String,
+	weapon_name: String
+) -> void:
+	if not is_local_authority():
+		return
+	_apply_local_damage(amount, is_headshot, is_explosive, attacker_name, weapon_name)
+
+
+func _apply_local_damage(
+	amount: float,
+	is_headshot: bool,
+	is_explosive: bool,
+	attacker_name: String,
+	weapon_name: String
+) -> void:
+	if _dead or _match_ended:
+		return
+
+	var dmg: float = amount * (2.0 if is_headshot else 1.0)
 	if not is_headshot and armor > 0.0:
-		var absorb_ratio := 0.40 if is_explosive else 0.65
-		var absorbed: float = min(armor, dmg * absorb_ratio)
+		var absorb_ratio: float = 0.40 if is_explosive else 0.65
+		var absorbed: float = minf(armor, dmg * absorb_ratio)
 		armor -= absorbed
 		dmg -= absorbed
 		if absorbed > 0.0:
-			var broke := armor <= 0.0
+			var broke: bool = armor <= 0.0
 			var am := get_node_or_null("/root/AudioManager")
 			if am != null:
 				am.play_armor_hit(broke)
 
-	hp = max(0.0, hp - dmg)
-	hud.update_vitals(hp, armor)
-	hud.trigger_damage_flash()
+	hp = maxf(0.0, hp - dmg)
+	if hud != null:
+		hud.update_vitals(hp, armor)
+		hud.trigger_damage_flash()
 
 	if hp <= 0.0:
-		var killer_name := "BIOMECH"
-		if attacker != null and "bot_name" in attacker and String(attacker.bot_name) != "":
-			killer_name = String(attacker.bot_name)
-		_die(killer_name, is_headshot)
+		_die(attacker_name, is_headshot, weapon_name)
 
 
-func _die(killer_name: String, is_headshot: bool = false) -> void:
+func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = "ELIMINATION") -> void:
 	_dead = true
 	_respawn_timer = RESPAWN_DELAY
 	_last_killer_name = killer_name
@@ -317,12 +556,20 @@ func _die(killer_name: String, is_headshot: bool = false) -> void:
 	if _fp_sleeves != null:
 		_fp_sleeves.visible = false
 
-	hud.show_respawn_banner(_last_killer_name, _respawn_timer)
-	hud.add_kill_feed_entry(killer_name, "ELIMINATION", "YOU", is_headshot)
+	if hud != null:
+		hud.show_respawn_banner(_last_killer_name, _respawn_timer)
 
 	var mm := get_node_or_null("/root/MatchManager")
-	if mm != null:
-		mm.record_kill(killer_name, "YOU")
+	if _is_multiplayer():
+		# Immediately notify remote peers so our rig collapses without waiting for the next tick.
+		_broadcast_state()
+		if mm != null:
+			mm.record_kill(killer_name, display_name, weapon_name, is_headshot)
+	else:
+		if hud != null:
+			hud.add_kill_feed_entry(killer_name, "ELIMINATION", "YOU", is_headshot)
+		if mm != null:
+			mm.record_kill(killer_name, "YOU")
 
 
 func _respawn() -> void:
@@ -342,9 +589,13 @@ func _respawn() -> void:
 	if _fp_sleeves != null:
 		_fp_sleeves.visible = true
 
-	hud.hide_respawn_banner()
-	hud.update_vitals(hp, armor)
-	hud.show_toast("RESPAWNED IN SECTOR 7", 2.0)
+	if hud != null:
+		hud.hide_respawn_banner()
+		hud.update_vitals(hp, armor)
+		hud.show_toast("RESPAWNED IN SECTOR 7", 2.0)
+
+	if _is_multiplayer():
+		_broadcast_state()
 
 
 func _pick_respawn_position() -> Vector3:
@@ -387,15 +638,16 @@ func _set_paused(paused: bool) -> void:
 	if _match_ended:
 		return
 	_paused = paused
-	hud.show_pause_menu(_paused)
+	if hud != null:
+		hud.show_pause_menu(_paused)
 	if weapon_manager != null:
 		weapon_manager.set_process(not _paused and not _dead and not _match_ended)
 	if _paused:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	# Pause the scene tree in solo play so bots and match timer freeze while paused
-	if multiplayer.get_peers().is_empty():
+	# Pause the scene tree ONLY in solo play so multiplayer networking keeps running.
+	if not _is_multiplayer():
 		get_tree().paused = _paused
 
 
@@ -406,25 +658,45 @@ func _on_resume_requested() -> void:
 func _on_match_ended(winner_name: String, player_won: bool) -> void:
 	_match_ended = true
 	_paused = false
-	get_tree().paused = false
+	if not _is_multiplayer():
+		get_tree().paused = false
 	velocity = Vector3.ZERO
 	if weapon_manager != null:
 		weapon_manager.set_process(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hud.show_pause_menu(false)
-	hud.hide_respawn_banner()
+	if hud != null:
+		hud.show_pause_menu(false)
+		hud.hide_respawn_banner()
 
-	var mm := get_node_or_null("/root/MatchManager")
-	var board: Array[Dictionary] = mm.get_scoreboard_sorted() if mm != null else []
-	hud.show_end_of_match(winner_name, player_won, board)
+		var mm := get_node_or_null("/root/MatchManager")
+		var board: Array[Dictionary] = mm.get_scoreboard_sorted() if mm != null else []
+		hud.show_end_of_match(winner_name, player_won, board)
 
 
 func apply_flashbang(origin: Vector3, intensity: float) -> void:
 	if _dead or _match_ended:
 		return
-	var to_flash := (origin - camera.global_position).normalized()
-	var look_dot := (-camera.global_transform.basis.z).dot(to_flash)
-	var final_intensity := intensity if look_dot > 0.25 else intensity * 0.35
+	if _is_multiplayer() and not is_local_authority():
+		if _remote_rig != null:
+			_remote_rig.flash_color(Color(0.6, 0.85, 1.0), 0.4)
+		_rpc_apply_flashbang.rpc_id(peer_id, origin, intensity)
+		return
+	_apply_local_flashbang(origin, intensity)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_apply_flashbang(origin: Vector3, intensity: float) -> void:
+	if not is_local_authority():
+		return
+	_apply_local_flashbang(origin, intensity)
+
+
+func _apply_local_flashbang(origin: Vector3, intensity: float) -> void:
+	if _dead or _match_ended or camera == null or hud == null:
+		return
+	var to_flash: Vector3 = (origin - camera.global_position).normalized()
+	var look_dot: float = (-camera.global_transform.basis.z).dot(to_flash)
+	var final_intensity: float = intensity if look_dot > 0.25 else intensity * 0.35
 	hud.trigger_flashbang(final_intensity)
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null:
@@ -432,6 +704,8 @@ func apply_flashbang(origin: Vector3, intensity: float) -> void:
 
 
 func collect_pickup(pickup_type: String) -> bool:
+	if not is_local_authority():
+		return false
 	if _dead or _match_ended:
 		return false
 	var collected := false
@@ -466,13 +740,17 @@ func set_last_attack_context(weapon_name: String, is_headshot: bool) -> void:
 
 
 func notify_kill(bot_name: String, weapon_name: String = "", is_headshot: bool = false) -> void:
+	if not is_local_authority():
+		return
 	GameConfig.kills += 1
-	hud.update_score()
-	var used_weapon := weapon_name if weapon_name != "" else _last_attack_weapon
-	var was_headshot := is_headshot if weapon_name != "" else _last_attack_headshot
+	if hud != null:
+		hud.update_score()
+	var used_weapon: String = weapon_name if weapon_name != "" else _last_attack_weapon
+	var was_headshot: bool = is_headshot if weapon_name != "" else _last_attack_headshot
 	_last_attack_headshot = false
-	hud.add_kill_feed_entry("YOU", used_weapon, bot_name, was_headshot)
-	hud.show_toast("ELIMINATED %s" % bot_name, 2.0)
+	if hud != null:
+		hud.add_kill_feed_entry("YOU", used_weapon, bot_name, was_headshot)
+		hud.show_toast("ELIMINATED %s" % bot_name, 2.0)
 
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null:

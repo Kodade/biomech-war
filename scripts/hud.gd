@@ -41,6 +41,7 @@ var _end_panel: PanelContainer
 var _end_title_label: Label
 var _end_winner_label: Label
 var _end_rows_box: VBoxContainer
+var _play_again_btn: Button
 
 var _crosshair_root: Control
 var _ch_top: ColorRect
@@ -73,6 +74,20 @@ func _exit_tree() -> void:
 			mm.timer_updated.disconnect(update_match_timer)
 		if mm.scoreboard_updated.is_connected(_on_scoreboard_updated):
 			mm.scoreboard_updated.disconnect(_on_scoreboard_updated)
+		if mm.has_signal("kill_recorded") and mm.kill_recorded.is_connected(_on_kill_recorded):
+			mm.kill_recorded.disconnect(_on_kill_recorded)
+
+
+func _is_multiplayer() -> bool:
+	var nm := get_node_or_null("/root/NetworkManager")
+	return nm != null and nm.has_method("is_multiplayer_active") and nm.is_multiplayer_active()
+
+
+func _get_local_player_name() -> String:
+	var mm := get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("get_local_player_name"):
+		return String(mm.get_local_player_name())
+	return "YOU"
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -137,8 +152,27 @@ func _connect_match_manager() -> void:
 	_kill_limit = mm.KILL_LIMIT
 	mm.timer_updated.connect(update_match_timer)
 	mm.scoreboard_updated.connect(_on_scoreboard_updated)
+	if mm.has_signal("kill_recorded"):
+		mm.kill_recorded.connect(_on_kill_recorded)
 	update_match_timer(mm.time_left)
 	_on_scoreboard_updated()
+
+
+func _on_kill_recorded(
+	killer_name: String,
+	victim_name: String,
+	weapon_name: String,
+	is_headshot: bool
+) -> void:
+	# In solo mode, player.gd already updates the kill feed directly.
+	# In multiplayer, MatchManager broadcasts kills to every peer so everyone sees the live feed.
+	if not _is_multiplayer():
+		return
+	var used_weapon: String = weapon_name if weapon_name != "" else "ELIMINATION"
+	add_kill_feed_entry(killer_name, used_weapon, victim_name, is_headshot)
+	if killer_name == _get_local_player_name() and killer_name != victim_name:
+		update_score()
+		show_toast("ELIMINATED %s" % victim_name, 2.0)
 
 
 func _build_ui() -> void:
@@ -494,10 +528,10 @@ func _build_end_of_match_screen() -> void:
 	btn_row.add_theme_constant_override("separation", 16)
 	box.add_child(btn_row)
 
-	var play_again_btn := _make_tactical_button("PLAY AGAIN", Color(0.12, 0.36, 0.44))
-	play_again_btn.custom_minimum_size = Vector2(200, 44)
-	play_again_btn.pressed.connect(_on_play_again_pressed)
-	btn_row.add_child(play_again_btn)
+	_play_again_btn = _make_tactical_button("PLAY AGAIN", Color(0.12, 0.36, 0.44))
+	_play_again_btn.custom_minimum_size = Vector2(200, 44)
+	_play_again_btn.pressed.connect(_on_play_again_pressed)
+	btn_row.add_child(_play_again_btn)
 
 	var main_menu_btn := _make_tactical_button("MAIN MENU", Color(0.28, 0.14, 0.16))
 	main_menu_btn.custom_minimum_size = Vector2(200, 44)
@@ -532,13 +566,14 @@ func _refresh_scoreboard_rows(target_box: VBoxContainer, rows_override: Array[Di
 		if mm != null:
 			rows = mm.get_scoreboard_sorted()
 
+	var local_name: String = _get_local_player_name()
 	var limit: int = mini(rows.size(), END_SCREEN_MAX_ROWS)
 	for i in range(limit):
 		var entry: Dictionary = rows[i]
 		var combatant_name := String(entry.get("name", "UNKNOWN"))
 		var kills := int(entry.get("kills", 0))
 		var deaths := int(entry.get("deaths", 0))
-		var is_player := combatant_name == "YOU"
+		var is_player: bool = combatant_name == local_name
 
 		var row_panel := PanelContainer.new()
 		row_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -639,6 +674,10 @@ func _on_main_menu_pressed() -> void:
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("stop_match"):
 		mm.stop_match()
+	var nm := get_node_or_null("/root/NetworkManager")
+	if nm != null and nm.has_method("is_multiplayer_active") and nm.is_multiplayer_active():
+		if nm.has_method("disconnect_game"):
+			nm.disconnect_game()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
@@ -701,6 +740,8 @@ func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[
 	)
 	_end_winner_label.text = "MATCH WINNER: %s" % winner_name
 	_refresh_scoreboard_rows(_end_rows_box, scoreboard)
+	if _play_again_btn != null:
+		_play_again_btn.visible = not _is_multiplayer()
 
 	_end_backdrop.visible = true
 	_end_panel.visible = true
