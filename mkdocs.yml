@@ -7,15 +7,20 @@ repo_name: ContractorKeith/biomech-war
 
 theme:
   name: material
+  logo: assets/emblem.svg
+  favicon: assets/favicon.svg
   palette:
     scheme: slate
-    primary: blue grey
-    accent: red
+    primary: custom
+    accent: custom
   features:
     - navigation.sections
     - navigation.instant
     - content.code.copy
     - search.highlight
+
+extra_css:
+  - assets/brand.css
 
 nav:
   - Home: index.md

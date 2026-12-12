@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><g>
+  <defs>
+    <radialGradient id="opticGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FF2A1F" stop-opacity="0.85"/>
+      <stop offset="0.45" stop-color="#FF2A1F" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#FF2A1F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="visorGlow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8CB8FF" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#8CD9FF" stop-opacity="0.55"/>
+    </linearGradient>
+  </defs>
+  <!-- LEFT: Human Resistance shell (two-tone gunmetal facets) -->
+  <path fill="#2E3540" d="M168 44 H256 V460 H194 L108 368 L60 252 L76 124 Z"/>
+  <path fill="#1C222C" d="M60 252 L76 124 L168 44 H200 L128 140 L112 252 L150 360 L210 460 H194 L108 368 Z"/>
+  <path fill="#4A5463" d="M200 44 H256 V120 L200 140 L170 110 Z" opacity="0.55"/>
+  <!-- RIGHT: Biomech shell (chrome facets) -->
+  <path fill="#9EA8B8" d="M256 44 H344 L436 124 L452 252 L404 368 L318 460 H256 Z"/>
+  <path fill="#D9E0EB" d="M256 44 H344 L380 76 L300 96 L256 120 Z"/>
+  <path fill="#4A5463" d="M452 252 L404 368 L318 460 H300 L384 362 L424 252 L410 132 L436 124 Z"/>
+  <!-- the split: a torn seam running top to bottom -->
+  <path fill="#05080D" d="M246 44 L234 120 L250 176 L236 232 L252 290 L238 350 L248 460 H264 L274 350 L260 290 L276 232 L262 176 L278 120 L266 44 Z"/>
+  <!-- visor band, human side: cold blue slit -->
+  <path fill="#05080D" d="M104 206 L240 196 L234 258 L114 266 Z"/>
+  <path fill="url(#visorGlow)" d="M120 218 L228 210 L224 246 L128 252 Z"/>
+  <path fill="#8CD9FF" d="M136 226 L222 220 L221 232 L138 237 Z"/>
+  <!-- optic socket, biomech side -->
+  <circle cx="330" cy="236" r="78" fill="url(#opticGlow)"/>
+  <circle cx="330" cy="236" r="46" fill="#05080D"/>
+  <circle cx="330" cy="236" r="30" fill="#FF2A1F"/>
+  <circle cx="330" cy="236" r="12" fill="#FFD2C8"/><circle cx="330" cy="236" r="30" fill="none" stroke="#8C0A06" stroke-width="4"/>
+  <!-- jaw: respirator vents (human) and exposed ribs (biomech) -->
+  <g fill="#05080D">
+    <path d="M136 316 H232 V334 H140 Z"/><path d="M150 350 H230 V368 H156 Z"/><path d="M166 384 H228 V402 H172 Z"/>
+    <rect x="288" y="306" width="14" height="92"/><rect x="316" y="306" width="14" height="76"/><rect x="344" y="306" width="14" height="58"/>
+  </g>
+  <g stroke="#4A5463" stroke-width="3" fill="none"><path d="M300 120 L392 140 L414 196"/><path d="M286 296 H384 L396 272"/></g>
+  <path d="M236 46 H168 L76 124 L60 252 L108 368 L194 458 H236" fill="none" stroke="#8CB8FF" stroke-opacity="0.7" stroke-width="5" stroke-linejoin="miter"/>
+</g></svg>
