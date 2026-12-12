@@ -1,8 +1,9 @@
 # Godot 4+ specific ignores
 .godot/
 
-# Exported builds
+# Exported builds & MkDocs output
 builds/
+site/
 *.exe
 *.pck
 *.dmg

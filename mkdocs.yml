@@ -1,0 +1,26 @@
+site_name: BioMech War
+site_description: A dark 2029 biomechanical FPS built in Godot 4 as a hands-on AI-assisted coding project.
+repo_url: https://github.com/ContractorKeith/biomech-war
+repo_name: ContractorKeith/biomech-war
+
+theme:
+  name: material
+  palette:
+    scheme: slate
+    primary: blue grey
+    accent: red
+  features:
+    - navigation.sections
+    - navigation.instant
+    - content.code.copy
+    - search.highlight
+
+nav:
+  - Home: index.md
+  - Playing & Controls:
+      - Multiplayer Guide (LAN, Tailscale & Room Codes): PLAYING_MULTIPLAYER.md
+      - Building Desktop Apps (macOS / Windows / Linux): DESKTOP_APPS.md
+      - Server Deployment & Hosting: DEPLOY.md
+  - Design & AI Playbook:
+      - Game Design Spec: DESIGN.md
+      - Milestone Roadmap & AI Playbook: ROADMAP.md
