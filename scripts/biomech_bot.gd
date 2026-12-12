@@ -25,12 +25,19 @@ extends CharacterBody3D
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
 
+## Emitted immediately on death when no_respawn is true (used by WaveDirector).
+signal bot_eliminated(bot: Node3D)
+
 ## The four AI states. Only one is active at a time.
 enum State { PATROL, CHASE, ATTACK, STUNNED }
 
 @export var bot_name: String = "T-800 UNIT"
 ## Team ID for Team Deathmatch ("resistance" or "biomech"). Empty string = FFA mode.
 @export var team_id: String = ""
+## Co-op Wave Survival: when true, emit bot_eliminated on death and free after CORPSE_TIME.
+@export var no_respawn: bool = false
+## Combat & visual tier: "standard" (T-800), "enforcer" (T-850), or "juggernaut" (T-900 Boss).
+@export var bot_tier: String = "standard"
 ## Legacy fallback patrol: walk between spawn point and spawn + this offset.
 ## Only used when patrol_waypoints is empty.
 @export var patrol_offset: Vector3 = Vector3(8, 0, 0)
@@ -79,6 +86,12 @@ static var _spawn_counter: int = 0  # used to alternate Man / Woman bots
 
 var hp: float = 100.0
 var armor: float = 50.0
+var _max_hp: float = 100.0
+var _max_armor: float = 50.0
+var _tier_scale: float = 1.0
+var _chase_speed: float = CHASE_SPEED
+var _burst_size: int = BURST_SIZE
+var _shot_damage: float = SHOT_DAMAGE
 var state: State = State.PATROL
 var last_known_player_pos: Vector3 = Vector3.ZERO
 
@@ -174,6 +187,7 @@ func _ready() -> void:
 	if gender == "":
 		gender = "Man" if _spawn_counter % 2 == 0 else "Woman"
 		_spawn_counter += 1
+	_apply_tier_config()
 	_build_bot_nodes()
 	_build_route()
 	# Desync bots so they don't all strafe / fire in lock-step.
@@ -190,22 +204,77 @@ func _ready() -> void:
 			mm.call("register_combatant", bot_name)
 
 
+func _apply_tier_config() -> void:
+	match bot_tier.to_lower():
+		"enforcer":
+			_max_hp = 175.0
+			_max_armor = 90.0
+			_tier_scale = 1.18
+			_chase_speed = 5.25
+			_burst_size = 4
+			_shot_damage = SHOT_DAMAGE
+		"juggernaut":
+			_max_hp = 380.0
+			_max_armor = 180.0
+			_tier_scale = 1.42
+			_chase_speed = CHASE_SPEED
+			_burst_size = 5
+			_shot_damage = 12.0
+		_:
+			_max_hp = 100.0
+			_max_armor = 50.0
+			_tier_scale = 1.0
+			_chase_speed = CHASE_SPEED
+			_burst_size = BURST_SIZE
+			_shot_damage = SHOT_DAMAGE
+	hp = _max_hp
+	armor = _max_armor
+
+
 func _build_bot_nodes() -> void:
-	# Main body capsule collider (unchanged from Milestone 1/2).
+	# Main body capsule collider (scaled by bot_tier for Co-op Enforcer / Juggernaut Boss).
 	_body_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.42
-	cap.height = 1.8
+	cap.radius = 0.42 * _tier_scale
+	cap.height = 1.8 * _tier_scale
 	_body_shape.shape = cap
-	_body_shape.position = Vector3(0, 0.9, 0)
+	_body_shape.position = Vector3(0.0, 0.9 * _tier_scale, 0.0)
 	add_child(_body_shape)
 
 	# Articulated visual rig (Human Resistance in TDM for Resistance allies; Biomech otherwise).
 	rig = CharacterRigScript.new()
 	rig.name = "CharacterRig"
+	rig.scale = Vector3.ONE * _tier_scale
 	add_child(rig)
 	var bot_skin: String = "Human Resistance" if team_id == "resistance" else "Biomech Infiltrator"
 	rig.setup(gender, bot_skin)
+
+	# Boss crimson glow accent for T-900 Juggernaut.
+	if bot_tier.to_lower() == "juggernaut":
+		var boss_light := OmniLight3D.new()
+		boss_light.name = "JuggernautGlow"
+		boss_light.light_color = Color(1.0, 0.14, 0.10)
+		boss_light.light_energy = 2.8
+		boss_light.omni_range = 6.5
+		boss_light.position = Vector3(0.0, 1.35 * _tier_scale, 0.0)
+		add_child(boss_light)
+
+		var aura_ring := MeshInstance3D.new()
+		aura_ring.name = "JuggernautAuraRing"
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.58 * _tier_scale
+		torus.outer_radius = 0.68 * _tier_scale
+		aura_ring.mesh = torus
+		var aura_mat := StandardMaterial3D.new()
+		aura_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		aura_mat.albedo_color = Color(1.0, 0.165, 0.122)
+		aura_mat.emission_enabled = true
+		aura_mat.emission = Color(1.0, 0.165, 0.122)
+		aura_mat.emission_energy_multiplier = 4.5
+		aura_ring.material_override = aura_mat
+		aura_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		aura_ring.position = Vector3(0.0, 0.08, 0.0)
+		add_child(aura_ring)
 
 	# Dedicated headshot Area3D (2x damage, bypasses vest armor).
 	# Must stay a DIRECT child of the bot: weapon_manager calls get_parent().apply_damage().
@@ -214,9 +283,9 @@ func _build_bot_nodes() -> void:
 	_head_area.add_to_group("head_hitbox")
 	_head_shape = CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 0.26
+	sphere.radius = 0.26 * _tier_scale
 	_head_shape.shape = sphere
-	_head_area.position = Vector3(0, HEAD_HEIGHT, 0)
+	_head_area.position = Vector3(0.0, HEAD_HEIGHT * _tier_scale, 0.0)
 	_head_area.add_child(_head_shape)
 	add_child(_head_area)
 
@@ -321,13 +390,16 @@ func _rpc_sync_bot(pos: Vector3, yaw: float, speed: float, stunned: bool, dead_s
 		_body_shape.set_deferred("disabled", true)
 		_head_shape.set_deferred("disabled", true)
 		rig.play_death_collapse()
-		_schedule_hide_corpse()
+		if no_respawn:
+			_schedule_free_corpse()
+		else:
+			_schedule_hide_corpse()
 	elif not dead_state and _dead:
 		_dead = false
 		global_position = pos
 		rotation.y = yaw
 		rig.reset_pose()
-		_head_area.position = Vector3(0, HEAD_HEIGHT, 0)
+		_head_area.position = Vector3(0.0, HEAD_HEIGHT * _tier_scale, 0.0)
 		_body_shape.set_deferred("disabled", false)
 		_head_shape.set_deferred("disabled", false)
 		visible = true
@@ -503,7 +575,7 @@ func _tick_chase(delta: float) -> Vector3:
 		return Vector3.ZERO
 	var dir := flat / dist
 	_face_direction(dir, delta)
-	return dir * CHASE_SPEED
+	return dir * _chase_speed
 
 
 # --- ATTACK -----------------------------------------------------------------
@@ -556,7 +628,7 @@ func _tick_weapon(delta: float) -> void:
 	if _burst_shots_left <= 0:
 		_burst_cooldown -= delta
 		if _burst_cooldown <= 0.0:
-			_burst_shots_left = BURST_SIZE
+			_burst_shots_left = _burst_size
 			_shot_timer = 0.0
 		return
 
@@ -604,7 +676,7 @@ func _fire_plasma_shot() -> void:
 					or ("_dead" in hit_node and bool(hit_node.get("_dead")))
 				)
 				if not target_dead:
-					hit_node.apply_damage(SHOT_DAMAGE, false, false, self)
+					hit_node.apply_damage(_shot_damage, false, false, self)
 		var scene := get_tree().current_scene
 		if scene != null:
 			var hit_normal: Vector3 = hit.get("normal", Vector3.UP) as Vector3
@@ -637,7 +709,7 @@ func _apply_spread(dir: Vector3, max_angle: float) -> Vector3:
 ## Approximate gun position: chest height, slightly right and forward of the bot.
 func _get_muzzle_position() -> Vector3:
 	var b := global_transform.basis
-	return global_position + Vector3.UP * 1.35 - b.z * 0.55 + b.x * 0.22
+	return global_position + Vector3.UP * (1.35 * _tier_scale) - b.z * (0.55 * _tier_scale) + b.x * (0.22 * _tier_scale)
 
 
 ## Glowing team-colored plasma beam + tiny muzzle flash light, both auto-freed.
@@ -695,10 +767,10 @@ func _face_direction(dir: Vector3, delta: float) -> void:
 ## clamped so it never drifts more than a few cm from the standard position.
 func _sync_head_hitbox() -> void:
 	var local_head := to_local(rig.get_head_world_position())
-	var standard := Vector3(0, HEAD_HEIGHT, 0)
+	var standard := Vector3(0.0, HEAD_HEIGHT * _tier_scale, 0.0)
 	var offset := local_head - standard
-	if offset.length() > 0.15:
-		offset = offset.normalized() * 0.15
+	if offset.length() > 0.15 * _tier_scale:
+		offset = offset.normalized() * (0.15 * _tier_scale)
 	_head_area.position = standard + offset
 
 
@@ -857,6 +929,11 @@ func _die(
 				var used_weapon: String = weapon_name if weapon_name != "" else "Plasma Burst"
 				mm.record_kill(killer_bot, bot_name, used_weapon, was_headshot)
 
+	if no_respawn:
+		bot_eliminated.emit(self)
+		_schedule_free_corpse()
+		return
+
 	_schedule_hide_corpse()
 	var respawn_timer := Timer.new()
 	respawn_timer.one_shot = true
@@ -864,6 +941,22 @@ func _die(
 	respawn_timer.autostart = true
 	respawn_timer.timeout.connect(_on_respawn_timer.bind(respawn_timer))
 	add_child(respawn_timer)
+
+
+func _schedule_free_corpse() -> void:
+	var free_timer := Timer.new()
+	free_timer.one_shot = true
+	free_timer.wait_time = CORPSE_TIME
+	free_timer.autostart = true
+	free_timer.timeout.connect(_on_free_corpse.bind(free_timer))
+	add_child(free_timer)
+
+
+func _on_free_corpse(t: Timer) -> void:
+	if is_instance_valid(t):
+		t.queue_free()
+	if is_instance_valid(self):
+		queue_free()
 
 
 func _schedule_hide_corpse() -> void:
@@ -889,8 +982,8 @@ func _on_respawn_timer(t: Timer) -> void:
 func _respawn() -> void:
 	if not is_instance_valid(self):
 		return
-	hp = 100.0
-	armor = 50.0
+	hp = _max_hp
+	armor = _max_armor
 	velocity = Vector3.ZERO
 	global_position = _start_pos
 	state = State.PATROL
@@ -903,7 +996,7 @@ func _respawn() -> void:
 	_last_route_dist = INF
 	_stuck_timer = 0.0
 	rig.reset_pose()
-	_head_area.position = Vector3(0, HEAD_HEIGHT, 0)
+	_head_area.position = Vector3(0.0, HEAD_HEIGHT * _tier_scale, 0.0)
 	_body_shape.set_deferred("disabled", false)
 	_head_shape.set_deferred("disabled", false)
 	_dead = false
