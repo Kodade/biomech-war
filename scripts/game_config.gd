@@ -12,7 +12,7 @@ var player_name: String = "OPERATOR"          # Callsign shown in the lobby rost
 var include_bots_in_mp: bool = true           # Host choice: fill multiplayer matches with Biomech AI bots
 
 # Milestone 6 internet room codes (used by NetworkManager + RoomCodeClient + main menu).
-var room_server_url: String = "http://127.0.0.1:8787"  # Room-code ("matchmaker") server base URL
+var room_server_url: String = "https://biotechwar.kodade.com"  # Default public room-code server URL
 var active_room_code: String = ""             # Room code we are currently hosting (e.g. "S7-4829"); "" = none
 
 var kills: int = 0

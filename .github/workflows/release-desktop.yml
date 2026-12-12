@@ -47,7 +47,7 @@ jobs:
           curl -fSL -o /tmp/godot-dl/templates.tpz \
             "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_export_templates.tpz"
           unzip -o /tmp/godot-dl/templates.tpz -d /tmp/godot-dl/tpl
-          mv /tmp/godot-dl/tpl/templates "~/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mv /tmp/godot-dl/tpl/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           rm -rf /tmp/godot-dl
 
       - name: Import project resources

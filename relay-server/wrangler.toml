@@ -1,0 +1,13 @@
+name = "biotechwar-rooms"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+routes = [
+  { pattern = "biotechwar.kodade.com", custom_domain = true }
+]
+
+# Run once: npx wrangler kv namespace create ROOMS
+# Then paste the returned namespace id below.
+[[kv_namespaces]]
+binding = "ROOMS"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
