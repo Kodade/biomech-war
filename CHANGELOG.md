@@ -7,10 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Planned
-- **v0.1.5:** Expanded arsenal (M870 Shotgun, M24 Sniper Rifle, Phase-40 Plasma Rifle, Smoke Grenade).
 - **v0.1.6:** In-game Brand Kit integration (app icons, Chakra Petch/Inter/JetBrains Mono fonts, logo), Settings menu, directional damage indicator & radar.
 - **v0.1.7–v0.1.9:** Team Deathmatch, Co-op Wave Survival, Bot Difficulty & Controller Support.
 - **v0.2.0:** Zero-config internet multiplayer (WebRTC NAT traversal or public dedicated servers).
+
+## [0.1.5] - 2026-12-12
+
+### Added
+- **M870 Tactical Shotgun** (Slot `7`, selectable Starting Primary): 8-pellet hitscan spread with distance falloff, 6-shell tube, multi-part 3D viewmodel, and synthesized shotgun boom + pump audio.
+- **M24 Precision Sniper Rifle** (Slot `8`, selectable Starting Primary): 85 body / 170 headshot damage, 4× scoped FOV zoom with 0.35× aim sensitivity, resolution-independent HUD scope overlay, and synthesized supersonic crack audio.
+- **Phase-40 Plasma Rifle** (Slot `9`, unlocked alongside RPG-7 on Power Crates): Terminator-inspired biomechanical energy rifle firing glowing cyan `projectile_plasma.gd` bolts, 0–100% heat gauge with 2.2s overheat lockout, and sci-fi plasma audio.
+- **Smoke Grenade** (Slot `0` / `F`): Physics-thrown canister (`projectile_smoke.gd`) deploying a dense 10-second billowing tactical smoke cloud with pressurized hiss audio.
+- Updated multiplayer lobby roster validation in `NetworkManager` to display `M870` and `M24` primaries cleanly.
 
 ## [0.1.4] - 2026-12-12
 

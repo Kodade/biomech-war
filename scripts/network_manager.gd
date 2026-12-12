@@ -508,7 +508,7 @@ func _sanitize_profile(profile: Dictionary, peer_id: int) -> Dictionary:
 	if skin != "Human Resistance" and skin != "Biomech Infiltrator":
 		skin = "Human Resistance"
 	var primary: String = str(profile.get("primary", "AR-15"))
-	if primary != "AR-15" and primary != "MP5":
+	if primary not in ["AR-15", "MP5", "M870", "M24"]:
 		primary = "AR-15"
 	return {
 		"name": _clean_name(str(profile.get("name", "")), peer_id),
