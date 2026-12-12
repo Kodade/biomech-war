@@ -5,7 +5,15 @@ extends Node3D
 ## - Scorched concrete courtyard & ruined cover walls
 ## - Elevated Broken Overpass with walkable ramps & central RPG spawn
 ## - Underground Bunker Tunnel with crimson emergency lights
-## - Bulletproof Vest & Ammo crates + 4 patrolling Biomech bots
+## - Bulletproof Vest & Ammo crates
+##
+## Milestone 4A additions:
+## - Burned-out machine wreckage piles with smouldering red embers
+## - Concrete rubble chunks around the overpass/courtyard pillars
+## - Pulsing crimson bunker warning lights
+## - 5 smart T-800 bots with multi-point patrol routes (courtyard, overpass, tunnel)
+## - get_player_spawn_points() for safe player respawns
+## - Starts the match through the shared MatchManager autoload (if present)
 
 const PlayerScene := preload("res://scenes/player.tscn")
 const BotScene := preload("res://scenes/biomech_bot.tscn")
@@ -17,21 +25,70 @@ var _search_time: float = 0.0
 var _concrete_mat: StandardMaterial3D
 var _dark_metal_mat: StandardMaterial3D
 var _asphalt_mat: StandardMaterial3D
+var _scorched_metal_mat: StandardMaterial3D
+var _rubble_mat: StandardMaterial3D
+var _ember_mat: StandardMaterial3D
+
+## Pulsing crimson warning lights: each entry is [OmniLight3D, StandardMaterial3D, phase].
+var _warning_lights: Array = []
+var _pulse_time: float = 0.0
+## Flickering ember point-lights inside the wreckage piles: [OmniLight3D, base_energy, phase].
+var _ember_lights: Array = []
+
+## Safe, ground-level player spawn spots (clear of cover, props and bot routes' choke points).
+var _player_spawn_points: Array[Vector3] = [
+	Vector3(0, 0.5, 22),     # north courtyard (classic spawn)
+	Vector3(-17, 0.5, 25),   # north-west corner
+	Vector3(17, 0.5, 25),    # north-east corner
+	Vector3(-26, 0.5, -6),   # west lane beside the ramp
+	Vector3(26, 0.5, -15),   # east lane
+	Vector3(-10, 0.5, -26),  # south wall
+]
 
 
 func _ready() -> void:
 	_init_materials()
 	_build_atmosphere()
 	_build_arena_geometry()
+	_build_wreckage_props()
+	_build_warning_lights()
+	# Start the match before spawning bots so their register_combatant() calls persist on the scoreboard.
+	var mm := get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("start_match"):
+		mm.start_match()
+
 	_spawn_pickups()
 	_spawn_bots()
 	_spawn_player()
+
+
+## Public API for player.gd: safe respawn positions around Sector 7 Ruins.
+func get_player_spawn_points() -> Array[Vector3]:
+	# Return a copy so callers can't accidentally edit the map's list.
+	var points: Array[Vector3] = []
+	points.assign(_player_spawn_points)
+	return points
 
 
 func _process(delta: float) -> void:
 	if _searchlight:
 		_search_time += delta
 		_searchlight.rotation_degrees.y = sin(_search_time * 0.55) * 48.0
+
+	# Pulse the bunker warning lights (slow ominous "breathing" glow).
+	_pulse_time += delta
+	for entry in _warning_lights:
+		var light: OmniLight3D = entry[0]
+		var mat: StandardMaterial3D = entry[1]
+		var pulse := 0.5 + 0.5 * sin(_pulse_time * 3.2 + float(entry[2]))
+		light.light_energy = lerpf(0.4, 3.4, pulse)
+		mat.emission_energy_multiplier = lerpf(0.8, 6.0, pulse)
+
+	# Embers flicker irregularly (two mixed sine waves look like fire).
+	for entry in _ember_lights:
+		var ember: OmniLight3D = entry[0]
+		var t := _pulse_time * 7.0 + float(entry[2])
+		ember.light_energy = float(entry[1]) * (0.75 + 0.18 * sin(t) + 0.07 * sin(t * 2.7))
 
 
 func _init_materials() -> void:
@@ -47,6 +104,22 @@ func _init_materials() -> void:
 	_dark_metal_mat.albedo_color = Color(0.16, 0.19, 0.23)
 	_dark_metal_mat.metallic = 0.78
 	_dark_metal_mat.roughness = 0.35
+
+	_scorched_metal_mat = StandardMaterial3D.new()
+	_scorched_metal_mat.albedo_color = Color(0.07, 0.065, 0.06)
+	_scorched_metal_mat.metallic = 0.65
+	_scorched_metal_mat.roughness = 0.7
+
+	_rubble_mat = StandardMaterial3D.new()
+	_rubble_mat.albedo_color = Color(0.2, 0.21, 0.22)
+	_rubble_mat.roughness = 0.95
+
+	_ember_mat = StandardMaterial3D.new()
+	_ember_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ember_mat.albedo_color = Color(1.0, 0.25, 0.05)
+	_ember_mat.emission_enabled = true
+	_ember_mat.emission = Color(1.0, 0.2, 0.04)
+	_ember_mat.emission_energy_multiplier = 4.0
 
 
 func _build_atmosphere() -> void:
@@ -184,6 +257,148 @@ func _add_red_light(pos: Vector3, energy: float, range_m: float) -> void:
 	add_child(light)
 
 
+# =========================================================================
+#  MILESTONE 4A: ATMOSPHERIC FUTURE-WAR PROPS
+# =========================================================================
+
+## Burned-out machine chassis piles in the corners + rubble around pillars.
+## Everything is kept out of bot patrol routes and player spawn points.
+func _build_wreckage_props() -> void:
+	# Corner wreckage piles (position, yaw in degrees).
+	_add_wreckage_pile(Vector3(-23.5, 0, -23.5), 18.0)
+	_add_wreckage_pile(Vector3(23.5, 0, 22.5), -32.0)
+	_add_wreckage_pile(Vector3(-25.0, 0, 13.5), 74.0)
+	_add_wreckage_pile(Vector3(20.5, 0, -23.5), 140.0)
+
+	# Concrete rubble chunks at the base of pillars (outside the walk lanes).
+	var rubble := [
+		[Vector3(-15.9, 0.25, -4.4), Vector3(0.9, 0.5, 0.7), 23.0],
+		[Vector3(-15.4, 0.18, -5.3), Vector3(0.5, 0.36, 0.6), 61.0],
+		[Vector3(15.9, 0.25, 4.5), Vector3(0.8, 0.5, 0.9), -18.0],
+		[Vector3(16.2, 0.16, 5.4), Vector3(0.45, 0.32, 0.5), 40.0],
+		[Vector3(-15.8, 0.22, 4.6), Vector3(0.7, 0.44, 0.6), 12.0],
+		[Vector3(15.7, 0.2, -4.6), Vector3(0.6, 0.4, 0.7), -50.0],
+		[Vector3(-19.6, 0.3, -11.6), Vector3(1.0, 0.6, 0.8), 35.0],
+		[Vector3(-16.5, 0.2, -11.7), Vector3(0.6, 0.4, 0.5), -12.0],
+		[Vector3(19.7, 0.3, 11.6), Vector3(0.9, 0.6, 0.9), -28.0],
+		[Vector3(16.4, 0.18, 11.5), Vector3(0.5, 0.36, 0.55), 70.0],
+	]
+	for r in rubble:
+		_add_prop_block(r[0], r[1], Vector3(randf_range(-8, 8), r[2], randf_range(-8, 8)), _rubble_mat)
+
+
+## One wreckage pile: a crushed machine chassis, torn armour plates, a fallen
+## track/limb strut, and a few glowing embers with a flickering red light.
+func _add_wreckage_pile(center: Vector3, yaw_deg: float) -> void:
+	var pile := Node3D.new()
+	pile.position = center
+	pile.rotation_degrees.y = yaw_deg
+	add_child(pile)
+
+	# Main crushed chassis hull (solid cover).
+	_add_prop_block(Vector3(0, 0.55, 0), Vector3(2.6, 1.1, 1.6), Vector3(0, 0, 6), _scorched_metal_mat, pile)
+	# Torn armour plates leaning against it.
+	_add_prop_block(Vector3(1.5, 0.5, 0.6), Vector3(1.2, 0.1, 1.0), Vector3(0, 20, 58), _dark_metal_mat, pile)
+	_add_prop_block(Vector3(-1.4, 0.35, -0.5), Vector3(1.0, 0.08, 1.3), Vector3(35, -15, -40), _scorched_metal_mat, pile)
+	# Broken turret / sensor dome on top.
+	_add_prop_block(Vector3(-0.3, 1.25, 0.1), Vector3(0.9, 0.35, 0.9), Vector3(0, 30, -12), _dark_metal_mat, pile)
+	# Fallen strut sticking out of the pile (visual only, no collision).
+	var strut := MeshInstance3D.new()
+	var strut_mesh := CylinderMesh.new()
+	strut_mesh.top_radius = 0.07
+	strut_mesh.bottom_radius = 0.1
+	strut_mesh.height = 2.2
+	strut.mesh = strut_mesh
+	strut.material_override = _dark_metal_mat
+	strut.position = Vector3(0.6, 1.3, -0.4)
+	strut.rotation_degrees = Vector3(25, 0, -50)
+	pile.add_child(strut)
+
+	# Faint glowing embers (visual only).
+	var embers := [Vector3(0.9, 1.12, 0.3), Vector3(-0.8, 1.13, -0.4), Vector3(0.2, 1.14, 0.6),
+		Vector3(1.6, 0.08, -0.9), Vector3(-1.7, 0.06, 0.8)]
+	for e in embers:
+		var ember := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = randf_range(0.04, 0.08)
+		sphere.height = sphere.radius * 2.0
+		ember.mesh = sphere
+		ember.material_override = _ember_mat
+		ember.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ember.position = e
+		pile.add_child(ember)
+
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.28, 0.08)
+	glow.light_energy = 1.1
+	glow.omni_range = 4.0
+	glow.position = Vector3(0, 1.4, 0)
+	pile.add_child(glow)
+	_ember_lights.append([glow, 1.1, randf() * TAU])
+
+
+## Pulsing crimson bunker warning lights: housings on the tunnel walls and
+## the tunnel mouths so players can read "danger: close-quarters zone".
+func _build_warning_lights() -> void:
+	var spots := [
+		Vector3(-8.45, 3.0, -2.4),  # west tunnel wall, inner face
+		Vector3(-8.45, 3.0, 2.4),
+		Vector3(8.45, 3.0, -2.4),   # east tunnel wall, inner face
+		Vector3(8.45, 3.0, 2.4),
+		Vector3(0, 3.45, -3.9),     # south tunnel mouth (under the deck edge)
+		Vector3(0, 3.45, 3.9),      # north tunnel mouth
+	]
+	for i in spots.size():
+		_add_warning_light(spots[i], float(i) * 0.9)
+
+
+func _add_warning_light(pos: Vector3, phase: float) -> void:
+	var housing := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.35, 0.22, 0.35)
+	housing.mesh = box
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.5, 0.03, 0.02)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.06, 0.04)
+	mat.emission_energy_multiplier = 3.0
+	housing.material_override = mat
+	housing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	housing.position = pos
+	add_child(housing)
+
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.08, 0.05)
+	light.light_energy = 2.0
+	light.omni_range = 7.0
+	light.position = pos + Vector3(0, -0.3, 0)
+	add_child(light)
+	_warning_lights.append([light, mat, phase])
+
+
+## Solid rotated box prop (StaticBody3D so bullets & players collide with it).
+func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Material, parent: Node3D = null) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	body.rotation_degrees = rot_deg
+	var col := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = size
+	col.shape = box_shape
+	body.add_child(col)
+
+	var mesh := MeshInstance3D.new()
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = size
+	mesh.mesh = box_mesh
+	mesh.material_override = mat
+	body.add_child(mesh)
+	if parent != null:
+		parent.add_child(body)
+	else:
+		add_child(body)
+
+
 func _spawn_pickups() -> void:
 	# Contested RPG on top center of the Broken Overpass
 	_add_pickup(Vector3(0, 4.5, 0), PickupScript.PickupType.RPG)
@@ -205,17 +420,39 @@ func _add_pickup(pos: Vector3, p_type: int) -> void:
 
 
 func _spawn_bots() -> void:
+	# Each entry: [name, spawn position, patrol waypoints (world space)].
+	# Routes are hand-checked to stay clear of cover walls, pillars and wreckage
+	# (bots also skip a waypoint automatically if they get stuck).
 	var bot_spawns := [
-		["T-800 ALPHA", Vector3(-8, 0.1, -18), Vector3(16, 0, 0)],
-		["T-800 BRAVO", Vector3(14, 0.1, -8), Vector3(0, 0, 14)],
-		["T-800 CHARLIE", Vector3(-14, 0.1, 8), Vector3(0, 0, -14)],
-		["T-800 OVERWATCH", Vector3(-8, 4.5, 0), Vector3(16, 0, 0)],
+		# South courtyard loop around the south cover walls.
+		["T-800 ALPHA", Vector3(-8, 0.1, -18), [
+			Vector3(-8, 0, -18), Vector3(8, 0, -18), Vector3(8, 0, -8), Vector3(-8, 0, -8),
+		]],
+		# East flank: under the overpass (east tunnel mouth) and along the east wall.
+		["T-800 BRAVO", Vector3(12, 0.1, -8), [
+			Vector3(12, 0, -8), Vector3(27, 0, -8), Vector3(27, 0, 8), Vector3(12, 0, 8),
+		]],
+		# North courtyard loop (near the player's side of the map).
+		["T-800 CHARLIE", Vector3(-20, 0.1, 8), [
+			Vector3(-20, 0, 8), Vector3(-5, 0, 8), Vector3(-5, 0, 20), Vector3(-20, 0, 20),
+		]],
+		# High ground: sweeps the Broken Overpass deck guarding the RPG.
+		["T-800 OVERWATCH", Vector3(-14, 4.6, 0), [
+			Vector3(-15, 4.4, 0), Vector3(0, 4.4, 1.5), Vector3(15, 4.4, 0), Vector3(0, 4.4, -1.5),
+		]],
+		# Bunker tunnel hunter: weaves through the tunnel between the north & south courtyards.
+		["T-800 STALKER", Vector3(0, 0.1, -10), [
+			Vector3(0, 0, -10), Vector3(0, 0, -5), Vector3(-6, 0, 0), Vector3(0, 0, 5),
+			Vector3(0, 0, 10), Vector3(0, 0, 5), Vector3(6, 0, 0), Vector3(0, 0, -5),
+		]],
 	]
 	for info in bot_spawns:
 		var bot := BotScene.instantiate()
 		bot.bot_name = info[0]
 		bot.position = info[1]
-		bot.patrol_offset = info[2]
+		var waypoints: Array[Vector3] = []
+		waypoints.assign(info[2])
+		bot.patrol_waypoints = waypoints
 		add_child(bot)
 
 
