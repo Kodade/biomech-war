@@ -23,15 +23,19 @@ const DEFAULT_MUZZLE_OFFSETS: Dictionary = {
 	"mp5": Vector3(0.0, 0.012, -0.43),
 	"pistol_1911": Vector3(0.0, 0.024, -0.155),
 	"rpg7": Vector3(0.0, 0.0, -0.68),
+	"shotgun_m870": Vector3(0.0, 0.024, -0.56),
+	"sniper_m24": Vector3(0.0, 0.020, -0.74),
+	"plasma_rifle": Vector3(0.0, 0.016, -0.58),
 }
 
 
 ## Static factory returning a ready-to-attach Node3D viewmodel for the given weapon_id.
-## Supported IDs: "ar15", "mp5", "pistol_1911", "rpg7", "frag", "flashbang".
+## Supported IDs: "ar15", "mp5", "pistol_1911", "rpg7", "frag", "flashbang",
+## "shotgun_m870", "sniper_m24", "plasma_rifle", "smoke".
 static func build_weapon_model(weapon_id: String) -> Node3D:
-	var glb_path := "%s%s.glb" % [OVERRIDE_DIR, weapon_id]
+	var glb_path: String = "%s%s.glb" % [OVERRIDE_DIR, weapon_id]
 	if ResourceLoader.exists(glb_path):
-		var loaded := _load_glb_override(glb_path, weapon_id)
+		var loaded: Node3D = _load_glb_override(glb_path, weapon_id)
 		if loaded != null:
 			return loaded
 
@@ -48,6 +52,14 @@ static func build_weapon_model(weapon_id: String) -> Node3D:
 			return _build_frag()
 		"flashbang":
 			return _build_flashbang()
+		"shotgun_m870":
+			return _build_shotgun_m870()
+		"sniper_m24":
+			return _build_sniper_m24()
+		"plasma_rifle":
+			return _build_plasma_rifle()
+		"smoke":
+			return _build_smoke()
 		_:
 			push_warning("WeaponModels: Unknown weapon_id '%s', falling back to AR-15." % weapon_id)
 			return _build_ar15()
@@ -364,6 +376,238 @@ static func _build_flashbang() -> Node3D:
 	_add_box(root, Vector3(0.005, 0.076, 0.016), Vector3(0.036, 0.044, 0.0), silver_trim, Vector3(0.0, 0.0, 5.0), "SpoonLever")
 	_add_cylinder(root, 0.0028, 0.0028, 0.026, Vector3(-0.012, 0.084, 0.0), silver_trim, Vector3(0.0, 0.0, 90.0), 10, "PullPin")
 	_add_pull_ring(root, Vector3(-0.034, 0.080, 0.0), 0.013, silver_trim)
+
+	return root
+
+
+## [7] M870 Tactical Shotgun: Twin-tube barrel + underbarrel magazine tube,
+## ribbed pump forend, gunmetal receiver, ghost-ring tritium sights, and stock.
+## Sight center: (0.0, 0.056, -0.495)
+static func _build_shotgun_m870() -> Node3D:
+	var root := Node3D.new()
+	root.name = "WeaponModel_shotgun_m870"
+
+	var gunmetal_dark: StandardMaterial3D = _make_mat(Color(0.11, 0.13, 0.17), 0.35, 0.68)  # #1C222C
+	var gunmetal: StandardMaterial3D = _make_mat(Color(0.18, 0.21, 0.25), 0.80, 0.34)       # #2E3540
+	var chrome: StandardMaterial3D = _make_mat(Color(0.62, 0.66, 0.72), 0.90, 0.24)         # #9EA8B8
+	var cyan_tritium: StandardMaterial3D = _make_emissive_mat(
+		Color(0.55, 0.85, 1.0), Color(0.55, 0.85, 1.0), 4.6
+	)  # #8CD9FF
+	var amber_bead: StandardMaterial3D = _make_emissive_mat(
+		Color(1.0, 0.78, 0.35), Color(1.0, 0.78, 0.35), 4.8
+	)  # #FFC759
+
+	# Heavy gunmetal receiver, recessed ejection port, and chrome bolt face
+	_add_box(root, Vector3(0.050, 0.056, 0.21), Vector3(0.0, 0.012, 0.01), gunmetal, Vector3.ZERO, "Receiver")
+	_add_box(root, Vector3(0.008, 0.022, 0.068), Vector3(0.023, 0.018, -0.015), chrome, Vector3.ZERO, "BoltCarrier")
+	_add_box(root, Vector3(0.024, 0.008, 0.14), Vector3(0.0, 0.044, -0.01), gunmetal_dark, Vector3.ZERO, "TopRail")
+
+	# Twin-tube front: upper 12-gauge barrel + underbarrel tubular magazine
+	_add_cylinder(root, 0.0145, 0.0145, 0.48, Vector3(0.0, 0.024, -0.31), gunmetal, Vector3(-90.0, 0.0, 0.0), 18, "Barrel")
+	_add_cylinder(root, 0.0165, 0.0165, 0.022, Vector3(0.0, 0.024, -0.545), gunmetal_dark, Vector3(-90.0, 0.0, 0.0), 18, "MuzzleCrown")
+	_add_cylinder(root, 0.0135, 0.0135, 0.43, Vector3(0.0, -0.006, -0.285), gunmetal_dark, Vector3(-90.0, 0.0, 0.0), 16, "MagTube")
+	_add_cylinder(root, 0.015, 0.015, 0.018, Vector3(0.0, -0.006, -0.50), chrome, Vector3(-90.0, 0.0, 0.0), 16, "MagTubeCap")
+	# Chrome barrel-to-magazine clamp near the muzzle
+	_add_box(root, Vector3(0.036, 0.056, 0.026), Vector3(0.0, 0.009, -0.455), chrome, Vector3.ZERO, "TubeClamp")
+
+	# Ribbed tactical pump forend wrapping the underbarrel magazine tube
+	_add_cylinder(root, 0.024, 0.024, 0.19, Vector3(0.0, -0.006, -0.26), gunmetal_dark, Vector3(-90.0, 0.0, 0.0), 16, "PumpForend")
+	var pump_ribs: Array[float] = [-0.190, -0.218, -0.246, -0.274, -0.302, -0.330]
+	for z_rib: float in pump_ribs:
+		_add_cylinder(root, 0.0265, 0.0265, 0.010, Vector3(0.0, -0.006, z_rib), gunmetal, Vector3(-90.0, 0.0, 0.0), 16)
+
+	# Trigger guard, angled tactical grip, and full shotgun stock with recoil pad
+	_add_box(root, Vector3(0.018, 0.006, 0.055), Vector3(0.0, -0.042, 0.045), gunmetal_dark, Vector3.ZERO, "TriggerGuard")
+	_add_box(root, Vector3(0.034, 0.095, 0.044), Vector3(0.0, -0.064, 0.118), gunmetal_dark, Vector3(-28.0, 0.0, 0.0), "StockGrip")
+	_add_box(root, Vector3(0.042, 0.072, 0.21), Vector3(0.0, -0.022, 0.235), gunmetal_dark, Vector3(-6.0, 0.0, 0.0), "StockBody")
+	_add_box(root, Vector3(0.044, 0.096, 0.022), Vector3(0.0, -0.032, 0.342), gunmetal, Vector3.ZERO, "Buttpad")
+
+	# Rear ghost-ring sight with glowing cyan tritium side dots
+	_add_box(root, Vector3(0.028, 0.010, 0.022), Vector3(0.0, 0.048, 0.055), gunmetal, Vector3.ZERO, "GhostRingBase")
+	_add_box(root, Vector3(0.004, 0.020, 0.010), Vector3(-0.011, 0.058, 0.055), gunmetal)
+	_add_box(root, Vector3(0.004, 0.020, 0.010), Vector3(0.011, 0.058, 0.055), gunmetal)
+	_add_box(root, Vector3(0.026, 0.004, 0.010), Vector3(0.0, 0.068, 0.055), gunmetal)
+	_add_sphere(root, 0.0020, Vector3(-0.011, 0.058, 0.061), cyan_tritium, Vector3.ONE, "RearTritiumLeft")
+	_add_sphere(root, 0.0020, Vector3(0.011, 0.058, 0.061), cyan_tritium, Vector3.ONE, "RearTritiumRight")
+
+	# Winged front sight post with glowing amber tritium bead
+	_add_box(root, Vector3(0.020, 0.016, 0.022), Vector3(0.0, 0.042, -0.50), gunmetal, Vector3.ZERO, "FrontSightBase")
+	_add_box(root, Vector3(0.0035, 0.018, 0.014), Vector3(-0.010, 0.054, -0.50), gunmetal)
+	_add_box(root, Vector3(0.0035, 0.018, 0.014), Vector3(0.010, 0.054, -0.50), gunmetal)
+	_add_box(root, Vector3(0.0035, 0.012, 0.006), Vector3(0.0, 0.052, -0.50), gunmetal)
+	_add_sphere(root, 0.0024, Vector3(0.0, 0.058, -0.495), amber_bead, Vector3.ONE, "FrontTritiumBead")
+
+	var muzzle_offset: Vector3 = DEFAULT_MUZZLE_OFFSETS["shotgun_m870"]
+	_add_muzzle(root, muzzle_offset)
+	return root
+
+
+## [8] M24 Precision Sniper Rifle: Long fluted barrel + muzzle brake, matte tactical
+## stock, bolt handle, top rail, and large sniper scope with cyan objective lens glint.
+## Sight center (scope axis): (0.0, 0.088, -0.04)
+static func _build_sniper_m24() -> Node3D:
+	var root := Node3D.new()
+	root.name = "WeaponModel_sniper_m24"
+
+	var matte_stock: StandardMaterial3D = _make_mat(Color(0.11, 0.13, 0.17), 0.20, 0.78)    # #1C222C
+	var gunmetal: StandardMaterial3D = _make_mat(Color(0.18, 0.21, 0.25), 0.82, 0.32)       # #2E3540
+	var chrome: StandardMaterial3D = _make_mat(Color(0.62, 0.66, 0.72), 0.92, 0.22)         # #9EA8B8
+	var cyan_lens: StandardMaterial3D = _make_mat(
+		Color(0.35, 0.68, 0.88), 0.85, 0.12, Color(0.55, 0.85, 1.0), 2.4
+	)  # #8CD9FF subtle objective glint
+	var crimson_dot: StandardMaterial3D = _make_emissive_mat(
+		Color(1.0, 0.16, 0.12), Color(1.0, 0.16, 0.12), 4.0
+	)  # #FF2A1F
+
+	# Cylindrical bolt-action receiver & internal box magazine floorplate
+	_add_cylinder(root, 0.022, 0.022, 0.22, Vector3(0.0, 0.020, 0.0), gunmetal, Vector3(-90.0, 0.0, 0.0), 18, "ReceiverTube")
+	_add_box(root, Vector3(0.032, 0.024, 0.085), Vector3(0.0, -0.032, -0.03), gunmetal, Vector3.ZERO, "InternalMag")
+
+	# Chrome bolt body + protruding right-side tactical bolt handle & knob
+	_add_cylinder(root, 0.011, 0.011, 0.12, Vector3(0.010, 0.024, 0.03), chrome, Vector3(-90.0, 0.0, 0.0), 14, "BoltBody")
+	_add_cylinder(root, 0.005, 0.005, 0.052, Vector3(0.034, 0.016, 0.075), chrome, Vector3(0.0, 0.0, 72.0), 12, "BoltHandle")
+	_add_sphere(root, 0.011, Vector3(0.060, 0.007, 0.075), matte_stock, Vector3.ONE, "BoltKnob")
+
+	# Long free-floated fluted barrel + slotted tactical muzzle brake
+	_add_cylinder(root, 0.0115, 0.0135, 0.54, Vector3(0.0, 0.020, -0.38), gunmetal, Vector3(-90.0, 0.0, 0.0), 18, "FlutedBarrel")
+	# Longitudinal fluting ribs along the barrel
+	_add_box(root, Vector3(0.026, 0.003, 0.40), Vector3(0.0, 0.020, -0.38), matte_stock, Vector3.ZERO, "BarrelFlutesH")
+	_add_box(root, Vector3(0.003, 0.026, 0.40), Vector3(0.0, 0.020, -0.38), matte_stock, Vector3.ZERO, "BarrelFlutesV")
+	# Tactical muzzle brake with chrome collar & side baffle vents
+	_add_cylinder(root, 0.015, 0.015, 0.014, Vector3(0.0, 0.020, -0.655), chrome, Vector3(-90.0, 0.0, 0.0), 16, "BrakeCollar")
+	_add_box(root, Vector3(0.026, 0.022, 0.072), Vector3(0.0, 0.020, -0.698), matte_stock, Vector3.ZERO, "MuzzleBrake")
+	_add_box(root, Vector3(0.029, 0.009, 0.014), Vector3(0.0, 0.020, -0.682), gunmetal)
+	_add_box(root, Vector3(0.029, 0.009, 0.014), Vector3(0.0, 0.020, -0.712), gunmetal)
+
+	# Matte tactical stock: forend bed, pistol grip swell, cheek riser, buttstock & buttpad
+	_add_box(root, Vector3(0.048, 0.044, 0.46), Vector3(0.0, -0.008, -0.09), matte_stock, Vector3.ZERO, "StockForend")
+	_add_box(root, Vector3(0.018, 0.006, 0.050), Vector3(0.0, -0.044, 0.050), gunmetal, Vector3.ZERO, "TriggerGuard")
+	_add_box(root, Vector3(0.036, 0.088, 0.048), Vector3(0.0, -0.056, 0.130), matte_stock, Vector3(-24.0, 0.0, 0.0), "StockGrip")
+	_add_box(root, Vector3(0.044, 0.086, 0.22), Vector3(0.0, -0.016, 0.255), matte_stock, Vector3.ZERO, "Buttstock")
+	_add_box(root, Vector3(0.046, 0.024, 0.13), Vector3(0.0, 0.032, 0.245), gunmetal, Vector3.ZERO, "CheekRiser")
+	_add_box(root, Vector3(0.046, 0.098, 0.020), Vector3(0.0, -0.018, 0.370), gunmetal, Vector3.ZERO, "Buttpad")
+
+	# Top Picatinny rail + dual heavy scope rings
+	_add_box(root, Vector3(0.024, 0.010, 0.20), Vector3(0.0, 0.044, -0.01), gunmetal, Vector3.ZERO, "TopRail")
+	_add_box(root, Vector3(0.034, 0.038, 0.022), Vector3(0.0, 0.068, -0.07), gunmetal, Vector3.ZERO, "FrontScopeRing")
+	_add_box(root, Vector3(0.034, 0.038, 0.022), Vector3(0.0, 0.068, 0.04), gunmetal, Vector3.ZERO, "RearScopeRing")
+
+	# Large precision sniper scope tube, flared bells, turrets, and cyan objective lens glint
+	_add_cylinder(root, 0.018, 0.018, 0.24, Vector3(0.0, 0.088, -0.02), matte_stock, Vector3(-90.0, 0.0, 0.0), 18, "ScopeMainTube")
+	_add_cylinder(root, 0.028, 0.018, 0.065, Vector3(0.0, 0.088, -0.155), matte_stock, Vector3(-90.0, 0.0, 0.0), 20, "ScopeObjectiveBell")
+	_add_cylinder(root, 0.029, 0.029, 0.028, Vector3(0.0, 0.088, -0.195), gunmetal, Vector3(-90.0, 0.0, 0.0), 20, "ScopeSunshade")
+	_add_cylinder(root, 0.024, 0.024, 0.006, Vector3(0.0, 0.088, -0.206), cyan_lens, Vector3(-90.0, 0.0, 0.0), 20, "ObjectiveLensGlint")
+	_add_cylinder(root, 0.018, 0.024, 0.075, Vector3(0.0, 0.088, 0.120), matte_stock, Vector3(-90.0, 0.0, 0.0), 18, "ScopeOcularBell")
+	# Elevation & windage adjustment turrets
+	_add_cylinder(root, 0.011, 0.011, 0.018, Vector3(0.0, 0.112, -0.015), chrome, Vector3.ZERO, 14, "ElevationTurret")
+	_add_cylinder(root, 0.010, 0.010, 0.018, Vector3(0.024, 0.088, -0.015), chrome, Vector3(0.0, 0.0, 90.0), 14, "WindageTurret")
+	_add_sphere(root, 0.0020, Vector3(0.0, 0.088, 0.05), crimson_dot, Vector3.ONE, "ScopeReticleGlow")
+
+	var muzzle_offset: Vector3 = DEFAULT_MUZZLE_OFFSETS["sniper_m24"]
+	_add_muzzle(root, muzzle_offset)
+	return root
+
+
+## [9] Phase-40 Plasma Rifle: Angular chrome/gunmetal biomechanical chassis,
+## twin cooling fins, glowing cyan plasma chamber, and crimson optic indicator.
+## Sight center: (0.0, 0.086, 0.01)
+static func _build_plasma_rifle() -> Node3D:
+	var root := Node3D.new()
+	root.name = "WeaponModel_plasma_rifle"
+
+	var dark_chassis: StandardMaterial3D = _make_mat(Color(0.11, 0.13, 0.17), 0.72, 0.36)   # #1C222C
+	var gunmetal: StandardMaterial3D = _make_mat(Color(0.18, 0.21, 0.25), 0.84, 0.30)       # #2E3540
+	var chrome: StandardMaterial3D = _make_mat(Color(0.62, 0.66, 0.72), 0.94, 0.18)         # #9EA8B8
+	var plasma_cyan: StandardMaterial3D = _make_emissive_mat(
+		Color(0.55, 0.85, 1.0), Color(0.55, 0.85, 1.0), 5.2
+	)  # #8CD9FF
+	var crimson_optic: StandardMaterial3D = _make_emissive_mat(
+		Color(1.0, 0.16, 0.12), Color(1.0, 0.16, 0.12), 5.5
+	)  # #FF2A1F
+
+	# Angular biomechanical main chassis & chrome upper armor shroud
+	_add_box(root, Vector3(0.062, 0.058, 0.30), Vector3(0.0, 0.010, -0.02), dark_chassis, Vector3.ZERO, "CoreChassis")
+	_add_box(root, Vector3(0.054, 0.024, 0.34), Vector3(0.0, 0.044, -0.05), chrome, Vector3.ZERO, "ChromeUpperShroud")
+	_add_box(root, Vector3(0.048, 0.036, 0.26), Vector3(0.0, 0.006, -0.29), gunmetal, Vector3.ZERO, "ForwardCowling")
+	# Beveled angular nose cowling plates
+	_add_box(root, Vector3(0.046, 0.020, 0.16), Vector3(0.0, 0.034, -0.36), chrome, Vector3(-8.0, 0.0, 0.0), "NoseShroudTop")
+	_add_box(root, Vector3(0.040, 0.020, 0.16), Vector3(0.0, -0.018, -0.35), dark_chassis, Vector3(10.0, 0.0, 0.0), "NoseShroudBottom")
+
+	# Glowing cyan plasma containment chamber visible along both flanks & top slot
+	_add_cylinder(root, 0.018, 0.018, 0.18, Vector3(0.0, 0.016, -0.10), plasma_cyan, Vector3(-90.0, 0.0, 0.0), 16, "PlasmaChamber")
+	_add_box(root, Vector3(0.066, 0.012, 0.15), Vector3(0.0, 0.016, -0.10), plasma_cyan, Vector3.ZERO, "PlasmaSideGlow")
+	# Containment ribs framing the glowing chamber
+	var rib_positions: Array[float] = [-0.045, -0.085, -0.125, -0.165]
+	for z_rib: float in rib_positions:
+		_add_box(root, Vector3(0.070, 0.044, 0.012), Vector3(0.0, 0.016, z_rib), gunmetal)
+
+	# Twin lateral cooling fins along the forward accelerator barrel
+	var fin_positions: Array[float] = [-0.23, -0.27, -0.31, -0.35, -0.39]
+	for z_fin: float in fin_positions:
+		_add_box(root, Vector3(0.022, 0.048, 0.010), Vector3(-0.034, 0.016, z_fin), chrome)
+		_add_box(root, Vector3(0.022, 0.048, 0.010), Vector3(0.034, 0.016, z_fin), chrome)
+
+	# Dual-prong magnetic plasma emitter rails & glowing accelerator core
+	_add_box(root, Vector3(0.010, 0.014, 0.15), Vector3(-0.018, 0.016, -0.49), chrome, Vector3.ZERO, "EmitterRailLeft")
+	_add_box(root, Vector3(0.010, 0.014, 0.15), Vector3(0.018, 0.016, -0.49), chrome, Vector3.ZERO, "EmitterRailRight")
+	_add_cylinder(root, 0.008, 0.008, 0.16, Vector3(0.0, 0.016, -0.48), plasma_cyan, Vector3(-90.0, 0.0, 0.0), 12, "PlasmaCoreTube")
+
+	# Energy cell pack, ergonomic grip, and compact cybernetic stock
+	_add_box(root, Vector3(0.034, 0.125, 0.068), Vector3(0.0, -0.078, -0.06), gunmetal, Vector3(16.0, 0.0, 0.0), "PowerCell")
+	_add_box(root, Vector3(0.037, 0.075, 0.012), Vector3(0.0, -0.076, -0.06), plasma_cyan, Vector3(16.0, 0.0, 0.0), "PowerCellStrip")
+	_add_box(root, Vector3(0.032, 0.100, 0.044), Vector3(0.0, -0.076, 0.092), dark_chassis, Vector3(-20.0, 0.0, 0.0), "PistolGrip")
+	_add_box(root, Vector3(0.044, 0.076, 0.18), Vector3(0.0, -0.002, 0.215), dark_chassis, Vector3.ZERO, "StockBody")
+	_add_box(root, Vector3(0.048, 0.014, 0.16), Vector3(0.0, 0.036, 0.210), chrome, Vector3.ZERO, "StockSpine")
+
+	# Top holographic optic housing + glowing crimson Terminator optic indicator
+	_add_box(root, Vector3(0.036, 0.012, 0.076), Vector3(0.0, 0.062, 0.01), gunmetal, Vector3.ZERO, "OpticBase")
+	_add_box(root, Vector3(0.006, 0.034, 0.066), Vector3(-0.018, 0.084, 0.01), dark_chassis, Vector3.ZERO, "OpticFrameLeft")
+	_add_box(root, Vector3(0.006, 0.034, 0.066), Vector3(0.018, 0.084, 0.01), dark_chassis, Vector3.ZERO, "OpticFrameRight")
+	_add_box(root, Vector3(0.042, 0.007, 0.066), Vector3(0.0, 0.102, 0.01), chrome, Vector3.ZERO, "OpticHood")
+	_add_sphere(root, 0.0026, Vector3(0.0, 0.086, 0.01), crimson_optic, Vector3.ONE, "CrimsonOpticReticle")
+	_add_box(root, Vector3(0.012, 0.005, 0.006), Vector3(0.022, 0.076, 0.038), crimson_optic, Vector3.ZERO, "CrimsonStatusLED")
+
+	var muzzle_offset: Vector3 = DEFAULT_MUZZLE_OFFSETS["plasma_rifle"]
+	_add_muzzle(root, muzzle_offset)
+	return root
+
+
+## [10] Smoke Grenade: Cylindrical tactical smoke canister with steel/amber bands,
+## top vent ports, safety spoon, and pull ring.
+static func _build_smoke() -> Node3D:
+	var root := Node3D.new()
+	root.name = "WeaponModel_smoke"
+
+	var canister_body: StandardMaterial3D = _make_mat(Color(0.18, 0.21, 0.25), 0.78, 0.38)  # #2E3540
+	var dark_cap: StandardMaterial3D = _make_mat(Color(0.11, 0.13, 0.17), 0.72, 0.44)       # #1C222C
+	var chrome_steel: StandardMaterial3D = _make_mat(Color(0.62, 0.66, 0.72), 0.90, 0.24)   # #9EA8B8
+	var amber_band: StandardMaterial3D = _make_mat(
+		Color(1.0, 0.78, 0.35), 0.30, 0.35, Color(1.0, 0.78, 0.35), 1.8
+	)  # #FFC759
+
+	# Cylindrical canister body + heavy dark end caps
+	_add_cylinder(root, 0.032, 0.032, 0.132, Vector3.ZERO, canister_body, Vector3.ZERO, 18, "CanisterBody")
+	_add_cylinder(root, 0.034, 0.034, 0.014, Vector3(0.0, 0.062, 0.0), dark_cap, Vector3.ZERO, 18, "TopCap")
+	_add_cylinder(root, 0.034, 0.034, 0.014, Vector3(0.0, -0.062, 0.0), dark_cap, Vector3.ZERO, 18, "BottomCap")
+
+	# Steel and amber identification bands
+	_add_cylinder(root, 0.0332, 0.0332, 0.018, Vector3(0.0, 0.014, 0.0), amber_band, Vector3.ZERO, 18, "AmberBand")
+	_add_cylinder(root, 0.0330, 0.0330, 0.007, Vector3(0.0, 0.028, 0.0), chrome_steel, Vector3.ZERO, 18, "SteelBandUpper")
+	_add_cylinder(root, 0.0330, 0.0330, 0.007, Vector3(0.0, -0.018, 0.0), chrome_steel, Vector3.ZERO, 18, "SteelBandLower")
+
+	# Top smoke emission vent holes
+	for i: int in range(4):
+		var angle: float = deg_to_rad(float(i) * 90.0 + 45.0)
+		var vent_pos := Vector3(cos(angle) * 0.020, 0.069, sin(angle) * 0.020)
+		_add_cylinder(root, 0.0045, 0.0045, 0.004, vent_pos, dark_cap, Vector3.ZERO, 10)
+
+	# Fuse neck, striker head, safety spoon, pull pin & pull ring
+	_add_cylinder(root, 0.014, 0.014, 0.022, Vector3(0.0, 0.078, 0.0), chrome_steel, Vector3.ZERO, 14, "FuseNeck")
+	_add_box(root, Vector3(0.022, 0.014, 0.024), Vector3(0.0, 0.092, 0.0), chrome_steel, Vector3.ZERO, "FuseHead")
+	_add_box(root, Vector3(0.016, 0.005, 0.020), Vector3(0.016, 0.096, 0.0), chrome_steel, Vector3(0.0, 0.0, -20.0), "SpoonTop")
+	_add_box(root, Vector3(0.005, 0.082, 0.016), Vector3(0.038, 0.048, 0.0), chrome_steel, Vector3(0.0, 0.0, 5.0), "SpoonLever")
+	_add_cylinder(root, 0.0028, 0.0028, 0.026, Vector3(-0.013, 0.090, 0.0), chrome_steel, Vector3(0.0, 0.0, 90.0), 10, "PullPin")
+	_add_pull_ring(root, Vector3(-0.035, 0.086, 0.0), 0.013, chrome_steel)
 
 	return root
 
