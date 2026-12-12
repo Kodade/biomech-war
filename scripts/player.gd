@@ -17,6 +17,7 @@ const ADS_FOV: float = 56.0
 const SCOPED_FOV: float = 22.0
 const SCOPED_SENSITIVITY_MULT: float = 0.35
 const RESPAWN_DELAY: float = 3.0
+const SPAWN_PROTECT_DURATION: float = 2.5
 const NET_SYNC_INTERVAL: float = 0.05  # ~20 Hz transform sync in multiplayer
 const REMOTE_HEAD_HEIGHT: float = 1.62
 ## Weapon viewmodel hip position (mirrors weapon_manager.gd _hip_pos). The first-person
@@ -49,6 +50,9 @@ var _last_killer_name: String = "BIOMECH"
 var _paused: bool = false
 var _match_ended: bool = false
 var _is_scoped: bool = false  # true while ADS through the M24 Sniper scope
+var _flashlight: SpotLight3D = null
+var _flashlight_on: bool = true
+var _spawn_protect_timer: float = SPAWN_PROTECT_DURATION
 
 # Remote-player visual rig & network interpolation state (Milestone 5B)
 var _remote_rig: CharacterRigScript = null
@@ -77,12 +81,45 @@ func is_dead() -> bool:
 	return _dead
 
 
+func is_flashlight_on() -> bool:
+	return _flashlight_on
+
+
+func is_spawn_protected() -> bool:
+	return _spawn_protect_timer > 0.0 and not _dead
+
+
+func get_spawn_protect_remaining() -> float:
+	return _spawn_protect_timer if not _dead else 0.0
+
+
+func _get_mouse_sensitivity() -> float:
+	var sens: Variant = GameConfig.get("mouse_sensitivity")
+	if sens is float or sens is int:
+		return clampf(float(sens), 0.0004, 0.01)
+	return MOUSE_SENSITIVITY
+
+
+func _get_base_fov() -> float:
+	var cfg_fov: Variant = GameConfig.get("base_fov")
+	if cfg_fov is float or cfg_fov is int:
+		return clampf(float(cfg_fov), 60.0, 110.0)
+	return HIP_FOV
+
+
+func _toggle_flashlight() -> void:
+	_flashlight_on = not _flashlight_on
+	if _flashlight != null:
+		_flashlight.visible = _flashlight_on and not _dead
+
+
 func _ready() -> void:
 	add_to_group("damageable")
 	add_to_group("player")
 	spawn_position = global_position
 	_net_target_pos = global_position
 	_net_target_yaw = rotation.y
+	_spawn_protect_timer = SPAWN_PROTECT_DURATION
 
 	if is_local_authority():
 		_build_player_nodes()
@@ -167,8 +204,20 @@ func _build_player_nodes() -> void:
 	add_child(head_pivot)
 
 	camera = Camera3D.new()
-	camera.fov = HIP_FOV
+	camera.fov = _get_base_fov()
 	head_pivot.add_child(camera)
+
+	# Tactical weapon-mounted flashlight (starts ON; toggle with [L])
+	_flashlight = SpotLight3D.new()
+	_flashlight.name = "TacticalFlashlight"
+	_flashlight.light_color = Color(0.88, 0.95, 1.0)
+	_flashlight.light_energy = 3.2
+	_flashlight.spot_range = 34.0
+	_flashlight.spot_angle = 32.0
+	_flashlight.spot_attenuation = 1.1
+	_flashlight.shadow_enabled = false
+	_flashlight.visible = _flashlight_on
+	camera.add_child(_flashlight)
 
 	weapon_manager = Node3D.new()
 	weapon_manager.set_script(WeaponManagerScript)
@@ -423,7 +472,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		if not _dead and not _paused and not _match_ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			var sens: float = MOUSE_SENSITIVITY * (SCOPED_SENSITIVITY_MULT if _is_scoped else 1.0)
+			var base_sens: float = _get_mouse_sensitivity()
+			var sens: float = base_sens * (SCOPED_SENSITIVITY_MULT if _is_scoped else 1.0)
 			rotate_y(-event.relative.x * sens)
 			head_pivot.rotate_x(-event.relative.y * sens)
 			head_pivot.rotation.x = clampf(head_pivot.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
@@ -431,6 +481,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not _match_ended:
 			_set_paused(not _paused)
 			get_viewport().set_input_as_handled()
+	elif not _dead and not _paused and not _match_ended and (
+		(InputMap.has_action("toggle_flashlight") and event.is_action_pressed("toggle_flashlight"))
+		or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_L)
+	):
+		_toggle_flashlight()
+		get_viewport().set_input_as_handled()
 
 
 func _physics_process(delta: float) -> void:
@@ -438,6 +494,9 @@ func _physics_process(delta: float) -> void:
 		return
 	if _dead or _paused or _match_ended:
 		return
+
+	if _spawn_protect_timer > 0.0:
+		_spawn_protect_timer = maxf(0.0, _spawn_protect_timer - delta)
 
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -453,7 +512,8 @@ func _physics_process(delta: float) -> void:
 	# Smooth camera height for crouch & FOV for ADS
 	var target_eye_y := 1.05 if crouching else 1.6
 	head_pivot.position.y = lerp(head_pivot.position.y, target_eye_y, delta * 12.0)
-	var target_fov: float = SCOPED_FOV if _is_scoped else (ADS_FOV if is_ads else HIP_FOV)
+	var base_fov: float = _get_base_fov()
+	var target_fov: float = SCOPED_FOV if _is_scoped else (ADS_FOV if is_ads else base_fov)
 	camera.fov = lerpf(camera.fov, target_fov, delta * 12.0)
 	hud.set_ads(is_ads)
 
@@ -508,11 +568,19 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 
 	# In multiplayer, damage dealt to a remote player is forwarded to that victim's
 	# authoritative peer so they compute armor/HP/death and broadcast the kill cleanly.
+	var has_attacker_pos: bool = attacker != null and is_instance_valid(attacker) and attacker is Node3D
+	var attacker_pos: Vector3 = (attacker as Node3D).global_position if has_attacker_pos else Vector3.ZERO
 	if _is_multiplayer() and not is_local_authority():
 		if _remote_rig != null:
 			_remote_rig.flash_damage(is_headshot)
-		rpc_take_damage.rpc_id(peer_id, amount, is_headshot, is_explosive, attacker_name, weapon_name)
+		rpc_take_damage.rpc_id(peer_id, amount, is_headshot, is_explosive, attacker_name, weapon_name, attacker_pos, has_attacker_pos)
 		return
+
+	if _spawn_protect_timer > 0.0:
+		return
+
+	if has_attacker_pos and hud != null and hud.has_method("show_damage_direction"):
+		hud.call("show_damage_direction", attacker_pos)
 
 	_apply_local_damage(amount, is_headshot, is_explosive, attacker_name, weapon_name)
 
@@ -523,10 +591,16 @@ func rpc_take_damage(
 	is_headshot: bool,
 	is_explosive: bool,
 	attacker_name: String,
-	weapon_name: String
+	weapon_name: String,
+	attacker_pos: Vector3 = Vector3.ZERO,
+	has_attacker_pos: bool = false
 ) -> void:
 	if not is_local_authority():
 		return
+	if _spawn_protect_timer > 0.0:
+		return
+	if has_attacker_pos and hud != null and hud.has_method("show_damage_direction"):
+		hud.call("show_damage_direction", attacker_pos)
 	_apply_local_damage(amount, is_headshot, is_explosive, attacker_name, weapon_name)
 
 
@@ -537,7 +611,7 @@ func _apply_local_damage(
 	attacker_name: String,
 	weapon_name: String
 ) -> void:
-	if _dead or _match_ended:
+	if _dead or _match_ended or _spawn_protect_timer > 0.0:
 		return
 
 	var dmg: float = amount * (2.0 if is_headshot else 1.0)
@@ -574,6 +648,8 @@ func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = 
 		weapon_manager.visible = false
 	if _fp_sleeves != null:
 		_fp_sleeves.visible = false
+	if _flashlight != null:
+		_flashlight.visible = false
 
 	if hud != null:
 		hud.show_respawn_banner(_last_killer_name, _respawn_timer)
@@ -597,6 +673,7 @@ func _respawn() -> void:
 		return
 
 	_dead = false
+	_spawn_protect_timer = SPAWN_PROTECT_DURATION
 	hp = 100.0
 	armor = 0.0
 	velocity = Vector3.ZERO
@@ -607,6 +684,8 @@ func _respawn() -> void:
 		weapon_manager.set_process(not _paused and not _match_ended)
 	if _fp_sleeves != null:
 		_fp_sleeves.visible = true
+	if _flashlight != null:
+		_flashlight.visible = _flashlight_on
 
 	if hud != null:
 		hud.hide_respawn_banner()

@@ -175,11 +175,11 @@ func _build_atmosphere() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.14, 0.22, 0.38)
-	env.ambient_light_energy = 0.45
+	env.ambient_light_color = Color(0.24, 0.34, 0.50)
+	env.ambient_light_energy = 0.85
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.09, 0.15, 0.25)
-	env.fog_density = 0.014
+	env.fog_light_color = Color(0.11, 0.17, 0.28)
+	env.fog_density = 0.0098
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
 
@@ -189,11 +189,19 @@ func _build_atmosphere() -> void:
 
 	# Cold blue 2029 moonlight
 	var moon := DirectionalLight3D.new()
-	moon.light_color = Color(0.55, 0.72, 1.0)
-	moon.light_energy = 1.15
+	moon.light_color = Color(0.58, 0.75, 1.0)
+	moon.light_energy = 1.55
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-42, 32, 0)
 	add_child(moon)
+
+	# Subtle shadowless opposite rim/fill light so cover silhouettes never crush to black
+	var rim := DirectionalLight3D.new()
+	rim.light_color = Color(0.45, 0.62, 0.88)
+	rim.light_energy = 0.45
+	rim.shadow_enabled = false
+	rim.rotation_degrees = Vector3(-28, -148, 0)
+	add_child(rim)
 
 	# Sweeping Hunter-Killer overhead searchlight
 	_searchlight = SpotLight3D.new()
@@ -464,6 +472,7 @@ func _add_pickup(pos: Vector3, p_type: int, idx: int) -> void:
 	p.set_script(PickupScript)
 	p.pickup_type = p_type
 	p.position = pos
+	p.add_to_group("pickup")
 	add_child(p)
 
 

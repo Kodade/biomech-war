@@ -243,15 +243,15 @@ func _build_atmosphere() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.12, 0.18, 0.3)
-	env.ambient_light_energy = 0.4
+	env.ambient_light_color = Color(0.22, 0.30, 0.46)
+	env.ambient_light_energy = 0.84
 	# Regular fog works in every renderer; volumetric fog adds light shafts in Forward+
 	# (it is silently ignored by the Compatibility renderer).
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.08, 0.13, 0.22)
-	env.fog_density = 0.018
+	env.fog_light_color = Color(0.10, 0.16, 0.26)
+	env.fog_density = 0.0126
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.025
+	env.volumetric_fog_density = 0.0175
 	env.volumetric_fog_albedo = Color(0.55, 0.68, 0.9)
 	env.glow_enabled = true
 	env.glow_intensity = 0.75
@@ -262,11 +262,19 @@ func _build_atmosphere() -> void:
 
 	# Steep cold moonlight: the roof blocks most of it, so it only pours in through the skylights.
 	var moon := DirectionalLight3D.new()
-	moon.light_color = Color(0.55, 0.72, 1.0)
-	moon.light_energy = 0.55
+	moon.light_color = Color(0.58, 0.75, 1.0)
+	moon.light_energy = 1.45
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-74, 18, 0)
 	add_child(moon)
+
+	# Subtle shadowless opposite rim/fill light for crisp factory floor readability.
+	var rim := DirectionalLight3D.new()
+	rim.light_color = Color(0.42, 0.58, 0.84)
+	rim.light_energy = 0.45
+	rim.shadow_enabled = false
+	rim.rotation_degrees = Vector3(-35, -162, 0)
+	add_child(rim)
 
 	# Cold blue "skylight" spotlights pointing straight down through each roof gap.
 	for z in [-14.0, 0.0, 14.0]:
@@ -689,6 +697,7 @@ func _add_pickup(pos: Vector3, p_type: int, idx: int) -> void:
 	p.set_script(PickupScript)
 	p.pickup_type = p_type
 	p.position = pos
+	p.add_to_group("pickup")
 	add_child(p)
 
 

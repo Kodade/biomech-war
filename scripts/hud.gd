@@ -18,11 +18,29 @@ const END_SCREEN_MAX_ROWS: int = 8
 ## Ammo readout colours (normal / Phase-40 heat warning / overheated).
 const AMMO_COLOR: Color = Color(0.55, 0.85, 1.0)
 const HEAT_HOT_COLOR: Color = Color(1.0, 0.62, 0.22)
-const OVERHEAT_COLOR: Color = Color(0.92, 0.12, 0.16)
+const OVERHEAT_COLOR: Color = Color(1.0, 0.165, 0.12)
+## BioMech War brand kit palette (#0A0F1A / #0D1424 / #8CB8FF / #FF2A1F / #8CD9FF).
+const BRAND_VOID: Color = Color(0.039, 0.059, 0.102, 0.90)     # #0A0F1A
+const BRAND_PANEL: Color = Color(0.051, 0.078, 0.141, 0.92)    # #0D1424
+const BRAND_BLUE: Color = Color(0.549, 0.722, 1.0, 1.0)        # #8CB8FF
+const BRAND_CRIMSON: Color = Color(1.0, 0.165, 0.122, 1.0)     # #FF2A1F
+const BRAND_CYAN: Color = Color(0.549, 0.851, 1.0, 1.0)        # #8CD9FF
+const BRAND_AMBER: Color = Color(1.0, 0.74, 0.28, 1.0)
+## Directional damage indicator, tactical radar, and reload bar tuning.
+const DAMAGE_INDICATOR_DURATION: float = 0.85
+const DAMAGE_INDICATOR_RADIUS: float = 78.0
+const DAMAGE_INDICATOR_HALF_ARC: float = 0.34
+const RADAR_SIZE: float = 136.0
+const RADAR_RANGE: float = 45.0
+const RELOAD_BAR_WIDTH: float = 110.0
+const RELOAD_BAR_HEIGHT: float = 5.0
 ## Sniper scope overlay styling.
 const SCOPE_FRAME_COLOR: Color = Color(0.01, 0.015, 0.02, 0.97)
 const SCOPE_RETICLE_COLOR: Color = Color(0.02, 0.03, 0.04, 0.95)
 const SCOPE_ACCENT_COLOR: Color = Color(0.35, 0.9, 1.0, 0.85)
+
+var _font_display: Font = null
+var _font_mono: Font = null
 
 var hp_bar: ProgressBar
 var armor_bar: ProgressBar
@@ -36,6 +54,20 @@ var hitmarker_label: Label
 var flash_overlay: ColorRect
 var damage_overlay: ColorRect
 var kill_feed_box: VBoxContainer
+
+# v0.1.6 tactical HUD widgets
+var _damage_dir_overlay: Control = null
+var _damage_indicators: Array[Dictionary] = []  # [{"pos": Vector3, "time": float}]
+var _radar_control: Control = null
+var _reload_bar_root: Control = null
+var _reload_bar_fill: ColorRect = null
+var _reload_elapsed: float = 0.0
+var _reload_duration: float = 1.8
+var _was_reloading: bool = false
+var _spawn_shield_panel: PanelContainer = null
+var _spawn_shield_label: Label = null
+var _flashlight_badge: Label = null
+var _career_recorded: bool = false
 
 # Match-loop UI nodes
 var _match_timer_label: Label
@@ -78,12 +110,13 @@ var _kill_limit: int = 25
 func _ready() -> void:
 	# Keep HUD responsive while the scene tree is paused (Pause Menu / End Screen)
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_load_brand_fonts()
 	_build_ui()
 	_connect_match_manager()
 
 
 func _exit_tree() -> void:
-	var mm := get_node_or_null("/root/MatchManager")
+	var mm: Node = get_node_or_null("/root/MatchManager")
 	if mm != null:
 		if mm.timer_updated.is_connected(update_match_timer):
 			mm.timer_updated.disconnect(update_match_timer)
@@ -91,6 +124,79 @@ func _exit_tree() -> void:
 			mm.scoreboard_updated.disconnect(_on_scoreboard_updated)
 		if mm.has_signal("kill_recorded") and mm.kill_recorded.is_connected(_on_kill_recorded):
 			mm.kill_recorded.disconnect(_on_kill_recorded)
+		if mm.has_signal("match_ended") and mm.match_ended.is_connected(_on_hud_match_ended):
+			mm.match_ended.disconnect(_on_hud_match_ended)
+
+
+func _load_brand_fonts() -> void:
+	var display_paths: Array[String] = [
+		"res://assets/fonts/chakra-petch-latin-700-normal.woff2",
+		"res://assets/fonts/chakra-petch-latin-600-normal.woff2",
+		"res://assets/fonts/ChakraPetch-Bold.ttf",
+		"res://assets/fonts/ChakraPetch-SemiBold.ttf",
+	]
+	for path: String in display_paths:
+		if ResourceLoader.exists(path):
+			var loaded: Resource = load(path)
+			if loaded is Font:
+				_font_display = loaded as Font
+				break
+	if _font_display == null:
+		var sys_disp := SystemFont.new()
+		sys_disp.font_names = PackedStringArray(["Chakra Petch", "Rajdhani", "DejaVu Sans", "sans-serif"])
+		_font_display = sys_disp
+
+	var mono_paths: Array[String] = [
+		"res://assets/fonts/jetbrains-mono-latin-700-normal.woff2",
+		"res://assets/fonts/jetbrains-mono-latin-500-normal.woff2",
+		"res://assets/fonts/JetBrainsMono-Bold.ttf",
+		"res://assets/fonts/JetBrainsMono-Regular.ttf",
+	]
+	for path: String in mono_paths:
+		if ResourceLoader.exists(path):
+			var loaded_mono: Resource = load(path)
+			if loaded_mono is Font:
+				_font_mono = loaded_mono as Font
+				break
+	if _font_mono == null:
+		var sys_mono := SystemFont.new()
+		sys_mono.font_names = PackedStringArray(["JetBrains Mono", "DejaVu Sans Mono", "Consolas", "Menlo", "monospace"])
+		_font_mono = sys_mono
+
+
+func _apply_display_font(ctrl: Control) -> void:
+	if ctrl != null and _font_display != null:
+		ctrl.add_theme_font_override("font", _font_display)
+
+
+func _apply_mono_font(ctrl: Control) -> void:
+	if ctrl != null and _font_mono != null:
+		ctrl.add_theme_font_override("font", _font_mono)
+
+
+func _get_local_player() -> Node3D:
+	var parent_node: Node = get_parent()
+	if parent_node != null and parent_node is Node3D:
+		return parent_node as Node3D
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return null
+	for node in tree.get_nodes_in_group("player"):
+		if node is Node3D:
+			if node.has_method("is_local_authority") and not bool(node.call("is_local_authority")):
+				continue
+			return node as Node3D
+	return null
+
+
+func _get_player_camera(player: Node3D) -> Camera3D:
+	if player == null:
+		return null
+	if "camera" in player:
+		var raw_cam: Variant = player.get("camera")
+		if raw_cam is Camera3D and is_instance_valid(raw_cam):
+			return raw_cam as Camera3D
+	return null
 
 
 func _is_multiplayer() -> bool:
@@ -152,17 +258,30 @@ func _process(delta: float) -> void:
 				_refresh_scoreboard_rows(_scoreboard_rows_box)
 
 	# Hide crosshair during modal overlays or respawn countdown
+	var hud_combat_visible: bool = (
+		not _pause_panel.visible
+		and not _end_panel.visible
+		and not _respawn_panel.visible
+		and not _sniper_scoped
+	)
 	if _crosshair_root != null:
-		_crosshair_root.visible = (
-			not _pause_panel.visible
-			and not _end_panel.visible
-			and not _respawn_panel.visible
-			and not _sniper_scoped
-		)
+		_crosshair_root.visible = hud_combat_visible
+
+	# Update directional damage arcs
+	_update_damage_indicators(delta)
+
+	# Update tactical motion radar, reload bar, spawn shield pill, and flashlight tag
+	var local_player: Node3D = _get_local_player()
+	if _radar_control != null:
+		_radar_control.visible = hud_combat_visible and local_player != null
+		if _radar_control.visible:
+			_radar_control.queue_redraw()
+	_update_reload_bar(delta, local_player, hud_combat_visible)
+	_update_status_badges(local_player, hud_combat_visible)
 
 
 func _connect_match_manager() -> void:
-	var mm := get_node_or_null("/root/MatchManager")
+	var mm: Node = get_node_or_null("/root/MatchManager")
 	if mm == null:
 		return
 	_kill_limit = mm.KILL_LIMIT
@@ -170,8 +289,35 @@ func _connect_match_manager() -> void:
 	mm.scoreboard_updated.connect(_on_scoreboard_updated)
 	if mm.has_signal("kill_recorded"):
 		mm.kill_recorded.connect(_on_kill_recorded)
+	if mm.has_signal("match_ended") and not mm.match_ended.is_connected(_on_hud_match_ended):
+		mm.match_ended.connect(_on_hud_match_ended)
 	update_match_timer(mm.time_left)
 	_on_scoreboard_updated()
+
+
+func _on_hud_match_ended(_winner_name: String, player_won: bool) -> void:
+	if _career_recorded:
+		return
+	_career_recorded = true
+	var profile_mgr: Node = get_node_or_null("/root/ProfileManager")
+	if profile_mgr == null or not profile_mgr.has_method("record_match_result"):
+		return
+	var kills: int = int(GameConfig.kills)
+	var deaths: int = int(GameConfig.deaths)
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("get_scoreboard_sorted"):
+		var local_name: String = _get_local_player_name()
+		var rows: Array = mm.call("get_scoreboard_sorted")
+		for raw_row in rows:
+			if raw_row is Dictionary:
+				var row_dict: Dictionary = raw_row as Dictionary
+				if String(row_dict.get("name", "")) == local_name:
+					kills = int(row_dict.get("kills", kills))
+					deaths = int(row_dict.get("deaths", deaths))
+					break
+	var raw_map: Variant = GameConfig.get("selected_map")
+	var map_id: String = String(raw_map) if raw_map != null and String(raw_map) != "" else String(GameConfig.selected_map_id)
+	profile_mgr.call("record_match_result", kills, deaths, player_won, map_id)
 
 
 func _on_kill_recorded(
@@ -209,6 +355,9 @@ func _build_ui() -> void:
 	# M24 sniper scope overlay (hidden until set_sniper_scope(true))
 	_build_sniper_scope()
 
+	# Directional damage arc overlay centered around crosshair
+	_build_damage_direction_overlay()
+
 	# Dynamic 4-line tactical crosshair (ColorRect bars)
 	_crosshair_root = Control.new()
 	_crosshair_root.set_anchors_preset(Control.PRESET_CENTER)
@@ -225,6 +374,9 @@ func _build_ui() -> void:
 	_crosshair_root.add_child(_ch_left)
 	_crosshair_root.add_child(_ch_right)
 	_update_crosshair_bars()
+
+	# Thin horizontal reload progress bar below crosshair
+	_build_reload_bar()
 
 	# Hitmarker
 	hitmarker_label = Label.new()
@@ -243,14 +395,21 @@ func _build_ui() -> void:
 
 	# Top-left identity & score
 	score_label = Label.new()
-	score_label.position = Vector2(20, 16)
-	score_label.add_theme_font_size_override("font_size", 16)
-	score_label.add_theme_color_override("font_color", Color(0.75, 0.88, 1.0))
+	score_label.position = Vector2(20, 14)
+	_apply_mono_font(score_label)
+	score_label.add_theme_font_size_override("font_size", 14)
+	score_label.add_theme_color_override("font_color", BRAND_BLUE)
 	add_child(score_label)
 	update_score()
 
+	# Top-left circular Tactical Motion Radar
+	_build_motion_radar()
+
 	# Top-center Match Bar (timer + kill limit progress)
 	_build_match_bar()
+
+	# Brief ice-blue Spawn Shield pill
+	_build_spawn_shield_badge()
 
 	# Top-right live Kill Feed (last 4 kills, fades out after 5s)
 	kill_feed_box = VBoxContainer.new()
@@ -266,71 +425,119 @@ func _build_ui() -> void:
 	# Center-top toast notifications (pickups, kills) — positioned cleanly below Match Bar
 	toast_label = Label.new()
 	toast_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	toast_label.offset_top = 66
-	toast_label.offset_bottom = 102
+	toast_label.offset_top = 62
+	toast_label.offset_bottom = 96
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_display_font(toast_label)
 	toast_label.add_theme_font_size_override("font_size", 18)
-	toast_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.35))
+	toast_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.38))
 	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(toast_label)
 
 	# Bottom-left HP & Vest Armor panel
+	var vitals_panel := PanelContainer.new()
+	vitals_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	vitals_panel.offset_left = 20
+	vitals_panel.offset_top = -120
+	vitals_panel.offset_right = 286
+	vitals_panel.offset_bottom = -18
+	vitals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitals_panel.add_theme_stylebox_override(
+		"panel",
+		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.55), 6, 12, 8)
+	)
+	add_child(vitals_panel)
+
 	var vitals_box := VBoxContainer.new()
-	vitals_box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	vitals_box.offset_left = 24
-	vitals_box.offset_top = -108
-	vitals_box.offset_right = 280
-	vitals_box.offset_bottom = -20
-	add_child(vitals_box)
+	vitals_box.add_theme_constant_override("separation", 4)
+	vitals_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitals_panel.add_child(vitals_box)
 
 	hp_label = Label.new()
 	hp_label.text = "HP: 100"
+	_apply_mono_font(hp_label)
+	hp_label.add_theme_font_size_override("font_size", 13)
+	hp_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
 	vitals_box.add_child(hp_label)
 
 	hp_bar = ProgressBar.new()
 	hp_bar.max_value = 100
 	hp_bar.value = 100
 	hp_bar.show_percentage = false
-	hp_bar.custom_minimum_size = Vector2(240, 16)
+	hp_bar.custom_minimum_size = Vector2(240, 14)
+	hp_bar.add_theme_stylebox_override("background", _make_bar_style(Color(0.05, 0.08, 0.14, 0.95), Color(0.22, 0.34, 0.52, 0.7)))
+	hp_bar.add_theme_stylebox_override("fill", _make_bar_style(Color(0.24, 0.86, 0.62, 0.95), Color(0.24, 0.86, 0.62, 0.95)))
 	vitals_box.add_child(hp_bar)
 
 	armor_label = Label.new()
 	armor_label.text = "VEST ARMOR: 0"
+	_apply_mono_font(armor_label)
+	armor_label.add_theme_font_size_override("font_size", 13)
+	armor_label.add_theme_color_override("font_color", BRAND_BLUE)
 	vitals_box.add_child(armor_label)
 
 	armor_bar = ProgressBar.new()
 	armor_bar.max_value = 100
 	armor_bar.value = 0
 	armor_bar.show_percentage = false
-	armor_bar.custom_minimum_size = Vector2(240, 14)
+	armor_bar.custom_minimum_size = Vector2(240, 12)
+	armor_bar.add_theme_stylebox_override("background", _make_bar_style(Color(0.05, 0.08, 0.14, 0.95), Color(0.22, 0.34, 0.52, 0.7)))
+	armor_bar.add_theme_stylebox_override("fill", _make_bar_style(BRAND_CYAN, BRAND_CYAN))
 	vitals_box.add_child(armor_bar)
 
 	# Bottom-right Weapon & Ammo panel
+	var ammo_panel := PanelContainer.new()
+	ammo_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ammo_panel.offset_left = -352
+	ammo_panel.offset_top = -152
+	ammo_panel.offset_right = -20
+	ammo_panel.offset_bottom = -18
+	ammo_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ammo_panel.add_theme_stylebox_override(
+		"panel",
+		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.55), 6, 14, 10)
+	)
+	add_child(ammo_panel)
+
 	var ammo_box := VBoxContainer.new()
-	ammo_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	ammo_box.offset_left = -310
-	ammo_box.offset_top = -128
-	ammo_box.offset_right = -24
-	ammo_box.offset_bottom = -20
-	add_child(ammo_box)
+	ammo_box.add_theme_constant_override("separation", 3)
+	ammo_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ammo_panel.add_child(ammo_box)
+
+	var weapon_header := HBoxContainer.new()
+	weapon_header.alignment = BoxContainer.ALIGNMENT_END
+	weapon_header.add_theme_constant_override("separation", 12)
+	weapon_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ammo_box.add_child(weapon_header)
+
+	_flashlight_badge = Label.new()
+	_flashlight_badge.text = "[L] LIGHT: ON"
+	_apply_mono_font(_flashlight_badge)
+	_flashlight_badge.add_theme_font_size_override("font_size", 11)
+	_flashlight_badge.add_theme_color_override("font_color", BRAND_CYAN)
+	_flashlight_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	weapon_header.add_child(_flashlight_badge)
 
 	weapon_label = Label.new()
 	weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_apply_display_font(weapon_label)
 	weapon_label.add_theme_font_size_override("font_size", 20)
-	weapon_label.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-	ammo_box.add_child(weapon_label)
+	weapon_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	weapon_header.add_child(weapon_label)
 
 	ammo_label = Label.new()
 	ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_apply_mono_font(ammo_label)
 	ammo_label.add_theme_font_size_override("font_size", 28)
 	ammo_label.add_theme_color_override("font_color", AMMO_COLOR)
 	ammo_box.add_child(ammo_label)
 
 	var hint := Label.new()
-	hint.text = "[1]AR15 [2]MP5 [3]1911 [4]RPG [7]M870 [8]M24 [9]PLASMA\n[G]Frag [Q]Flash [F]Smoke [R]Reload [Tab]Scores"
+	hint.text = "[1]AR15 [2]MP5 [3]1911 [4]RPG [7]M870 [8]M24 [9]PLASMA\n[G]Frag [Q]Flash [F]Smoke [R]Reload [L]Light [Tab]Scores"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color(0.65, 0.72, 0.8))
+	_apply_mono_font(hint)
+	hint.add_theme_font_size_override("font_size", 10)
+	hint.add_theme_color_override("font_color", Color(0.62, 0.72, 0.85))
 	ammo_box.add_child(hint)
 
 	# Milestone 4B overlays (ordered back-to-front)
@@ -353,9 +560,6 @@ func _build_sniper_scope() -> void:
 	_scope_root.resized.connect(_scope_root.queue_redraw)
 	add_child(_scope_root)
 
-	var mono := SystemFont.new()
-	mono.font_names = PackedStringArray(["DejaVu Sans Mono", "Consolas", "Menlo", "monospace"])
-
 	_scope_label = Label.new()
 	_scope_label.text = "4.0x // M24 OPTIC"
 	_scope_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -364,7 +568,7 @@ func _build_sniper_scope() -> void:
 	_scope_label.offset_top = -168
 	_scope_label.offset_bottom = -144
 	_scope_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_scope_label.add_theme_font_override("font", mono)
+	_apply_mono_font(_scope_label)
 	_scope_label.add_theme_font_size_override("font_size", 13)
 	_scope_label.add_theme_color_override("font_color", Color(0.45, 0.88, 1.0, 0.8))
 	_scope_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -430,6 +634,336 @@ func set_sniper_scope(is_scoped: bool) -> void:
 			_scope_root.queue_redraw()
 
 
+# =========================================================================
+#  v0.1.6 TACTICAL OVERLAYS: Directional Damage, Motion Radar, Reload Bar,
+#  Spawn Shield Pill & Flashlight Tag
+# =========================================================================
+
+func _build_damage_direction_overlay() -> void:
+	_damage_dir_overlay = Control.new()
+	_damage_dir_overlay.name = "DamageDirectionOverlay"
+	_damage_dir_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_damage_dir_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_damage_dir_overlay.draw.connect(_draw_damage_indicators)
+	_damage_dir_overlay.resized.connect(_damage_dir_overlay.queue_redraw)
+	add_child(_damage_dir_overlay)
+
+
+## Called by player.gd when hit by an attacker so a glowing crimson arc points
+## toward the attacker's world position relative to the player camera.
+func show_damage_direction(attacker_world_pos: Vector3) -> void:
+	if _damage_indicators.size() >= 8:
+		_damage_indicators.pop_front()
+	_damage_indicators.append({
+		"pos": attacker_world_pos,
+		"time": DAMAGE_INDICATOR_DURATION,
+	})
+	if _damage_dir_overlay != null:
+		_damage_dir_overlay.queue_redraw()
+
+
+func _update_damage_indicators(delta: float) -> void:
+	if _damage_indicators.is_empty():
+		return
+	var next_list: Array[Dictionary] = []
+	for entry: Dictionary in _damage_indicators:
+		var remaining: float = float(entry.get("time", 0.0)) - delta
+		if remaining > 0.0:
+			entry["time"] = remaining
+			next_list.append(entry)
+	_damage_indicators = next_list
+	if _damage_dir_overlay != null:
+		_damage_dir_overlay.queue_redraw()
+
+
+func _draw_damage_indicators() -> void:
+	if _damage_indicators.is_empty() or _damage_dir_overlay == null:
+		return
+	var player: Node3D = _get_local_player()
+	var cam: Camera3D = _get_player_camera(player)
+	if cam == null:
+		return
+
+	var view: Vector2 = _damage_dir_overlay.size
+	if view.x <= 0.0 or view.y <= 0.0:
+		return
+	var center: Vector2 = view * 0.5
+
+	var fwd: Vector3 = -cam.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.0001:
+		return
+	fwd = fwd.normalized()
+
+	var right: Vector3 = cam.global_transform.basis.x
+	right.y = 0.0
+	if right.length_squared() < 0.0001:
+		return
+	right = right.normalized()
+
+	for entry: Dictionary in _damage_indicators:
+		var raw_pos: Variant = entry.get("pos", Vector3.ZERO)
+		if not (raw_pos is Vector3):
+			continue
+		var to_attacker: Vector3 = (raw_pos as Vector3) - cam.global_position
+		to_attacker.y = 0.0
+		if to_attacker.length_squared() < 0.001:
+			continue
+		to_attacker = to_attacker.normalized()
+
+		var fwd_dot: float = fwd.dot(to_attacker)
+		var right_dot: float = right.dot(to_attacker)
+		var angle: float = atan2(-fwd_dot, right_dot)
+		var alpha: float = clampf(float(entry.get("time", 0.0)) / DAMAGE_INDICATOR_DURATION, 0.0, 1.0)
+		var a_start: float = angle - DAMAGE_INDICATOR_HALF_ARC
+		var a_end: float = angle + DAMAGE_INDICATOR_HALF_ARC
+
+		# Outer soft crimson glow + crisp core arc
+		var glow_col: Color = Color(BRAND_CRIMSON.r, BRAND_CRIMSON.g, BRAND_CRIMSON.b, alpha * 0.35)
+		var core_col: Color = Color(BRAND_CRIMSON.r, BRAND_CRIMSON.g, BRAND_CRIMSON.b, alpha * 0.95)
+		_damage_dir_overlay.draw_arc(center, DAMAGE_INDICATOR_RADIUS, a_start, a_end, 24, glow_col, 11.0, true)
+		_damage_dir_overlay.draw_arc(center, DAMAGE_INDICATOR_RADIUS, a_start, a_end, 24, core_col, 4.5, true)
+
+
+func _build_motion_radar() -> void:
+	_radar_control = Control.new()
+	_radar_control.name = "MotionRadar"
+	_radar_control.position = Vector2(20, 42)
+	_radar_control.size = Vector2(RADAR_SIZE, RADAR_SIZE)
+	_radar_control.custom_minimum_size = Vector2(RADAR_SIZE, RADAR_SIZE)
+	_radar_control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar_control.draw.connect(_draw_radar)
+	add_child(_radar_control)
+
+
+func _draw_radar() -> void:
+	if _radar_control == null:
+		return
+	var player: Node3D = _get_local_player()
+	if player == null:
+		return
+
+	var radius: float = RADAR_SIZE * 0.5 - 3.0
+	var center: Vector2 = Vector2(RADAR_SIZE * 0.5, RADAR_SIZE * 0.5)
+
+	# Semi-transparent dark void disc (#0A0F1A)
+	_radar_control.draw_circle(center, radius, Color(0.039, 0.059, 0.102, 0.78))
+
+	# Subtle player facing cone (pointing UP / 12 o'clock)
+	var cone_half: float = deg_to_rad(36.0)
+	var cone_pts: PackedVector2Array = PackedVector2Array([center])
+	var cone_steps: int = 12
+	for i: int in range(cone_steps + 1):
+		var frac: float = float(i) / float(cone_steps)
+		var ang: float = -PI * 0.5 - cone_half + frac * cone_half * 2.0
+		cone_pts.append(center + Vector2(cos(ang), sin(ang)) * (radius - 2.0))
+	_radar_control.draw_colored_polygon(cone_pts, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.11))
+
+	# Inner range ring and crosshairs
+	var grid_col: Color = Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.24)
+	_radar_control.draw_arc(center, radius * 0.5, 0.0, TAU, 48, grid_col, 1.0, true)
+	_radar_control.draw_line(Vector2(center.x - radius, center.y), Vector2(center.x + radius, center.y), grid_col, 1.0)
+	_radar_control.draw_line(Vector2(center.x, center.y - radius), Vector2(center.x, center.y + radius), grid_col, 1.0)
+
+	# Compute player horizontal basis (prefer camera yaw if present, else player basis)
+	var cam: Camera3D = _get_player_camera(player)
+	var ref_basis: Basis = cam.global_transform.basis if cam != null else player.global_transform.basis
+	var fwd: Vector3 = -ref_basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.0001:
+		fwd = Vector3(0.0, 0.0, -1.0)
+	else:
+		fwd = fwd.normalized()
+	var right: Vector3 = ref_basis.x
+	right.y = 0.0
+	if right.length_squared() < 0.0001:
+		right = Vector3(1.0, 0.0, 0.0)
+	else:
+		right = right.normalized()
+
+	var player_pos: Vector3 = player.global_position
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		# Nearby pickups (cyan for vest, amber for ammo/power crate)
+		for raw_pickup in tree.get_nodes_in_group("pickup"):
+			if not (raw_pickup is Node3D) or not is_instance_valid(raw_pickup):
+				continue
+			if "_active" in raw_pickup and not bool(raw_pickup.get("_active")):
+				continue
+			var delta_p: Vector3 = (raw_pickup as Node3D).global_position - player_pos
+			delta_p.y = 0.0
+			if delta_p.length() > RADAR_RANGE:
+				continue
+			var px: float = right.dot(delta_p) / RADAR_RANGE
+			var py: float = -fwd.dot(delta_p) / RADAR_RANGE
+			var blip_pos: Vector2 = center + Vector2(px, py) * (radius - 6.0)
+			var p_type: int = int(raw_pickup.get("pickup_type")) if "pickup_type" in raw_pickup else 2
+			var dot_col: Color = BRAND_CYAN if p_type == 1 else BRAND_AMBER
+			_radar_control.draw_circle(blip_pos, 2.8, dot_col)
+
+		# Enemy combatants ("damageable" excluding local player)
+		for raw_target in tree.get_nodes_in_group("damageable"):
+			if raw_target == player or not (raw_target is Node3D) or not is_instance_valid(raw_target):
+				continue
+			if raw_target.has_method("is_dead") and bool(raw_target.call("is_dead")):
+				continue
+			if "_dead" in raw_target and bool(raw_target.get("_dead")):
+				continue
+			var delta_e: Vector3 = (raw_target as Node3D).global_position - player_pos
+			delta_e.y = 0.0
+			if delta_e.length() > RADAR_RANGE:
+				continue
+			var ex: float = right.dot(delta_e) / RADAR_RANGE
+			var ey: float = -fwd.dot(delta_e) / RADAR_RANGE
+			var enemy_pos: Vector2 = center + Vector2(ex, ey) * (radius - 6.0)
+			_radar_control.draw_circle(enemy_pos, 6.0, Color(BRAND_CRIMSON.r, BRAND_CRIMSON.g, BRAND_CRIMSON.b, 0.28))
+			_radar_control.draw_circle(enemy_pos, 3.2, BRAND_CRIMSON)
+
+	# Perimeter steel-blue ring (#8CB8FF)
+	_radar_control.draw_arc(center, radius, 0.0, TAU, 64, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.85), 2.0, true)
+
+	# Center player chevron pointing up
+	var tri: PackedVector2Array = PackedVector2Array([
+		center + Vector2(0.0, -5.5),
+		center + Vector2(-4.0, 4.0),
+		center + Vector2(4.0, 4.0),
+	])
+	_radar_control.draw_colored_polygon(tri, BRAND_CYAN)
+
+
+func _build_reload_bar() -> void:
+	_reload_bar_root = Control.new()
+	_reload_bar_root.name = "ReloadBar"
+	_reload_bar_root.set_anchors_preset(Control.PRESET_CENTER)
+	_reload_bar_root.offset_left = -RELOAD_BAR_WIDTH * 0.5
+	_reload_bar_root.offset_right = RELOAD_BAR_WIDTH * 0.5
+	_reload_bar_root.offset_top = 28.0
+	_reload_bar_root.offset_bottom = 28.0 + RELOAD_BAR_HEIGHT
+	_reload_bar_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reload_bar_root.visible = false
+	add_child(_reload_bar_root)
+
+	var track := ColorRect.new()
+	track.set_anchors_preset(Control.PRESET_FULL_RECT)
+	track.color = Color(0.039, 0.059, 0.102, 0.85)
+	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reload_bar_root.add_child(track)
+
+	_reload_bar_fill = ColorRect.new()
+	_reload_bar_fill.position = Vector2.ZERO
+	_reload_bar_fill.size = Vector2(0.0, RELOAD_BAR_HEIGHT)
+	_reload_bar_fill.color = BRAND_CYAN
+	_reload_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reload_bar_root.add_child(_reload_bar_fill)
+
+
+func _update_reload_bar(delta: float, player: Node3D, hud_visible: bool) -> void:
+	if _reload_bar_root == null or _reload_bar_fill == null:
+		return
+	var wm: Node = null
+	if player != null and "weapon_manager" in player:
+		var raw_wm: Variant = player.get("weapon_manager")
+		if raw_wm is Node and is_instance_valid(raw_wm):
+			wm = raw_wm as Node
+
+	var is_reloading: bool = false
+	if wm != null and "_reloading" in wm:
+		is_reloading = bool(wm.get("_reloading"))
+
+	if not is_reloading or not hud_visible:
+		_reload_bar_root.visible = false
+		_was_reloading = false
+		_reload_elapsed = 0.0
+		return
+
+	if not _was_reloading:
+		_was_reloading = true
+		_reload_elapsed = 0.0
+		_reload_duration = 1.8
+		if "weapons" in wm and "current_slot" in wm:
+			var raw_weapons: Variant = wm.get("weapons")
+			var raw_slot: Variant = wm.get("current_slot")
+			if raw_weapons is Dictionary:
+				var w_dict: Dictionary = raw_weapons as Dictionary
+				if w_dict.has(raw_slot) and w_dict[raw_slot] is Dictionary:
+					var cur_w: Dictionary = w_dict[raw_slot] as Dictionary
+					var rt: float = float(cur_w.get("reload_time", 1.8))
+					if rt > 0.05:
+						_reload_duration = rt
+
+	_reload_elapsed += delta
+	var progress: float = clampf(_reload_elapsed / maxf(_reload_duration, 0.05), 0.0, 1.0)
+
+	# Prefer exact time_left from weapon_manager's active reload Timer child when present
+	for child: Node in wm.get_children():
+		if child is Timer:
+			var t: Timer = child as Timer
+			if not t.is_stopped() and t.wait_time > 0.05:
+				progress = clampf(1.0 - (t.time_left / t.wait_time), 0.0, 1.0)
+				break
+
+	_reload_bar_root.visible = true
+	_reload_bar_fill.size = Vector2(RELOAD_BAR_WIDTH * progress, RELOAD_BAR_HEIGHT)
+
+
+func _build_spawn_shield_badge() -> void:
+	_spawn_shield_panel = PanelContainer.new()
+	_spawn_shield_panel.name = "SpawnShieldBadge"
+	_spawn_shield_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_spawn_shield_panel.offset_left = -100
+	_spawn_shield_panel.offset_right = 100
+	_spawn_shield_panel.offset_top = 102
+	_spawn_shield_panel.offset_bottom = 130
+	_spawn_shield_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_spawn_shield_panel.visible = false
+	_spawn_shield_panel.add_theme_stylebox_override(
+		"panel",
+		_make_panel_style(BRAND_PANEL, Color(BRAND_CYAN.r, BRAND_CYAN.g, BRAND_CYAN.b, 0.92), 12, 14, 4)
+	)
+	add_child(_spawn_shield_panel)
+
+	_spawn_shield_label = Label.new()
+	_spawn_shield_label.text = "SPAWN SHIELD"
+	_spawn_shield_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_spawn_shield_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_apply_display_font(_spawn_shield_label)
+	_spawn_shield_label.add_theme_font_size_override("font_size", 13)
+	_spawn_shield_label.add_theme_color_override("font_color", BRAND_CYAN)
+	_spawn_shield_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_spawn_shield_panel.add_child(_spawn_shield_label)
+
+
+func _update_status_badges(player: Node3D, hud_visible: bool) -> void:
+	if _spawn_shield_panel != null and _spawn_shield_label != null:
+		var protected: bool = (
+			hud_visible
+			and player != null
+			and player.has_method("is_spawn_protected")
+			and bool(player.call("is_spawn_protected"))
+		)
+		_spawn_shield_panel.visible = protected
+		if protected and player.has_method("get_spawn_protect_remaining"):
+			var rem: float = float(player.call("get_spawn_protect_remaining"))
+			_spawn_shield_label.text = "SPAWN SHIELD  %.1fs" % maxf(0.0, rem)
+
+	if _flashlight_badge != null and player != null and player.has_method("is_flashlight_on"):
+		var light_on: bool = bool(player.call("is_flashlight_on"))
+		_flashlight_badge.text = "[L] LIGHT: ON" if light_on else "[L] LIGHT: OFF"
+		_flashlight_badge.add_theme_color_override(
+			"font_color",
+			BRAND_CYAN if light_on else Color(0.45, 0.53, 0.64)
+		)
+
+
+func _make_bar_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg_color
+	sb.border_color = border_color
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	return sb
+
+
 func _build_match_bar() -> void:
 	var bar_panel := PanelContainer.new()
 	bar_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -440,7 +974,7 @@ func _build_match_bar() -> void:
 	bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar_panel.add_theme_stylebox_override(
 		"panel",
-		_make_panel_style(Color(0.05, 0.08, 0.14, 0.84), Color(0.28, 0.48, 0.72, 0.85), 6, 12, 6)
+		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.80), 6, 12, 6)
 	)
 	add_child(bar_panel)
 
@@ -452,6 +986,7 @@ func _build_match_bar() -> void:
 
 	_match_timer_label = Label.new()
 	_match_timer_label.text = "10:00"
+	_apply_mono_font(_match_timer_label)
 	_match_timer_label.add_theme_font_size_override("font_size", 20)
 	_match_timer_label.add_theme_color_override("font_color", Color(0.88, 0.95, 1.0))
 	_match_timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -460,14 +995,15 @@ func _build_match_bar() -> void:
 	var divider := Label.new()
 	divider.text = "|"
 	divider.add_theme_font_size_override("font_size", 18)
-	divider.add_theme_color_override("font_color", Color(0.35, 0.52, 0.72))
+	divider.add_theme_color_override("font_color", Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.55))
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(divider)
 
 	_match_kills_label = Label.new()
 	_match_kills_label.text = "KILLS: 0 / %d" % _kill_limit
+	_apply_mono_font(_match_kills_label)
 	_match_kills_label.add_theme_font_size_override("font_size", 17)
-	_match_kills_label.add_theme_color_override("font_color", Color(0.48, 0.86, 1.0))
+	_match_kills_label.add_theme_color_override("font_color", BRAND_CYAN)
 	_match_kills_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(_match_kills_label)
 
@@ -483,7 +1019,7 @@ func _build_respawn_banner() -> void:
 	_respawn_panel.visible = false
 	_respawn_panel.add_theme_stylebox_override(
 		"panel",
-		_make_panel_style(Color(0.14, 0.04, 0.05, 0.90), Color(0.92, 0.22, 0.24, 0.95), 8, 22, 14)
+		_make_panel_style(Color(0.11, 0.03, 0.04, 0.92), Color(BRAND_CRIMSON.r, BRAND_CRIMSON.g, BRAND_CRIMSON.b, 0.95), 8, 22, 14)
 	)
 	add_child(_respawn_panel)
 
@@ -491,6 +1027,7 @@ func _build_respawn_banner() -> void:
 	_respawn_label.text = "ELIMINATED — RESPAWNING IN 3..."
 	_respawn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_respawn_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_apply_display_font(_respawn_label)
 	_respawn_label.add_theme_font_size_override("font_size", 22)
 	_respawn_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.85))
 	_respawn_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -508,7 +1045,7 @@ func _build_scoreboard_overlay() -> void:
 	_scoreboard_panel.visible = false
 	_scoreboard_panel.add_theme_stylebox_override(
 		"panel",
-		_make_panel_style(Color(0.05, 0.08, 0.14, 0.90), Color(0.30, 0.52, 0.78, 0.90), 8, 20, 16)
+		_make_panel_style(BRAND_PANEL, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.88), 8, 20, 16)
 	)
 	add_child(_scoreboard_panel)
 
@@ -520,8 +1057,9 @@ func _build_scoreboard_overlay() -> void:
 	var title := Label.new()
 	title.text = "%s — LIVE SCOREBOARD" % MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_display_font(title)
 	title.add_theme_font_size_override("font_size", 18)
-	title.add_theme_color_override("font_color", Color(0.55, 0.86, 1.0))
+	title.add_theme_color_override("font_color", BRAND_BLUE)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	outer.add_child(title)
 
@@ -553,7 +1091,7 @@ func _build_pause_menu() -> void:
 	_pause_panel.visible = false
 	_pause_panel.add_theme_stylebox_override(
 		"panel",
-		_make_panel_style(Color(0.05, 0.08, 0.14, 0.95), Color(0.32, 0.56, 0.82, 0.92), 10, 26, 22)
+		_make_panel_style(BRAND_PANEL, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.92), 10, 26, 22)
 	)
 	add_child(_pause_panel)
 
@@ -565,15 +1103,17 @@ func _build_pause_menu() -> void:
 	var title := Label.new()
 	title.text = "MATCH PAUSED"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_display_font(title)
 	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", Color(0.88, 0.95, 1.0))
+	title.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
 	box.add_child(title)
 
 	var subtitle := Label.new()
 	subtitle.text = "%s  |  PRESS ESC TO RESUME" % MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_mono_font(subtitle)
 	subtitle.add_theme_font_size_override("font_size", 12)
-	subtitle.add_theme_color_override("font_color", Color(0.55, 0.70, 0.85))
+	subtitle.add_theme_color_override("font_color", BRAND_BLUE)
 	box.add_child(subtitle)
 
 	var resume_btn := _make_tactical_button("RESUME", Color(0.14, 0.32, 0.48))
@@ -601,7 +1141,7 @@ func _build_end_of_match_screen() -> void:
 	_end_panel.visible = false
 	_end_panel.add_theme_stylebox_override(
 		"panel",
-		_make_panel_style(Color(0.05, 0.08, 0.14, 0.96), Color(0.32, 0.56, 0.82, 0.95), 10, 26, 22)
+		_make_panel_style(BRAND_PANEL, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.95), 10, 26, 22)
 	)
 	add_child(_end_panel)
 
@@ -612,14 +1152,16 @@ func _build_end_of_match_screen() -> void:
 	_end_title_label = Label.new()
 	_end_title_label.text = "VICTORY"
 	_end_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_display_font(_end_title_label)
 	_end_title_label.add_theme_font_size_override("font_size", 38)
 	box.add_child(_end_title_label)
 
 	_end_winner_label = Label.new()
 	_end_winner_label.text = "WINNER: YOU"
 	_end_winner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_mono_font(_end_winner_label)
 	_end_winner_label.add_theme_font_size_override("font_size", 16)
-	_end_winner_label.add_theme_color_override("font_color", Color(0.78, 0.88, 0.98))
+	_end_winner_label.add_theme_color_override("font_color", BRAND_BLUE)
 	box.add_child(_end_winner_label)
 
 	box.add_child(_make_scoreboard_header())
@@ -718,6 +1260,7 @@ func _make_col_label(
 	lbl.custom_minimum_size = Vector2(min_w, 0)
 	lbl.horizontal_alignment = align
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_apply_mono_font(lbl)
 	lbl.add_theme_font_size_override("font_size", font_size)
 	lbl.add_theme_color_override("font_color", color)
 	return lbl
@@ -746,6 +1289,7 @@ func _make_tactical_button(label_text: String, base_color: Color) -> Button:
 	var btn := Button.new()
 	btn.text = label_text
 	btn.custom_minimum_size = Vector2(0, 44)
+	_apply_display_font(btn)
 	btn.add_theme_font_size_override("font_size", 16)
 	btn.add_theme_color_override("font_color", Color(0.94, 0.97, 1.0))
 	btn.add_theme_stylebox_override(

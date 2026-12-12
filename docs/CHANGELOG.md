@@ -7,9 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Planned
-- **v0.1.6:** In-game Brand Kit integration (app icons, Chakra Petch/Inter/JetBrains Mono fonts, logo), Settings menu, directional damage indicator & radar.
 - **v0.1.7–v0.1.9:** Team Deathmatch, Co-op Wave Survival, Bot Difficulty & Controller Support.
 - **v0.2.0:** Zero-config internet multiplayer (WebRTC NAT traversal or public dedicated servers).
+
+## [0.1.6] - 2026-12-12
+
+### Added
+- **Persistent Operator Profile (`scripts/profile_manager.gd`)**: Automatically saves Callsign, Character, Skin, Starting Primary, Preferred Map, Matchmaker URL, Mouse Sensitivity, Master Volume, FOV, Fullscreen, and lifetime Career Stats (`Kills`, `Deaths`, `K/D`, `Wins`, `Matches`, `Last Map`) to `user://profile.cfg`.
+- **Continue Last Deploy & Settings Menu (`scripts/main.gd`)**: One-click **CONTINUE LAST DEPLOY** button for returning operators, compact Career Stats readout, and a live **SETTINGS** modal (Mouse Sensitivity, Master Volume, FOV, Fullscreen).
+- **In-App Auto-Update Alert (`scripts/update_checker.gd`)**: Non-blocking GitHub release check on Start Menu launch that shows a clickable **UPDATE AVAILABLE** banner linking straight to `https://biomechwar.kodade.com/#download`.
+- **Tactical Flashlight (`L`)**: Camera-mounted cool white-blue `SpotLight3D` starting ON at deploy, toggleable anytime with `L`, with live HUD indicator.
+- **2.5s Spawn Protection**: Brief spawn/respawn shield blocking insta-kills, paired with an ice-blue `SPAWN SHIELD` HUD indicator.
+- **Directional Damage Indicator & Motion Radar (`scripts/hud.gd`)**: Glowing crimson directional hit arcs around the crosshair, circular top-left tactical motion radar showing enemy blips and pickups relative to player facing, and a live under-crosshair reload progress bar.
+- **In-Game Brand Kit Integration**: Wired desktop app icons (`icon.svg`, `icon.icns`, `icon.ico`), self-hosted Chakra Petch / Inter / JetBrains Mono fonts, and Night/Steel/Signal palette across Start Menu and HUD.
+
+### Changed
+- **Night Visibility Polish**: Tuned ambient steel-blue lighting, moonlight key energy, shadowless opposite rim lights, and lighter fog density across all 4 arena maps (`Sector 7 Ruins`, `Foundry 09`, `Sub-Level Bio-Vault`, `Deadlock Bridge`) for crisp target readability while keeping the 2029 night atmosphere.
 
 ## [0.1.5] - 2026-12-12
 
