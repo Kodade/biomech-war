@@ -15,11 +15,31 @@ extends Control
 ## server (Matchmaker URL) for a code like S7-4829, shown in the lobby with a COPY CODE
 ## button; friends type it into Room Code and press JOIN BY CODE. If the room server is
 ## offline, hosting still works on LAN / direct IP — only the code is missing.
+##
+## v0.1.6: Brand Kit styling (self-hosted fonts + Night / Steel / Ice-blue / Crimson palette),
+## a version badge, an UPDATE AVAILABLE banner fed by scripts/update_checker.gd, CAREER STATS
+## and every selection persisted through the ProfileManager autoload (user://profile.cfg),
+## a CONTINUE LAST DEPLOY shortcut, and a SETTINGS modal (sensitivity / volume / FOV / fullscreen).
 
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const PlayerScript := preload("res://scripts/player.gd")  # read speed constants for the summary
 const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
 const MapRegistryScript := preload("res://scripts/map_registry.gd")
+const UpdateCheckerScript := preload("res://scripts/update_checker.gd")
+
+## BioMech War Brand Kit palette.
+const COLOR_NIGHT := Color("#0A0F1A")    # page background
+const COLOR_STEEL := Color("#0D1424")    # panels / cards
+const COLOR_ICE := Color("#8CB8FF")      # accents, focus rings, headers
+const COLOR_CRIMSON := Color("#FF2A1F")  # calls-to-action + alerts
+const COLOR_TEXT := Color("#E6EDF7")     # crisp body text
+const COLOR_MUTED := Color("#8A97AB")    # secondary text (derived from Text on Steel)
+
+## Self-hosted Brand Kit fonts (SIL OFL, see assets/fonts/OFL-*.txt). Each one falls back
+## to Godot's built-in font if the file is missing or can't be loaded.
+const FONT_HEADING_PATH: String = "res://assets/fonts/chakra-petch-latin-700-normal.woff2"
+const FONT_BODY_PATH: String = "res://assets/fonts/inter-latin-400-normal.woff2"
+const FONT_MONO_PATH: String = "res://assets/fonts/jetbrains-mono-latin-500-normal.woff2"
 
 ## Display-only kit stats for the summary panel (gameplay values live in weapon_manager.gd).
 const KIT_INFO := {
@@ -78,12 +98,47 @@ var _room_banner: PanelContainer    # lobby: "ROOM CODE: S7-XXXX" + COPY CODE
 var _room_code_label: Label
 var _copy_code_btn: Button
 
+# v0.1.6 Brand Kit fonts (null = use Godot's default font)
+var _heading_font: Font
+var _mono_font: Font
+
+# v0.1.6 profile / update / settings widgets
+var _continue_btn: Button
+var _career_label: Label
+var _update_banner: Button
+var _update_url: String = ""
+var _update_checker: UpdateCheckerScript
+var _settings_overlay: Control
+var _sens_slider: HSlider
+var _sens_value: Label
+var _volume_slider: HSlider
+var _volume_value: Label
+var _fov_slider: HSlider
+var _fov_value: Label
+var _fullscreen_check: CheckBox
+## Debounces profile saves while a slider is dragged or a text field is typed in.
+var _save_timer: Timer
+
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+	_save_timer = Timer.new()
+	_save_timer.one_shot = true
+	_save_timer.wait_time = 0.5
+	_save_timer.timeout.connect(_save_profile_now)
+	add_child(_save_timer)
+
 	_build_menu()
 	_load_selections_from_config()
 	_refresh_summary()
+	_refresh_career()
+
+	# Ask GitHub (in the background) whether a newer release exists.
+	_update_checker = UpdateCheckerScript.new()
+	add_child(_update_checker)
+	_update_checker.update_available.connect(_on_update_available)
+	_update_checker.check_now()
 
 	# Live lobby updates from the NetworkManager autoload. These connections are removed
 	# automatically when this menu is freed (e.g. when the match scene loads).
@@ -111,19 +166,37 @@ func _process(delta: float) -> void:
 func _build_menu() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 
-	# Comfortable base font size across all Start Menu controls (labels, buttons, inputs, dropdowns).
-	var menu_theme := Theme.new()
-	menu_theme.default_font_size = 18
-	theme = menu_theme
+	# Brand Kit theme: fonts, colours, and the comfortable 18px base size for every control.
+	theme = _build_brand_theme()
 
 	var bg := ColorRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.04, 0.06, 0.1)
+	bg.color = COLOR_NIGHT
 	add_child(bg)
 
+	# Page layout: [update banner (hidden until needed)] above the centred menu columns.
+	var page := VBoxContainer.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override("separation", 0)
+	add_child(page)
+
+	_update_banner = Button.new()
+	_update_banner.visible = false
+	_update_banner.custom_minimum_size = Vector2(0, 40)
+	_update_banner.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_update_banner.add_theme_stylebox_override("normal", _make_box(COLOR_CRIMSON.darkened(0.35), COLOR_CRIMSON, 0, 0, 2))
+	_update_banner.add_theme_stylebox_override("hover", _make_box(COLOR_CRIMSON.darkened(0.15), COLOR_CRIMSON.lightened(0.3), 0, 0, 2))
+	_update_banner.add_theme_stylebox_override("pressed", _make_box(COLOR_CRIMSON.darkened(0.5), COLOR_CRIMSON, 0, 0, 2))
+	_update_banner.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_update_banner.add_theme_color_override(state, COLOR_TEXT)
+	_apply_heading_font(_update_banner, 18)
+	_update_banner.pressed.connect(_on_update_banner_pressed)
+	page.add_child(_update_banner)
+
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(center)
 
 	# Menu (left) + live Operator Profile (center) + Multiplayer (right), side by side.
 	var row := HBoxContainer.new()
@@ -142,21 +215,21 @@ func _build_menu() -> void:
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 9)
 	margin.add_child(vbox)
 
 	var title := Label.new()
 	title.text = "BIOMECH WAR"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 40)
-	title.add_theme_color_override("font_color", Color(0.85, 0.93, 1.0))
+	_apply_heading_font(title, 40)
+	title.add_theme_color_override("font_color", COLOR_TEXT)
 	vbox.add_child(title)
 
 	_subtitle_label = Label.new()
 	_subtitle_label.text = "SECTOR 7 RUINS  //  2029 FUTURE WAR"
 	_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_subtitle_label.add_theme_font_size_override("font_size", 16)
-	_subtitle_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
+	_apply_heading_font(_subtitle_label, 16)
+	_subtitle_label.add_theme_color_override("font_color", COLOR_CRIMSON)
 	vbox.add_child(_subtitle_label)
 
 	vbox.add_child(HSeparator.new())
@@ -206,7 +279,7 @@ func _build_menu() -> void:
 	_map_summary_label = Label.new()
 	_map_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_map_summary_label.add_theme_font_size_override("font_size", 13)
-	_map_summary_label.add_theme_color_override("font_color", Color(0.65, 0.74, 0.84))
+	_map_summary_label.add_theme_color_override("font_color", COLOR_MUTED)
 	vbox.add_child(_map_summary_label)
 
 	vbox.add_child(HSeparator.new())
@@ -214,8 +287,29 @@ func _build_menu() -> void:
 	_deploy_btn = Button.new()
 	_deploy_btn.text = "DEPLOY: SECTOR 7 RUINS (SOLO)"
 	_deploy_btn.custom_minimum_size = Vector2(0, 48)
+	_style_cta_button(_deploy_btn)
 	_deploy_btn.pressed.connect(_on_deploy_pressed)
 	vbox.add_child(_deploy_btn)
+
+	# v0.1.6: CONTINUE LAST DEPLOY (only once a map has been played) + SETTINGS.
+	var quick_row := HBoxContainer.new()
+	quick_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(quick_row)
+
+	_continue_btn = Button.new()
+	_continue_btn.text = "CONTINUE LAST DEPLOY"
+	_continue_btn.custom_minimum_size = Vector2(0, 40)
+	_continue_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_continue_btn.add_theme_font_size_override("font_size", 15)
+	_continue_btn.pressed.connect(_on_continue_pressed)
+	quick_row.add_child(_continue_btn)
+
+	var settings_btn := Button.new()
+	settings_btn.text = "SETTINGS"
+	settings_btn.custom_minimum_size = Vector2(120, 40)
+	settings_btn.add_theme_font_size_override("font_size", 15)
+	settings_btn.pressed.connect(_open_settings)
+	quick_row.add_child(settings_btn)
 
 	# Live summary refresh whenever any selector changes (also re-sends our lobby profile).
 	_gender_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
@@ -225,6 +319,22 @@ func _build_menu() -> void:
 
 	row.add_child(_build_profile_panel())
 	row.add_child(_build_multiplayer_panel())
+
+	# Version badge, bottom-right corner (above the menu, below the Settings modal).
+	var badge := Label.new()
+	badge.text = "v%s" % GameConfig.APP_VERSION
+	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_font_size_override("font_size", 14)
+	badge.add_theme_color_override("font_color", COLOR_ICE)
+	if _mono_font != null:
+		badge.add_theme_font_override("font", _mono_font)
+	add_child(badge)
+
+	_settings_overlay = _build_settings_overlay()
+	add_child(_settings_overlay)
 
 
 ## Right-hand "Operator Profile" card: 3D rig preview + live loadout summary.
@@ -243,14 +353,14 @@ func _build_profile_panel() -> PanelContainer:
 
 	var header := Label.new()
 	header.text = "OPERATOR PROFILE"
-	header.add_theme_font_size_override("font_size", 17)
-	header.add_theme_color_override("font_color", Color(0.6, 0.68, 0.76))
+	_apply_heading_font(header, 17)
+	header.add_theme_color_override("font_color", COLOR_ICE)
 	vbox.add_child(header)
 
 	# --- 3D turntable preview in its own isolated world ---
 	var view_box := SubViewportContainer.new()
 	view_box.stretch = true
-	view_box.custom_minimum_size = Vector2(300, 200)
+	view_box.custom_minimum_size = Vector2(300, 180)
 	vbox.add_child(view_box)
 
 	var viewport := SubViewport.new()
@@ -307,7 +417,7 @@ func _build_profile_panel() -> PanelContainer:
 	_skin_desc = Label.new()
 	_skin_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_skin_desc.add_theme_font_size_override("font_size", 15)
-	_skin_desc.add_theme_color_override("font_color", Color(0.75, 0.8, 0.86))
+	_skin_desc.add_theme_color_override("font_color", COLOR_MUTED)
 	vbox.add_child(_skin_desc)
 
 	var fair := Label.new()
@@ -322,6 +432,20 @@ func _build_profile_panel() -> PanelContainer:
 	_kit_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_kit_label.add_theme_font_size_override("font_size", 15)
 	vbox.add_child(_kit_label)
+
+	# v0.1.6: compact lifetime CAREER STATS (from ProfileManager / user://profile.cfg).
+	var career_header := Label.new()
+	career_header.text = "CAREER STATS"
+	_apply_heading_font(career_header, 15)
+	career_header.add_theme_color_override("font_color", COLOR_ICE)
+	vbox.add_child(career_header)
+
+	_career_label = Label.new()
+	_career_label.add_theme_font_size_override("font_size", 14)
+	_career_label.add_theme_color_override("font_color", COLOR_TEXT)
+	if _mono_font != null:
+		_career_label.add_theme_font_override("font", _mono_font)
+	vbox.add_child(_career_label)
 
 	return panel
 
@@ -368,6 +492,8 @@ func _apply_selections_to_config() -> void:
 	var callsign: String = _callsign_edit.text.strip_edges()
 	GameConfig.player_name = callsign if callsign != "" else "OPERATOR"
 	_apply_matchmaker_url()
+	# v0.1.6: every selection change / deploy / host / join persists the profile.
+	_save_profile_now()
 
 
 ## Restores the selectors from GameConfig so returning to the menu keeps your choices.
@@ -377,6 +503,7 @@ func _load_selections_from_config() -> void:
 	_primary_btn.select(maxi(0, PRIMARY_IDS.find(GameConfig.starting_primary)))
 	_select_map_dropdown_by_id(GameConfig.selected_map_id)
 	_refresh_map_info()
+	# Values below were restored from user://profile.cfg by ProfileManager at startup.
 	_callsign_edit.text = GameConfig.player_name
 	_matchmaker_edit.text = GameConfig.room_server_url
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
@@ -416,6 +543,7 @@ func _on_map_selected(index: int) -> void:
 	NetworkManager.set_selected_map(map_id)
 	_refresh_map_info()
 	_refresh_lobby()
+	_save_profile_now()
 
 
 func _on_loadout_changed() -> void:
@@ -429,9 +557,27 @@ func _on_deploy_pressed() -> void:
 	# Solo always runs offline: drop any lobby we were sitting in first.
 	NetworkManager.disconnect_game()
 	_apply_selections_to_config()
+	_deploy_solo(GameConfig.selected_map_id)
+
+
+## v0.1.6: jump straight back into the last map played, solo vs bots, with the current loadout.
+func _on_continue_pressed() -> void:
+	var map_id: String = ProfileManager.last_map_id
+	if not MapRegistryScript.is_valid_map(map_id):
+		return
+	NetworkManager.disconnect_game()
+	_apply_selections_to_config()
+	GameConfig.selected_map_id = map_id
+	_deploy_solo(map_id)
+
+
+## Shared solo launch: remember the map for CONTINUE LAST DEPLOY, save, load the arena.
+func _deploy_solo(map_id: String) -> void:
+	ProfileManager.last_map_id = map_id
+	_save_profile_now()
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
-	get_tree().change_scene_to_file(MapRegistryScript.get_scene_path(GameConfig.selected_map_id))
+	get_tree().change_scene_to_file(MapRegistryScript.get_scene_path(map_id))
 
 
 # ===========================================================================
@@ -454,8 +600,8 @@ func _build_multiplayer_panel() -> PanelContainer:
 
 	var header := Label.new()
 	header.text = "MULTIPLAYER (LAN / ROOM CODE)"
-	header.add_theme_font_size_override("font_size", 17)
-	header.add_theme_color_override("font_color", Color(0.6, 0.68, 0.76))
+	_apply_heading_font(header, 17)
+	header.add_theme_color_override("font_color", COLOR_ICE)
 	vbox.add_child(header)
 
 	# --- Setup view (offline): callsign, address, Host / Join ---
@@ -471,6 +617,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_callsign_edit.text = "OPERATOR"
 	_callsign_edit.placeholder_text = "OPERATOR"
 	_callsign_edit.max_length = NetworkManager.MAX_NAME_LENGTH
+	_callsign_edit.text_changed.connect(_on_callsign_changed)
 	_setup_box.add_child(_callsign_edit)
 
 	var addr_label := Label.new()
@@ -539,14 +686,14 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_matchmaker_edit = LineEdit.new()
 	_matchmaker_edit.text = GameConfig.room_server_url
 	_matchmaker_edit.placeholder_text = "https://biomechwar.kodade.com"
-	_matchmaker_edit.text_changed.connect(func(_t: String): _apply_matchmaker_url())
+	_matchmaker_edit.text_changed.connect(_on_matchmaker_changed)
 	_setup_box.add_child(_matchmaker_edit)
 
 	var hint := Label.new()
 	hint.text = "Host uses the Port field and gets a room code if the matchmaker is online.\nSame PC: join 127.0.0.1. LAN: join the host's local IP (e.g. 192.168.x.x)."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 14)
-	hint.add_theme_color_override("font_color", Color(0.5, 0.56, 0.64))
+	hint.add_theme_color_override("font_color", COLOR_MUTED)
 	_setup_box.add_child(hint)
 
 	# Bots toggle lives outside both views: editable offline and by the host in the lobby.
@@ -563,7 +710,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 
 	_lobby_header = Label.new()
 	_lobby_header.add_theme_font_size_override("font_size", 18)
-	_lobby_header.add_theme_color_override("font_color", Color(0.85, 0.93, 1.0))
+	_lobby_header.add_theme_color_override("font_color", COLOR_TEXT)
 	_lobby_box.add_child(_lobby_header)
 
 	# Milestone 6B: bold, copyable room-code banner (only while a code is active).
@@ -602,6 +749,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_start_btn = Button.new()
 	_start_btn.text = "START MATCH"
 	_start_btn.custom_minimum_size = Vector2(0, 44)
+	_style_cta_button(_start_btn)
 	_start_btn.pressed.connect(_on_start_pressed)
 	_lobby_box.add_child(_start_btn)
 
@@ -822,3 +970,341 @@ func _refresh_lobby() -> void:
 		row.add_theme_color_override("font_color",
 			Color(1.0, 0.55, 0.5) if is_biomech else Color(0.95, 0.85, 0.6))
 		_roster_list.add_child(row)
+
+
+# ===========================================================================
+# v0.1.6  —  Brand Kit theme, Update banner, Career stats, Settings modal
+# ===========================================================================
+
+## Loads a font file safely. Imported resources are preferred; a raw .woff2 that has
+## not been imported yet is loaded directly; anything else returns null (= default font).
+func _load_font(path: String) -> Font:
+	if ResourceLoader.exists(path):
+		var res: Resource = ResourceLoader.load(path)
+		if res is Font:
+			return res as Font
+	if FileAccess.file_exists(path):
+		var font_file := FontFile.new()
+		if font_file.load_dynamic_font(path) == OK:
+			return font_file
+	return null
+
+
+## Builds a flat panel/button style. `bottom_width` >= 0 overrides only the bottom border.
+func _make_box(bg_color: Color, border_color: Color, border_width: int, radius: int, bottom_width: int = -1) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = bg_color
+	box.border_color = border_color
+	box.set_border_width_all(border_width)
+	if bottom_width >= 0:
+		box.border_width_bottom = bottom_width
+	box.set_corner_radius_all(radius)
+	box.content_margin_left = 10.0
+	box.content_margin_right = 10.0
+	box.content_margin_top = 6.0
+	box.content_margin_bottom = 6.0
+	return box
+
+
+## The Start Menu theme: Inter body text at 18px, Steel panels, Ice-blue focus/hover.
+func _build_brand_theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 18
+	var body_font: Font = _load_font(FONT_BODY_PATH)
+	if body_font != null:
+		t.default_font = body_font
+	_heading_font = _load_font(FONT_HEADING_PATH)
+	_mono_font = _load_font(FONT_MONO_PATH)
+
+	var ice_dim: Color = COLOR_ICE.darkened(0.6)
+	var field_bg: Color = COLOR_NIGHT.lightened(0.04)
+
+	# Panels / cards
+	var panel_box: StyleBoxFlat = _make_box(COLOR_STEEL, ice_dim, 1, 6)
+	panel_box.content_margin_left = 0.0
+	panel_box.content_margin_right = 0.0
+	panel_box.content_margin_top = 0.0
+	panel_box.content_margin_bottom = 0.0
+	t.set_stylebox("panel", "PanelContainer", panel_box)
+
+	# Text
+	t.set_color("font_color", "Label", COLOR_TEXT)
+
+	# Buttons (OptionButton inherits these through the Button type)
+	t.set_stylebox("normal", "Button", _make_box(field_bg, ice_dim, 1, 4))
+	t.set_stylebox("hover", "Button", _make_box(COLOR_STEEL.lightened(0.06), COLOR_ICE, 1, 4))
+	t.set_stylebox("pressed", "Button", _make_box(COLOR_ICE.darkened(0.7), COLOR_ICE, 1, 4))
+	t.set_stylebox("disabled", "Button", _make_box(COLOR_NIGHT, COLOR_STEEL.lightened(0.08), 1, 4))
+	var focus_box: StyleBoxFlat = _make_box(Color(0, 0, 0, 0), COLOR_ICE, 2, 4)
+	focus_box.draw_center = false
+	t.set_stylebox("focus", "Button", focus_box)
+	t.set_color("font_color", "Button", COLOR_TEXT)
+	t.set_color("font_hover_color", "Button", COLOR_ICE)
+	t.set_color("font_pressed_color", "Button", COLOR_TEXT)
+	t.set_color("font_focus_color", "Button", COLOR_TEXT)
+	t.set_color("font_disabled_color", "Button", COLOR_MUTED.darkened(0.3))
+
+	# Check boxes stay frameless (just the tick + label)
+	for state in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
+		t.set_stylebox(state, "CheckBox", StyleBoxEmpty.new())
+	t.set_color("font_color", "CheckBox", COLOR_TEXT)
+	t.set_color("font_hover_color", "CheckBox", COLOR_ICE)
+	t.set_color("font_pressed_color", "CheckBox", COLOR_TEXT)
+
+	# Text fields
+	t.set_stylebox("normal", "LineEdit", _make_box(field_bg, ice_dim, 1, 4))
+	t.set_stylebox("focus", "LineEdit", focus_box)
+	t.set_color("font_color", "LineEdit", COLOR_TEXT)
+	t.set_color("font_placeholder_color", "LineEdit", COLOR_MUTED.darkened(0.25))
+	t.set_color("caret_color", "LineEdit", COLOR_ICE)
+	t.set_color("selection_color", "LineEdit", COLOR_ICE.darkened(0.55))
+
+	# Dropdown popups
+	t.set_stylebox("panel", "PopupMenu", _make_box(COLOR_STEEL, COLOR_ICE.darkened(0.4), 1, 4))
+	t.set_stylebox("hover", "PopupMenu", _make_box(COLOR_ICE.darkened(0.65), COLOR_ICE.darkened(0.65), 0, 2))
+	t.set_color("font_color", "PopupMenu", COLOR_TEXT)
+	t.set_color("font_hover_color", "PopupMenu", COLOR_ICE)
+
+	# Sliders (Settings modal)
+	var track: StyleBoxFlat = _make_box(field_bg, ice_dim, 1, 3)
+	track.content_margin_top = 3.0
+	track.content_margin_bottom = 3.0
+	t.set_stylebox("slider", "HSlider", track)
+	var filled: StyleBoxFlat = _make_box(COLOR_ICE.darkened(0.25), COLOR_ICE.darkened(0.25), 0, 3)
+	filled.content_margin_top = 3.0
+	filled.content_margin_bottom = 3.0
+	t.set_stylebox("grabber_area", "HSlider", filled)
+	t.set_stylebox("grabber_area_highlight", "HSlider", filled)
+
+	# Separators: a thin Ice-blue rule
+	var rule := StyleBoxLine.new()
+	rule.color = ice_dim
+	rule.thickness = 1
+	t.set_stylebox("separator", "HSeparator", rule)
+	return t
+
+
+## Chakra Petch heading font at `size` (keeps the default font if it failed to load).
+func _apply_heading_font(control: Control, size: int) -> void:
+	if _heading_font != null:
+		control.add_theme_font_override("font", _heading_font)
+	control.add_theme_font_size_override("font_size", size)
+
+
+## Signal-crimson call-to-action style (DEPLOY / START MATCH).
+func _style_cta_button(btn: Button) -> void:
+	btn.add_theme_stylebox_override("normal", _make_box(COLOR_CRIMSON.darkened(0.25), COLOR_CRIMSON, 1, 4))
+	btn.add_theme_stylebox_override("hover", _make_box(COLOR_CRIMSON, COLOR_CRIMSON.lightened(0.35), 1, 4))
+	btn.add_theme_stylebox_override("pressed", _make_box(COLOR_CRIMSON.darkened(0.45), COLOR_CRIMSON, 1, 4))
+	btn.add_theme_stylebox_override("disabled", _make_box(COLOR_CRIMSON.darkened(0.7), COLOR_CRIMSON.darkened(0.55), 1, 4))
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		btn.add_theme_color_override(state, COLOR_TEXT)
+	_apply_heading_font(btn, 19)
+
+
+# --- Update banner ---------------------------------------------------------
+
+func _on_update_available(latest_tag: String, release_url: String) -> void:
+	_update_url = release_url
+	_update_banner.text = "UPDATE AVAILABLE (%s) — CLICK TO DOWNLOAD" % latest_tag
+	_update_banner.tooltip_text = release_url
+	_update_banner.visible = true
+
+
+func _on_update_banner_pressed() -> void:
+	if _update_url != "":
+		OS.shell_open(_update_url)
+
+
+# --- Profile persistence + career ------------------------------------------
+
+## Saves user://profile.cfg right away (also the debounce Timer's timeout target).
+func _save_profile_now() -> void:
+	if _save_timer != null:
+		_save_timer.stop()
+	ProfileManager.save_profile()
+
+
+## Restarts the debounce Timer so rapid edits (typing, dragging) cause one save.
+func _queue_profile_save() -> void:
+	if _save_timer != null:
+		_save_timer.start()
+
+
+func _on_callsign_changed(new_text: String) -> void:
+	var callsign: String = new_text.strip_edges()
+	GameConfig.player_name = callsign if callsign != "" else "OPERATOR"
+	_queue_profile_save()
+
+
+func _on_matchmaker_changed(_new_text: String) -> void:
+	_apply_matchmaker_url()
+	_queue_profile_save()
+
+
+## Updates the CAREER STATS line and the CONTINUE LAST DEPLOY button.
+func _refresh_career() -> void:
+	var stats: Dictionary = ProfileManager.get_career_stats()
+	var kills: int = int(stats.get("total_kills", 0))
+	var deaths: int = int(stats.get("total_deaths", 0))
+	var kd: float = float(stats.get("kd", 0.0))
+	var wins: int = int(stats.get("matches_won", 0))
+	var matches: int = int(stats.get("matches_played", 0))
+	if _career_label != null:
+		_career_label.text = "KILLS %d  DEATHS %d  K/D %.2f\nWINS %d  MATCHES %d" % [kills, deaths, kd, wins, matches]
+
+	if _continue_btn != null:
+		var last_map: String = str(stats.get("last_map_id", ""))
+		var has_last: bool = last_map != "" and MapRegistryScript.is_valid_map(last_map)
+		_continue_btn.visible = has_last
+		if has_last:
+			_continue_btn.tooltip_text = "Solo vs bots on %s" % MapRegistryScript.get_display_name(last_map)
+
+
+# --- Settings modal --------------------------------------------------------
+
+## Full-screen dimmed overlay holding the SETTINGS card. Hidden until SETTINGS is pressed.
+func _build_settings_overlay() -> Control:
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP  # block clicks to the menu behind
+	overlay.visible = false
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(COLOR_NIGHT, 0.82)
+	overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(460, 0)
+	panel.add_theme_stylebox_override("panel", _make_box(COLOR_STEEL, COLOR_ICE.darkened(0.3), 1, 6))
+	center.add_child(panel)
+
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 22)
+	panel.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "SETTINGS"
+	_apply_heading_font(title, 26)
+	title.add_theme_color_override("font_color", COLOR_ICE)
+	vbox.add_child(title)
+	vbox.add_child(HSeparator.new())
+
+	_sens_value = Label.new()
+	_sens_slider = _add_setting_slider(vbox, "Mouse Sensitivity", _sens_value,
+		ProfileManager.SENSITIVITY_MIN, ProfileManager.SENSITIVITY_MAX, 0.0001)
+	_sens_slider.value_changed.connect(_on_sensitivity_changed)
+
+	_volume_value = Label.new()
+	_volume_slider = _add_setting_slider(vbox, "Master Volume", _volume_value, 0.0, 100.0, 1.0)
+	_volume_slider.value_changed.connect(_on_volume_changed)
+
+	_fov_value = Label.new()
+	_fov_slider = _add_setting_slider(vbox, "Field of View", _fov_value,
+		ProfileManager.FOV_MIN, ProfileManager.FOV_MAX, 1.0)
+	_fov_slider.value_changed.connect(_on_fov_changed)
+
+	_fullscreen_check = CheckBox.new()
+	_fullscreen_check.text = "Fullscreen"
+	_fullscreen_check.toggled.connect(_on_fullscreen_toggled)
+	vbox.add_child(_fullscreen_check)
+
+	vbox.add_child(HSeparator.new())
+
+	var close_btn := Button.new()
+	close_btn.text = "DONE"
+	close_btn.custom_minimum_size = Vector2(0, 42)
+	close_btn.pressed.connect(_close_settings)
+	vbox.add_child(close_btn)
+
+	return overlay
+
+
+## One labelled slider row: "Name ........ value" above the slider itself.
+func _add_setting_slider(parent: VBoxContainer, label_text: String, value_label: Label,
+		min_value: float, max_value: float, step: float) -> HSlider:
+	var head := HBoxContainer.new()
+	parent.add_child(head)
+
+	var name_label := Label.new()
+	name_label.text = label_text
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+
+	value_label.add_theme_color_override("font_color", COLOR_ICE)
+	if _mono_font != null:
+		value_label.add_theme_font_override("font", _mono_font)
+	head.add_child(value_label)
+
+	var slider := HSlider.new()
+	slider.min_value = min_value
+	slider.max_value = max_value
+	slider.step = step
+	slider.custom_minimum_size = Vector2(0, 26)
+	slider.drag_ended.connect(func(_changed: bool): _save_profile_now())
+	parent.add_child(slider)
+	return slider
+
+
+func _open_settings() -> void:
+	# Sync widgets from GameConfig without firing their change handlers.
+	_sens_slider.set_value_no_signal(GameConfig.mouse_sensitivity)
+	_volume_slider.set_value_no_signal(roundf(GameConfig.master_volume * 100.0))
+	_fov_slider.set_value_no_signal(GameConfig.base_fov)
+	_fullscreen_check.set_pressed_no_signal(GameConfig.fullscreen)
+	_refresh_setting_labels()
+	_settings_overlay.visible = true
+	_sens_slider.grab_focus()
+
+
+func _close_settings() -> void:
+	_settings_overlay.visible = false
+	_save_profile_now()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Esc closes the Settings modal.
+	if _settings_overlay != null and _settings_overlay.visible and event.is_action_pressed("ui_cancel"):
+		_close_settings()
+		get_viewport().set_input_as_handled()
+
+
+func _refresh_setting_labels() -> void:
+	_sens_value.text = "%.4f" % GameConfig.mouse_sensitivity
+	_volume_value.text = "%d%%" % int(roundf(GameConfig.master_volume * 100.0))
+	_fov_value.text = "%d°" % int(roundf(GameConfig.base_fov))
+
+
+func _on_sensitivity_changed(value: float) -> void:
+	GameConfig.mouse_sensitivity = clampf(value, ProfileManager.SENSITIVITY_MIN, ProfileManager.SENSITIVITY_MAX)
+	_refresh_setting_labels()
+	_queue_profile_save()
+
+
+func _on_volume_changed(value: float) -> void:
+	GameConfig.master_volume = clampf(value / 100.0, 0.0, 1.0)
+	ProfileManager.apply_settings()  # live: hear the new volume immediately
+	_refresh_setting_labels()
+	_queue_profile_save()
+
+
+func _on_fov_changed(value: float) -> void:
+	GameConfig.base_fov = clampf(value, ProfileManager.FOV_MIN, ProfileManager.FOV_MAX)
+	_refresh_setting_labels()
+	_queue_profile_save()
+
+
+func _on_fullscreen_toggled(pressed: bool) -> void:
+	GameConfig.fullscreen = pressed
+	ProfileManager.apply_settings()
+	_save_profile_now()
