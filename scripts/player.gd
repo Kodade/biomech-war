@@ -173,7 +173,8 @@ func _process(_delta: float) -> void:
 	# by copying its transform relative to the hip pose. Read-only: weapon_manager is
 	# never modified from here.
 	if _fp_sleeves != null and weapon_manager != null:
-		_fp_sleeves.transform = weapon_manager.transform * Transform3D(Basis.IDENTITY, -FP_HIP_POS)
+		var hip_offset: Vector3 = weapon_manager.get("_hip_pos") if "_hip_pos" in weapon_manager else FP_HIP_POS
+		_fp_sleeves.transform = weapon_manager.transform * Transform3D(Basis.IDENTITY, -hip_offset)
 
 
 func _unhandled_input(event: InputEvent) -> void:
