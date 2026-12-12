@@ -32,6 +32,7 @@ func _register_inputs() -> void:
 	_add_key_action("slot_4", [KEY_4])
 	_add_key_action("slot_5", [KEY_5])
 	_add_key_action("slot_6", [KEY_6])
+	_add_key_action("scoreboard", [KEY_TAB])
 
 	_add_mouse_action("fire", MOUSE_BUTTON_LEFT)
 	_add_mouse_action("ads", MOUSE_BUTTON_RIGHT)
