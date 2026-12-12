@@ -195,3 +195,70 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/developer_id.p12"
           security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" 2>/dev/null || true
+
+  sign-windows:
+    needs: export-desktop
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    runs-on: windows-latest
+    steps:
+      - name: Check Azure Artifact Signing secrets
+        id: check-secrets
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: |
+          if ($env:AZURE_CLIENT_ID -and $env:AZURE_CLIENT_SECRET -and $env:AZURE_TENANT_ID) {
+            "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "Skipping Windows code signing (Azure Artifact Signing secrets not set)."
+          }
+
+      - name: Download exported desktop builds
+        if: steps.check-secrets.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: biomech-war-desktop-builds
+          path: dist
+
+      - name: Extract Windows binary
+        if: steps.check-secrets.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          Expand-Archive -Path dist/BioMechWar-Windows.zip -DestinationPath win-sign -Force
+          Get-ChildItem win-sign
+
+      - name: Sign Windows executable with Azure Artifact Signing
+        if: steps.check-secrets.outputs.enabled == 'true'
+        uses: azure/artifact-signing-action@v2
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        with:
+          endpoint: "${{ secrets.AZURE_SIGNING_ENDPOINT || 'https://eus.codesigning.azure.net/' }}"
+          trusted-signing-account-name: "${{ secrets.AZURE_SIGNING_ACCOUNT || 'kodade-signing' }}"
+          certificate-profile-name: "${{ secrets.AZURE_SIGNING_PROFILE || 'kodade-public-trust' }}"
+          files-folder: "${{ github.workspace }}\\win-sign"
+          files-folder-filter: "*.exe"
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify Authenticode signature, repackage, and upload to GitHub Release
+        if: steps.check-secrets.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ inputs.release_tag }}"
+          if (-not $tag) { $tag = $env:GITHUB_REF_NAME }
+          $sig = Get-AuthenticodeSignature "win-sign/BioMechWar.exe"
+          Write-Host "Signature Status: $($sig.Status) — Signer: $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne "Valid") {
+            throw "Authenticode signature verification failed: $($sig.Status)"
+          }
+          Compress-Archive -Path win-sign/* -DestinationPath dist/BioMechWar-Windows.zip -Force
+          gh release upload "$tag" dist/BioMechWar-Windows.zip -R "$env:GITHUB_REPOSITORY" --clobber
