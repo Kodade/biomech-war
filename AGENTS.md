@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.1.9** — Bot Difficulty Presets (Recruit/Veteran/Terminator), Full Gamepad/Controller Support, Co-op Wave Survival (10 Waves + Bosses), Team Deathmatch, Free-For-All, 4 Arena Maps, 10 Weapon/Tactical Classes, Tactical Flashlight & Motion Radar, Saved Operator Profile & Settings, In-App Update Alert, ENet Multiplayer, S7-XXXX Room Codes, and Signed/Notarized Desktop Exports (Godot 4.3–4.7+, GDScript).
+Status: **v0.2.0** — Zero-Config Internet Multiplayer (Auto-UPnP NAT + Live Public Server Browser), Bot Difficulty Presets, Full Gamepad/Controller Support, Co-op Wave Survival (10 Waves + Bosses), Team Deathmatch, Free-For-All, 4 Arena Maps, 10 Weapon/Tactical Classes, Saved Operator Profile & Settings, In-App Update Alert, and Automated macOS (Notarized) + Windows (Azure Artifact Signed) Desktop Exports (Godot 4.3–4.7+, GDScript).
 
 ## Key documents
 

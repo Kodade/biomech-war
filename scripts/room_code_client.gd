@@ -9,6 +9,10 @@ extends Node
 ##   * create_room()  -> POST   <server>/rooms         { host_name, address, port }
 ##   * resolve_room() -> GET    <server>/rooms/<CODE>
 ##   * delete_room()  -> DELETE <server>/rooms/<CODE>
+##   v0.2.0 server directory:
+##   * register_room()     -> POST <server>/rooms  (same as create_room, + optional metadata)
+##   * heartbeat_room()    -> POST <server>/rooms/<CODE>/heartbeat  (refresh TTL + metadata)
+##   * list_public_rooms() -> GET  <server>/rooms  (public rooms only -> rooms_listed)
 ##   Each call spawns its own short-lived HTTPRequest child node. When the request
 ##   finishes (success, error, or 8 s timeout) the handler reads the result and frees the
 ##   node, so nothing is left dangling — no SceneTreeTimer lambdas, no leaked nodes.
@@ -22,6 +26,15 @@ signal room_created(code: String, address: String, port: int)
 signal room_resolved(code: String, address: String, port: int, host_name: String)
 ## Anything went wrong (server offline, bad code, non-2xx reply, garbage JSON, ...).
 signal room_error(message: String)
+## v0.2.0: the public server directory came back (Array of Dictionaries, one per room:
+## code, host_name, map_id, game_mode, bot_difficulty, players, max_players,
+## is_dedicated, internet_ready, updated_at).
+signal rooms_listed(rooms: Array)
+## v0.2.0: a heartbeat refreshed our room's TTL on the server.
+signal room_heartbeat_ok(code: String)
+## v0.2.0: a list / heartbeat request failed. Kept separate from room_error so a failed
+## background heartbeat or browser refresh never looks like a failed host/join attempt.
+signal request_failed(err: String)
 
 ## Seconds before an HTTP request gives up. Keeps the menu responsive if the server is down.
 const REQUEST_TIMEOUT: float = 8.0
@@ -29,7 +42,17 @@ const REQUEST_TIMEOUT: float = 8.0
 const CODE_PREFIX: String = "S7-"
 
 ## What each in-flight request was for, so one completion handler can route the reply.
-enum RequestKind { CREATE, RESOLVE, DELETE }
+enum RequestKind { CREATE, RESOLVE, DELETE, HEARTBEAT, LIST }
+
+## Optional room metadata keys forwarded to the server (anything else is ignored).
+const METADATA_KEYS: Array[String] = [
+	"host_name", "map_id", "game_mode", "bot_difficulty", "players", "max_players",
+	"public", "is_dedicated", "internet_ready", "lan_ip", "public_ip", "host",
+]
+
+## Only one directory request at a time; extra list_public_rooms() calls while one is in
+## flight are ignored (its rooms_listed will answer them all).
+var _list_in_flight: bool = false
 
 
 # ---------------------------------------------------------------------------
@@ -37,13 +60,47 @@ enum RequestKind { CREATE, RESOLVE, DELETE }
 # ---------------------------------------------------------------------------
 
 ## Register a room on the server. Emits room_created or room_error.
-func create_room(server_url: String, host_name: String, address: String, port: int) -> void:
+## `metadata` (optional) may carry host_name, map_id, game_mode, bot_difficulty, players,
+## max_players, public, is_dedicated, internet_ready (see METADATA_KEYS).
+func create_room(server_url: String, host_name: String, address: String, port: int,
+		metadata: Dictionary = {}) -> void:
 	var body: Dictionary = {
 		"host_name": host_name,
 		"address": address,
 		"port": port,
 	}
+	_merge_metadata(body, metadata)
 	_send(RequestKind.CREATE, _base_url(server_url) + "/rooms", HTTPClient.METHOD_POST, JSON.stringify(body), "")
+
+
+## v0.2.0 name for create_room() — identical arguments and signals (room_created / room_error).
+func register_room(server_url: String, host_name: String, address: String, port: int,
+		metadata: Dictionary = {}) -> void:
+	create_room(server_url, host_name, address, port, metadata)
+
+
+## Keep a hosted room alive (the server forgets rooms after 30 minutes without one) and
+## optionally update its metadata, e.g. {"players": 3, "map_id": "foundry"}.
+## Emits room_heartbeat_ok or request_failed.
+func heartbeat_room(server_url: String, code: String, metadata: Dictionary = {}) -> void:
+	var clean: String = normalize_code(code)
+	if clean == "":
+		request_failed.emit("Cannot send a heartbeat without a room code.")
+		return
+	var body: Dictionary = {}
+	_merge_metadata(body, metadata)
+	_send(RequestKind.HEARTBEAT, _base_url(server_url) + "/rooms/" + clean.uri_encode() + "/heartbeat",
+			HTTPClient.METHOD_POST, JSON.stringify(body), clean)
+
+
+## Fetch the public server directory. Emits rooms_listed(rooms) or request_failed(err).
+## `server_url` defaults to GameConfig.room_server_url.
+func list_public_rooms(server_url: String = "") -> void:
+	if _list_in_flight:
+		return
+	var url: String = server_url if server_url.strip_edges() != "" else GameConfig.room_server_url
+	_list_in_flight = true
+	_send(RequestKind.LIST, _base_url(url) + "/rooms", HTTPClient.METHOD_GET, "", "")
 
 
 ## Look up a room by code. Emits room_resolved or room_error.
@@ -88,6 +145,12 @@ static func is_valid_code(code: String) -> bool:
 # HTTP plumbing
 # ---------------------------------------------------------------------------
 
+## Copies the known metadata keys from `metadata` into the JSON `body`.
+func _merge_metadata(body: Dictionary, metadata: Dictionary) -> void:
+	for key: String in METADATA_KEYS:
+		if metadata.has(key):
+			body[key] = metadata[key]
+
 ## Strips spaces and a trailing "/" so "http://host:8787/" + "/rooms" stays clean.
 func _base_url(server_url: String) -> String:
 	var url: String = server_url.strip_edges()
@@ -121,6 +184,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 		body: PackedByteArray, http: HTTPRequest, kind: RequestKind, code: String) -> void:
 	# Always clean up the one-shot request node first.
 	http.queue_free()
+	if kind == RequestKind.LIST:
+		_list_in_flight = false
 
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_fail(kind, _describe_transport_error(result))
@@ -134,6 +199,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 		var server_msg: String = str(data.get("error", ""))
 		if response_code == 404 and kind == RequestKind.RESOLVE:
 			_fail(kind, "Room %s not found or expired. Ask the host for a fresh code." % code)
+		elif response_code == 404 and kind == RequestKind.HEARTBEAT:
+			_fail(kind, "Room %s expired on the server (heartbeat 404)." % code)
 		elif server_msg != "":
 			_fail(kind, "Room server error %d: %s" % [response_code, server_msg])
 		else:
@@ -145,6 +212,22 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 
 	if not (parsed is Dictionary):
 		_fail(kind, "Room server sent an invalid reply (expected JSON object).")
+		return
+
+	if kind == RequestKind.HEARTBEAT:
+		room_heartbeat_ok.emit(code)
+		return
+
+	if kind == RequestKind.LIST:
+		var rooms_value: Variant = data.get("rooms", null)
+		if not (rooms_value is Array):
+			_fail(kind, "Room server sent an invalid directory reply (missing rooms list).")
+			return
+		var rooms: Array = []
+		for entry: Variant in rooms_value:
+			if entry is Dictionary:
+				rooms.append(entry)
+		rooms_listed.emit(rooms)
 		return
 
 	var reply_code: String = str(data.get("code", code))
@@ -162,12 +245,18 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 			room_resolved.emit(reply_code, address, port, str(data.get("host_name", "HOST")))
 
 
-## Delete failures stay quiet (just a log line); create/resolve failures reach the UI.
+## Delete failures stay quiet (just a log line); create/resolve failures reach the UI via
+## room_error; heartbeat/list failures go to request_failed.
 func _fail(kind: RequestKind, message: String) -> void:
-	if kind == RequestKind.DELETE:
-		print("[RoomCodeClient] delete_room: ", message)
-		return
-	room_error.emit(message)
+	match kind:
+		RequestKind.DELETE:
+			print("[RoomCodeClient] delete_room: ", message)
+		RequestKind.HEARTBEAT, RequestKind.LIST:
+			if kind == RequestKind.LIST:
+				_list_in_flight = false
+			request_failed.emit(message)
+		_:
+			room_error.emit(message)
 
 
 func _describe_transport_error(result: int) -> String:

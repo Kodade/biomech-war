@@ -5,6 +5,10 @@
  * Maps short, easy-to-text room codes (e.g. "S7-4829") to active game hosts
  * (IP address + ENet UDP port) with a 30-minute TTL.
  *
+ * v0.2.0: rich room metadata, heartbeats (POST /rooms/:code/heartbeat or
+ * PUT /rooms/:code) that refresh the TTL, and a public directory at GET /rooms.
+ * Keep this file in full API parity with worker.js (Cloudflare deployment).
+ *
  * Built with pure Node.js (`http`, `crypto`) and zero external npm packages.
  * Requires Node.js >= 18.
  *
@@ -99,13 +103,101 @@ const MAX_BODY_BYTES = 16 * 1024; // 16 KB
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_PREFIX = 'S7-';
 const CODE_RANDOM_LENGTH = 4;
+const MAX_LISTED_ROOMS = 50;
+
+const DEFAULT_HOST_NAME = 'OPERATOR';
+const DEFAULT_MAP_ID = 'sector7_ruins';
+const DEFAULT_GAME_MODE = 'ffa';
+const DEFAULT_BOT_DIFFICULTY = 'veteran';
+
+// ---------------------------------------------------------------------------
+// Sanitizers (kept identical to worker.js)
+// ---------------------------------------------------------------------------
+
+/** Printable text only, trimmed, capped at maxLen; falls back to `fallback`. */
+function cleanText(value, maxLen, fallback) {
+  if (typeof value !== 'string' && typeof value !== 'number') return fallback;
+  const text = String(value)
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, maxLen);
+  return text || fallback;
+}
+
+/** Identifier such as a map id or game mode: lowercase [a-z0-9_-], max 32 chars. */
+function cleanId(value, fallback) {
+  if (typeof value !== 'string') return fallback;
+  const id = value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+  return id || fallback;
+}
+
+function clampInt(value, min, max, fallback) {
+  const n = Number(value);
+  if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function toBool(value, fallback) {
+  if (typeof value === 'boolean') return value;
+  if (value === 1 || value === '1' || value === 'true') return true;
+  if (value === 0 || value === '0' || value === 'false') return false;
+  return fallback;
+}
+
+/** IP-ish / hostname string (max 64 chars), or '' when absent. */
+function cleanAddress(value) {
+  if (typeof value !== 'string') return '';
+  return value.trim().replace(/[^A-Za-z0-9.:\-\[\]]/g, '').slice(0, 64);
+}
+
+/**
+ * Applies optional metadata from `body` onto `room`. With `isCreate`, missing fields
+ * get their defaults; otherwise only fields present in `body` change (heartbeat/PUT).
+ */
+function applyMetadata(room, body, isCreate) {
+  const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+  if (isCreate || has('host_name')) room.host_name = cleanText(body.host_name, 32, isCreate ? DEFAULT_HOST_NAME : room.host_name);
+  if (isCreate || has('map_id')) room.map_id = cleanId(body.map_id, isCreate ? DEFAULT_MAP_ID : room.map_id);
+  if (isCreate || has('game_mode')) room.game_mode = cleanId(body.game_mode, isCreate ? DEFAULT_GAME_MODE : room.game_mode);
+  if (isCreate || has('bot_difficulty')) room.bot_difficulty = cleanId(body.bot_difficulty, isCreate ? DEFAULT_BOT_DIFFICULTY : room.bot_difficulty);
+  if (isCreate || has('max_players')) room.max_players = clampInt(body.max_players, 2, 8, isCreate ? 8 : room.max_players);
+  if (isCreate || has('players')) room.players = clampInt(body.players, 1, 8, isCreate ? 1 : room.players);
+  if (isCreate || has('public')) room.public = toBool(body.public, isCreate ? false : room.public);
+  if (isCreate || has('is_dedicated')) room.is_dedicated = toBool(body.is_dedicated, isCreate ? false : room.is_dedicated);
+  if (isCreate || has('internet_ready')) room.internet_ready = toBool(body.internet_ready, isCreate ? false : room.internet_ready);
+  if (has('lan_ip')) room.lan_ip = cleanAddress(body.lan_ip);
+  if (has('public_ip')) room.public_ip = cleanAddress(body.public_ip);
+  return room;
+}
+
+/** Public-directory view of a room (never includes address / IPs). */
+function publicSummary(room) {
+  return {
+    code: room.code,
+    host_name: room.host_name,
+    map_id: room.map_id,
+    game_mode: room.game_mode,
+    bot_difficulty: room.bot_difficulty,
+    players: room.players,
+    max_players: room.max_players,
+    is_dedicated: room.is_dedicated,
+    internet_ready: room.internet_ready,
+    updated_at: room.updated_at,
+  };
+}
+
+/** JSON view of a room as returned by POST/GET/heartbeat (internal expiry fields hidden). */
+function roomView(room) {
+  const { expires_at: _expiresAt, ...view } = room;
+  return view;
+}
 
 // ---------------------------------------------------------------------------
 // Room Store & Helpers
 // ---------------------------------------------------------------------------
 
 function createRoomStore() {
-  /** @type {Map<string, { code: string, host_name: string, address: string, port: number, created_at: number, expires_at: number }>} */
+  /** @type {Map<string, object>} code -> room record (see applyMetadata for fields). */
   const rooms = new Map();
 
   function purgeExpired(now = Date.now()) {
@@ -138,7 +230,7 @@ function createRoomStore() {
     return rooms.size;
   }
 
-  function create({ hostName, address, port, customCode }) {
+  function create({ address, port, customCode, publicIp, body }) {
     const now = Date.now();
     purgeExpired(now);
 
@@ -159,16 +251,40 @@ function createRoomStore() {
       code = generateCode();
     }
 
-    const room = {
-      code,
-      host_name: hostName,
-      address,
-      port,
-      created_at: now,
-      expires_at: now + ROOM_TTL_MS,
-    };
+    const nowSec = Math.floor(now / 1000);
+    const room = applyMetadata(
+      { code, address, port, created_at: nowSec, updated_at: nowSec, expires_at: now + ROOM_TTL_MS },
+      body || {},
+      true,
+    );
+    if (!room.public_ip && publicIp) room.public_ip = cleanAddress(publicIp);
     rooms.set(code, room);
     return room;
+  }
+
+  /** Refreshes a room's TTL and applies optional metadata updates. null if missing. */
+  function heartbeat(rawCode, body) {
+    const room = get(rawCode);
+    if (!room) {
+      return null;
+    }
+    applyMetadata(room, body || {}, false);
+    const newAddress = cleanAddress(body && body.host) || cleanAddress(body && body.address);
+    if (newAddress) room.address = newAddress;
+    const now = Date.now();
+    room.updated_at = Math.floor(now / 1000);
+    room.expires_at = now + ROOM_TTL_MS;
+    return room;
+  }
+
+  /** Public rooms only, most players first then newest, capped at MAX_LISTED_ROOMS. */
+  function listPublic() {
+    purgeExpired();
+    return [...rooms.values()]
+      .filter((room) => room.public === true)
+      .sort((a, b) => b.players - a.players || b.updated_at - a.updated_at)
+      .slice(0, MAX_LISTED_ROOMS)
+      .map(publicSummary);
   }
 
   function get(rawCode) {
@@ -189,7 +305,7 @@ function createRoomStore() {
     return rooms.delete(code);
   }
 
-  return { count, create, get, remove, purgeExpired };
+  return { count, create, get, heartbeat, listPublic, remove, purgeExpired };
 }
 
 /**
@@ -217,7 +333,7 @@ function sendJson(res, statusCode, payload) {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Cache-Control': 'no-store',
   });
@@ -280,12 +396,22 @@ function createMatchmakerServer() {
   // Don't keep the Node event loop alive solely for the cleanup timer.
   cleanupTimer.unref();
 
+  async function handleHeartbeat(req, res, rawCode) {
+    const body = await readJsonBody(req);
+    const room = store.heartbeat(rawCode, body);
+    if (!room) {
+      sendJson(res, 404, { error: 'Room not found or expired' });
+      return;
+    }
+    sendJson(res, 200, { ok: true, ...roomView(room), expires_in: Math.floor(ROOM_TTL_MS / 1000) });
+  }
+
   const server = http.createServer(async (req, res) => {
     // Handle CORS preflight
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type',
       });
       res.end();
@@ -307,23 +433,25 @@ function createMatchmakerServer() {
           sendJson(res, 405, { error: 'Method not allowed' });
           return;
         }
-        sendJson(res, 200, { ok: true, rooms: store.count() });
+        sendJson(res, 200, { ok: true, rooms: store.count(), public_rooms: store.listPublic().length });
         return;
       }
 
-      // POST /rooms
+      // GET /rooms (public directory)  &  POST /rooms (register)
       if (pathname === '/rooms') {
+        if (req.method === 'GET') {
+          sendJson(res, 200, { ok: true, rooms: store.listPublic() });
+          return;
+        }
         if (req.method !== 'POST') {
           sendJson(res, 405, { error: 'Method not allowed' });
           return;
         }
         const body = await readJsonBody(req);
 
-        const rawHostName = typeof body.host_name === 'string' ? body.host_name.trim() : '';
-        const hostName = (rawHostName || 'Sector 7 Host').slice(0, 64);
-
-        const rawAddress = typeof body.address === 'string' ? body.address.trim() : '';
-        const address = rawAddress || inferClientAddress(req);
+        const clientIp = inferClientAddress(req);
+        // `host` is accepted as an alias for `address`.
+        const address = cleanAddress(body.address) || cleanAddress(body.host) || clientIp;
 
         let port = DEFAULT_GAME_PORT;
         if (body.port !== undefined && body.port !== null && body.port !== '') {
@@ -337,14 +465,19 @@ function createMatchmakerServer() {
 
         const customCode = typeof body.code === 'string' && body.code.trim() ? body.code : '';
 
-        const room = store.create({ hostName, address, port, customCode });
-        sendJson(res, 201, {
-          code: room.code,
-          address: room.address,
-          port: room.port,
-          host_name: room.host_name,
-          expires_in: Math.floor(ROOM_TTL_MS / 1000),
-        });
+        const room = store.create({ address, port, customCode, publicIp: clientIp, body });
+        sendJson(res, 201, { ...roomView(room), expires_in: Math.floor(ROOM_TTL_MS / 1000) });
+        return;
+      }
+
+      // POST /rooms/:code/heartbeat  (PUT /rooms/:code is handled below)
+      const heartbeatMatch = pathname.match(/^\/rooms\/([^/]+)\/heartbeat$/);
+      if (heartbeatMatch) {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'Method not allowed' });
+          return;
+        }
+        await handleHeartbeat(req, res, decodeURIComponent(heartbeatMatch[1]));
         return;
       }
 
@@ -359,12 +492,12 @@ function createMatchmakerServer() {
             sendJson(res, 404, { error: 'Room not found or expired' });
             return;
           }
-          sendJson(res, 200, {
-            code: room.code,
-            address: room.address,
-            port: room.port,
-            host_name: room.host_name,
-          });
+          sendJson(res, 200, roomView(room));
+          return;
+        }
+
+        if (req.method === 'PUT') {
+          await handleHeartbeat(req, res, rawCode);
           return;
         }
 
@@ -410,7 +543,7 @@ async function runSelfTest() {
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('access-control-allow-origin'), '*');
     let data = await res.json();
-    assert.deepEqual(data, { ok: true, rooms: 0 });
+    assert.deepEqual(data, { ok: true, rooms: 0, public_rooms: 0 });
     console.log('PASS  GET /health (initial)');
 
     // 2. POST /rooms (auto code + inferred IP + default port)
@@ -435,19 +568,27 @@ async function runSelfTest() {
     // 3. GET /health (1 active room)
     res = await fetch(`${baseUrl}/health`);
     data = await res.json();
-    assert.deepEqual(data, { ok: true, rooms: 1 });
+    assert.deepEqual(data, { ok: true, rooms: 1, public_rooms: 0 });
     console.log('PASS  GET /health (rooms === 1)');
 
     // 4. GET /rooms/:code (case-insensitive lookup)
     res = await fetch(`${baseUrl}/rooms/${createdCode.toLowerCase()}`);
     assert.equal(res.status, 200);
     data = await res.json();
-    assert.deepEqual(data, {
-      code: createdCode,
-      address: '203.0.113.42',
-      port: 7777,
-      host_name: 'Keith',
-    });
+    assert.equal(data.code, createdCode);
+    assert.equal(data.address, '203.0.113.42');
+    assert.equal(data.port, 7777);
+    assert.equal(data.host_name, 'Keith');
+    // v0.2.0 metadata defaults
+    assert.equal(data.map_id, 'sector7_ruins');
+    assert.equal(data.game_mode, 'ffa');
+    assert.equal(data.bot_difficulty, 'veteran');
+    assert.equal(data.players, 1);
+    assert.equal(data.max_players, 8);
+    assert.equal(data.public, false);
+    assert.equal(data.is_dedicated, false);
+    assert.equal(data.internet_ready, false);
+    assert.equal(data.expires_at, undefined);
     console.log(`PASS  GET /rooms/${createdCode.toLowerCase()} (case-insensitive)`);
 
     // 5. POST /rooms (custom code + explicit address + custom port)
@@ -467,6 +608,84 @@ async function runSelfTest() {
     assert.equal(data.address, '198.51.100.7');
     assert.equal(data.port, 7788);
     console.log('PASS  POST /rooms (custom code + explicit address/port)');
+
+    // 5b. POST /rooms with rich metadata (public room, sanitized + clamped)
+    res = await fetch(`${baseUrl}/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        host_name: 'A Very Long Operator Callsign That Exceeds Limits',
+        address: '198.51.100.9',
+        port: 7777,
+        map_id: 'Neon_District',
+        game_mode: 'tdm',
+        bot_difficulty: 'terminator',
+        players: 99,
+        max_players: 1,
+        public: true,
+        internet_ready: true,
+        lan_ip: '192.168.1.20',
+      }),
+    });
+    assert.equal(res.status, 201);
+    data = await res.json();
+    const publicCode = data.code;
+    assert.equal(data.host_name.length, 32);
+    assert.equal(data.map_id, 'neon_district');
+    assert.equal(data.players, 8);
+    assert.equal(data.max_players, 2);
+    assert.equal(data.public, true);
+    assert.equal(data.internet_ready, true);
+    assert.equal(data.lan_ip, '192.168.1.20');
+    console.log(`PASS  POST /rooms (rich metadata) -> ${publicCode}`);
+
+    // 5c. GET /rooms lists only public rooms, without addresses
+    res = await fetch(`${baseUrl}/rooms`);
+    assert.equal(res.status, 200);
+    data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.rooms.length, 1);
+    assert.equal(data.rooms[0].code, publicCode);
+    assert.equal(data.rooms[0].game_mode, 'tdm');
+    assert.equal(data.rooms[0].address, undefined);
+    assert.equal(data.rooms[0].lan_ip, undefined);
+    assert.deepEqual(Object.keys(data.rooms[0]).sort(), [
+      'bot_difficulty', 'code', 'game_mode', 'host_name', 'internet_ready', 'is_dedicated',
+      'map_id', 'max_players', 'players', 'updated_at',
+    ]);
+    console.log('PASS  GET /rooms (public only, no addresses)');
+
+    // 5d. Heartbeat updates metadata; making a private room public lists it
+    res = await fetch(`${baseUrl}/rooms/${createdCode}/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ players: 3, map_id: 'foundry', public: true, host: '203.0.113.50' }),
+    });
+    assert.equal(res.status, 200);
+    data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.players, 3);
+    assert.equal(data.map_id, 'foundry');
+    assert.equal(data.address, '203.0.113.50');
+    assert.equal(data.host_name, 'Keith');
+    assert.equal(data.expires_in, 1800);
+    res = await fetch(`${baseUrl}/rooms`);
+    data = await res.json();
+    assert.equal(data.rooms.length, 2);
+    assert.equal(data.rooms[0].code, publicCode); // 8 players sorts first
+    console.log('PASS  POST /rooms/:code/heartbeat (metadata + listing)');
+
+    // 5e. PUT /rooms/:code (empty body just refreshes TTL) + heartbeat on unknown room
+    res = await fetch(`${baseUrl}/rooms/${createdCode}`, { method: 'PUT' });
+    assert.equal(res.status, 200);
+    data = await res.json();
+    assert.equal(data.players, 3);
+    res = await fetch(`${baseUrl}/rooms/S7-ZZZZ/heartbeat`, { method: 'POST' });
+    assert.equal(res.status, 404);
+    res = await fetch(`${baseUrl}/health`);
+    data = await res.json();
+    assert.equal(data.public_rooms, 2);
+    console.log('PASS  PUT /rooms/:code + heartbeat 404 + /health public_rooms');
 
     // 6. DELETE /rooms/:code
     res = await fetch(`${baseUrl}/rooms/${createdCode}`, { method: 'DELETE' });
