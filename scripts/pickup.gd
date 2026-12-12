@@ -70,7 +70,7 @@ func _on_body_entered(body: Node3D) -> void:
 		return
 	if not body.has_method("collect_pickup"):
 		return
-	var type_key := ["rpg", "vest", "ammo"][pickup_type]
+	var type_key: String = ["rpg", "vest", "ammo"][pickup_type]
 	if body.collect_pickup(type_key):
 		_set_active(false)
 		get_tree().create_timer(respawn_time).timeout.connect(func(): _set_active(true))

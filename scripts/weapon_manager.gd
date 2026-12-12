@@ -353,7 +353,7 @@ func _fire_hitscan(damage: float, weapon_name: String) -> void:
 		# Check for dedicated headshot Area3D on bots/players
 		if collider is Area3D and collider.is_in_group("head_hitbox"):
 			is_metal = true
-			var parent_node := collider.get_parent()
+			var parent_node: Node = (collider as Area3D).get_parent()
 			if parent_node and parent_node.has_method("apply_damage"):
 				if owner_player and owner_player.has_method("set_last_attack_context"):
 					owner_player.set_last_attack_context(weapon_name, true)

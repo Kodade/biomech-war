@@ -88,5 +88,5 @@ func _apply_flashbang(origin: Vector3) -> void:
 			continue
 		var dist := origin.distance_to(target.global_position + Vector3(0, 1.4, 0))
 		if dist <= 16.0 and target.has_method("apply_flashbang"):
-			var intensity := clamp(1.0 - (dist / 16.0) * 0.65, 0.25, 1.0)
+			var intensity: float = clampf(1.0 - (dist / 16.0) * 0.65, 0.25, 1.0)
 			target.apply_flashbang(origin, intensity)
