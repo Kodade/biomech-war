@@ -371,6 +371,34 @@ func switch_slot(slot: int) -> void:
 	_emit_state()
 
 
+## Cycles through all currently unlocked weapon slots (+1 next, -1 previous),
+## wrapping around cleanly for controller shoulder buttons (LB/RB) and mouse wheel.
+func cycle_weapon(direction: int) -> void:
+	if direction == 0:
+		return
+	var step: int = 1 if direction > 0 else -1
+	var slot_order: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+	var unlocked_slots: Array[int] = []
+	for slot: int in slot_order:
+		if not weapons.has(slot):
+			continue
+		var w: Dictionary = weapons[slot] as Dictionary
+		if not bool(w.get("unlocked", false)):
+			continue
+		var w_type: String = String(w.get("type", ""))
+		if (w_type == "frag" or w_type == "flash" or w_type == "smoke") and int(w.get("mag", 0)) <= 0 and slot != current_slot:
+			continue
+		unlocked_slots.append(slot)
+	if unlocked_slots.size() <= 1:
+		return
+	var idx: int = unlocked_slots.find(current_slot)
+	if idx < 0:
+		switch_slot(unlocked_slots[0])
+		return
+	var next_idx: int = (idx + step + unlocked_slots.size()) % unlocked_slots.size()
+	switch_slot(unlocked_slots[next_idx])
+
+
 func _handle_quick_throws() -> void:
 	if Input.is_action_just_pressed("quick_frag") and weapons[5]["mag"] > 0:
 		_throw_grenade(false)

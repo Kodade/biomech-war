@@ -11,8 +11,9 @@ extends Node
 ##
 ## The file has three sections:
 ##   [operator]  callsign, gender, skin, starting_primary, selected_map, matchmaker_url,
-##               game_mode, player_team (v0.1.7)
-##   [settings]  mouse_sensitivity, master_volume, base_fov, fullscreen
+##               game_mode, player_team (v0.1.7), bot_difficulty (v0.1.9)
+##   [settings]  mouse_sensitivity, master_volume, base_fov, fullscreen,
+##               gamepad_sensitivity, gamepad_deadzone, invert_y (v0.1.9)
 ##   [career]    total_kills, total_deaths, matches_played, matches_won, last_map_id,
 ##               highest_wave (v0.1.8 Co-op best wave reached)
 ##
@@ -32,6 +33,11 @@ const SENSITIVITY_MIN: float = 0.0005
 const SENSITIVITY_MAX: float = 0.0060
 const FOV_MIN: float = 65.0
 const FOV_MAX: float = 105.0
+## v0.1.9 gamepad ranges (the Settings panel sliders use the same limits).
+const GAMEPAD_SENS_MIN: float = 1.0
+const GAMEPAD_SENS_MAX: float = 5.0
+const DEADZONE_MIN: float = 0.05
+const DEADZONE_MAX: float = 0.35
 
 const VALID_GENDERS: Array[String] = ["Man", "Woman"]
 const VALID_SKINS: Array[String] = ["Human Resistance", "Biomech Infiltrator"]
@@ -40,6 +46,8 @@ const VALID_PRIMARIES: Array[String] = ["AR-15", "MP5", "M870", "M24"]
 ## v0.1.8 adds "coop" (GameConfig.MODE_COOP).
 const VALID_MODES: Array[String] = ["ffa", "tdm", "coop"]
 const VALID_TEAMS: Array[String] = ["resistance", "biomech"]
+## v0.1.9: allowed bot difficulties (same strings as GameConfig.DIFF_*).
+const VALID_DIFFICULTIES: Array[String] = ["recruit", "veteran", "terminator"]
 const DEFAULT_MATCHMAKER_URL: String = "https://biomechwar.kodade.com"
 
 # Lifetime career stats (saved under [career]).
@@ -95,6 +103,11 @@ func load_profile() -> void:
 	if VALID_TEAMS.has(team):
 		GameConfig.player_team = team
 
+	# v0.1.9: bot difficulty preset. Unknown values keep the default (Veteran).
+	var diff: String = str(cfg.get_value("operator", "bot_difficulty", GameConfig.bot_difficulty)).to_lower()
+	if VALID_DIFFICULTIES.has(diff):
+		GameConfig.bot_difficulty = diff
+
 	# --- [settings] ---
 	var sens: float = float(cfg.get_value("settings", "mouse_sensitivity", GameConfig.mouse_sensitivity))
 	GameConfig.mouse_sensitivity = clampf(sens, SENSITIVITY_MIN, SENSITIVITY_MAX)
@@ -103,6 +116,12 @@ func load_profile() -> void:
 	var fov: float = float(cfg.get_value("settings", "base_fov", GameConfig.base_fov))
 	GameConfig.base_fov = clampf(fov, FOV_MIN, FOV_MAX)
 	GameConfig.fullscreen = bool(cfg.get_value("settings", "fullscreen", GameConfig.fullscreen))
+	# v0.1.9 gamepad settings.
+	var pad_sens: float = float(cfg.get_value("settings", "gamepad_sensitivity", GameConfig.gamepad_sensitivity))
+	GameConfig.gamepad_sensitivity = clampf(pad_sens, GAMEPAD_SENS_MIN, GAMEPAD_SENS_MAX)
+	var deadzone: float = float(cfg.get_value("settings", "gamepad_deadzone", GameConfig.gamepad_deadzone))
+	GameConfig.gamepad_deadzone = clampf(deadzone, DEADZONE_MIN, DEADZONE_MAX)
+	GameConfig.invert_y = bool(cfg.get_value("settings", "invert_y", GameConfig.invert_y))
 
 	# --- [career] ---
 	total_kills = maxi(0, int(cfg.get_value("career", "total_kills", 0)))
@@ -125,11 +144,15 @@ func save_profile() -> void:
 	cfg.set_value("operator", "matchmaker_url", GameConfig.room_server_url)
 	cfg.set_value("operator", "game_mode", GameConfig.game_mode)
 	cfg.set_value("operator", "player_team", GameConfig.player_team)
+	cfg.set_value("operator", "bot_difficulty", GameConfig.bot_difficulty)
 
 	cfg.set_value("settings", "mouse_sensitivity", GameConfig.mouse_sensitivity)
 	cfg.set_value("settings", "master_volume", GameConfig.master_volume)
 	cfg.set_value("settings", "base_fov", GameConfig.base_fov)
 	cfg.set_value("settings", "fullscreen", GameConfig.fullscreen)
+	cfg.set_value("settings", "gamepad_sensitivity", GameConfig.gamepad_sensitivity)
+	cfg.set_value("settings", "gamepad_deadzone", GameConfig.gamepad_deadzone)
+	cfg.set_value("settings", "invert_y", GameConfig.invert_y)
 
 	cfg.set_value("career", "total_kills", total_kills)
 	cfg.set_value("career", "total_deaths", total_deaths)

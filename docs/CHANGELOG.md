@@ -7,8 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Planned
-- **v0.1.9:** Bot Difficulty Presets (Recruit / Veteran / Terminator) & Gamepad/Controller Support.
-- **v0.2.0:** Zero-config internet multiplayer (WebRTC NAT traversal or public dedicated servers).
+- **v0.2.0:** Zero-config internet multiplayer (WebRTC NAT traversal or public dedicated servers) + Windows Azure Artifact Signing.
+
+## [0.1.9] - 2026-12-12
+
+### Added
+- **Bot Difficulty Presets (`scripts/game_config.gd`, `scripts/biomech_bot.gd`, `scripts/network_manager.gd`, `scripts/main.gd`)**:
+  - Choose **Recruit (Easy)**, **Veteran (Standard)**, or **Terminator (Brutal)** in the Start Menu & Multiplayer Lobby (host-synced live to all clients, persisted to `user://profile.cfg`, plus `--difficulty recruit|veteran|terminator` CLI flag for dedicated servers).
+  - Dynamically scales bot HP, armor, weapon damage, shot spread, reaction delay, burst cooldown, and movement speed (stacking cleanly with Co-op Enforcer and Juggernaut Boss tiers).
+- **Full Gamepad / Controller Support (`scripts/game_config.gd`, `scripts/player.gd`, `scripts/weapon_manager.gd`, `scripts/hud.gd`)**:
+  - Standard dual-stick FPS layout: Left Stick move, Right Stick aim with radial deadzone + smooth response curve + ADS/Scope multipliers, `RT` fire, `LT` ADS, `A` jump, `B` crouch, `L3` sprint, `X` reload, `LB/RB` cycle unlocked weapons, `D-Pad` flashlight & grenades, `Back` scoreboard, `Start` pause.
+  - Added **Gamepad Sensitivity**, **Stick Deadzone**, and **Invert Look Y** (applies to both gamepad and mouse) to the **SETTINGS** modal, live controller connection status, subtle controller rumble feedback on fire/damage, and dynamic HUD control prompts (`[D-UP] LIGHT` / `[X] RELOAD` / `[LB/RB] SWAP`).
 
 ## [0.1.8] - 2026-12-12
 
