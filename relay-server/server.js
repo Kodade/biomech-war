@@ -16,8 +16,74 @@
 'use strict';
 
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
+
+const DOCS_DIR = path.resolve(__dirname, '..', 'site');
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+};
+
+function tryServeDocs(req, res, rawPathname) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return false;
+  }
+  if (rawPathname === '/docs') {
+    res.writeHead(301, { Location: '/docs/' });
+    res.end();
+    return true;
+  }
+  if (!rawPathname.startsWith('/docs/')) {
+    return false;
+  }
+  if (!fs.existsSync(DOCS_DIR)) {
+    sendJson(res, 404, { error: 'Docs not built yet. Run: uvx --with mkdocs-material mkdocs build' });
+    return true;
+  }
+
+  let rel = decodeURIComponent(rawPathname.slice('/docs/'.length));
+  if (!rel || rel.endsWith('/')) {
+    rel += 'index.html';
+  }
+  const candidate = path.resolve(DOCS_DIR, rel);
+  if (!candidate.startsWith(DOCS_DIR + path.sep) && candidate !== DOCS_DIR) {
+    sendJson(res, 403, { error: 'Forbidden' });
+    return true;
+  }
+
+  let target = candidate;
+  if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+    target = path.join(target, 'index.html');
+  }
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+    sendJson(res, 404, { error: 'Doc page not found' });
+    return true;
+  }
+
+  const ext = path.extname(target).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return true;
+  }
+  fs.createReadStream(target).pipe(res);
+  return true;
+}
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -230,6 +296,11 @@ function createMatchmakerServer() {
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
 
     try {
+      // Static MkDocs site at /docs/ (when built into ../site)
+      if (tryServeDocs(req, res, url.pathname)) {
+        return;
+      }
+
       // GET /health
       if (pathname === '/health') {
         if (req.method !== 'GET') {

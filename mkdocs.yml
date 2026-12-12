@@ -1,5 +1,7 @@
 site_name: BioMech War
+site_url: https://biomechwar.kodade.com/docs/
 site_description: A dark 2029 biomechanical FPS built in Godot 4 as a hands-on AI-assisted coding project.
+copyright: "&copy; 2026 ContractorKeith and Curtis Beck"
 repo_url: https://github.com/ContractorKeith/biomech-war
 repo_name: ContractorKeith/biomech-war
 
