@@ -87,6 +87,11 @@ func _process(delta: float) -> void:
 func _build_menu() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 
+	# Comfortable base font size across all Start Menu controls (labels, buttons, inputs, dropdowns).
+	var menu_theme := Theme.new()
+	menu_theme.default_font_size = 18
+	theme = menu_theme
+
 	var bg := ColorRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.04, 0.06, 0.1)
@@ -96,13 +101,13 @@ func _build_menu() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
-	# Menu (left) + live Operator Profile (right), side by side.
+	# Menu (left) + live Operator Profile (center) + Multiplayer (right), side by side.
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 18)
 	center.add_child(row)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(400, 460)
+	panel.custom_minimum_size = Vector2(410, 540)
 	row.add_child(panel)
 
 	var margin := MarginContainer.new()
@@ -119,14 +124,14 @@ func _build_menu() -> void:
 	var title := Label.new()
 	title.text = "BIOMECH WAR"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 36)
+	title.add_theme_font_size_override("font_size", 40)
 	title.add_theme_color_override("font_color", Color(0.85, 0.93, 1.0))
 	vbox.add_child(title)
 
 	var subtitle := Label.new()
 	subtitle.text = "SECTOR 7 RUINS  //  2029 FUTURE WAR"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 14)
+	subtitle.add_theme_font_size_override("font_size", 16)
 	subtitle.add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
 	vbox.add_child(subtitle)
 
@@ -182,7 +187,7 @@ func _build_menu() -> void:
 ## Right-hand "Operator Profile" card: 3D rig preview + live loadout summary.
 func _build_profile_panel() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(340, 460)
+	panel.custom_minimum_size = Vector2(370, 540)
 
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
@@ -195,7 +200,7 @@ func _build_profile_panel() -> PanelContainer:
 
 	var header := Label.new()
 	header.text = "OPERATOR PROFILE"
-	header.add_theme_font_size_override("font_size", 13)
+	header.add_theme_font_size_override("font_size", 17)
 	header.add_theme_color_override("font_color", Color(0.6, 0.68, 0.76))
 	vbox.add_child(header)
 
@@ -243,34 +248,36 @@ func _build_profile_panel() -> PanelContainer:
 
 	# --- Text summary ---
 	_profile_title = Label.new()
-	_profile_title.add_theme_font_size_override("font_size", 18)
+	_profile_title.add_theme_font_size_override("font_size", 21)
 	vbox.add_child(_profile_title)
 
 	var accent_row := HBoxContainer.new()
 	accent_row.add_theme_constant_override("separation", 8)
 	_accent_swatch = ColorRect.new()
-	_accent_swatch.custom_minimum_size = Vector2(18, 18)
+	_accent_swatch.custom_minimum_size = Vector2(20, 20)
 	accent_row.add_child(_accent_swatch)
 	_accent_label = Label.new()
-	_accent_label.add_theme_font_size_override("font_size", 12)
+	_accent_label.add_theme_font_size_override("font_size", 15)
 	accent_row.add_child(_accent_label)
 	vbox.add_child(accent_row)
 
 	_skin_desc = Label.new()
 	_skin_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_skin_desc.add_theme_font_size_override("font_size", 12)
+	_skin_desc.add_theme_font_size_override("font_size", 15)
 	_skin_desc.add_theme_color_override("font_color", Color(0.75, 0.8, 0.86))
 	vbox.add_child(_skin_desc)
 
 	var fair := Label.new()
 	fair.text = "FAIR PvP: Hitbox capsule r0.40 x h1.80  |  100 HP\nWalk %.1f / Sprint %.1f m/s  -  IDENTICAL for every choice" % [
 		PlayerScript.WALK_SPEED, PlayerScript.SPRINT_SPEED]
-	fair.add_theme_font_size_override("font_size", 11)
+	fair.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fair.add_theme_font_size_override("font_size", 14)
 	fair.add_theme_color_override("font_color", Color(0.45, 0.95, 0.6))
 	vbox.add_child(fair)
 
 	_kit_label = Label.new()
-	_kit_label.add_theme_font_size_override("font_size", 12)
+	_kit_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_kit_label.add_theme_font_size_override("font_size", 15)
 	vbox.add_child(_kit_label)
 
 	return panel
@@ -339,7 +346,7 @@ func _on_deploy_pressed() -> void:
 ## Right-most column: Host / Join setup, then the live Lobby Roster once connected.
 func _build_multiplayer_panel() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(380, 460)
+	panel.custom_minimum_size = Vector2(400, 540)
 
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
@@ -352,7 +359,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 
 	var header := Label.new()
 	header.text = "MULTIPLAYER (LAN / LOCALHOST)"
-	header.add_theme_font_size_override("font_size", 13)
+	header.add_theme_font_size_override("font_size", 17)
 	header.add_theme_color_override("font_color", Color(0.6, 0.68, 0.76))
 	vbox.add_child(header)
 
@@ -412,7 +419,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	var hint := Label.new()
 	hint.text = "Host uses the Port field. Same PC: join 127.0.0.1.\nLAN: join the host's local IP (e.g. 192.168.x.x)."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", Color(0.5, 0.56, 0.64))
 	_setup_box.add_child(hint)
 
@@ -429,7 +436,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	vbox.add_child(_lobby_box)
 
 	_lobby_header = Label.new()
-	_lobby_header.add_theme_font_size_override("font_size", 15)
+	_lobby_header.add_theme_font_size_override("font_size", 18)
 	_lobby_header.add_theme_color_override("font_color", Color(0.85, 0.93, 1.0))
 	_lobby_box.add_child(_lobby_header)
 
@@ -466,7 +473,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	# --- Status / error line (always visible) ---
 	_status_label = Label.new()
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status_label.add_theme_font_size_override("font_size", 12)
+	_status_label.add_theme_font_size_override("font_size", 15)
 	vbox.add_child(_status_label)
 	_set_status("Offline. Host a match or join one by IP.", STATUS_INFO)
 
@@ -606,7 +613,7 @@ func _refresh_lobby() -> void:
 			NetworkManager.get_player_display_name(peer_id), tag,
 			str(entry.get("gender", "Man")), str(entry.get("skin", "Human Resistance")),
 			str(entry.get("primary", "AR-15"))]
-		row.add_theme_font_size_override("font_size", 12)
+		row.add_theme_font_size_override("font_size", 15)
 		var is_biomech: bool = str(entry.get("skin", "")) == "Biomech Infiltrator"
 		row.add_theme_color_override("font_color",
 			Color(1.0, 0.55, 0.5) if is_biomech else Color(0.95, 0.85, 0.6))
