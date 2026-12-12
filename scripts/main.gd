@@ -80,7 +80,10 @@ const DIFFICULTY_IDS: Array[String] = ["recruit", "veteran", "terminator"]
 ## Lobby status-line colours.
 const STATUS_INFO := Color(0.6, 0.68, 0.76)
 const STATUS_OK := Color(0.45, 0.95, 0.6)
+const STATUS_AMBER := Color(1.0, 0.74, 0.28)
 const STATUS_ERROR := Color(1.0, 0.4, 0.35)
+## v0.2.0 menu version badge (matches release tag even before Track A bumps GameConfig).
+const MENU_VERSION_BADGE: String = "v0.2.0"
 
 var _subtitle_label: Label
 var _gender_btn: OptionButton
@@ -128,6 +131,14 @@ var _matchmaker_edit: LineEdit      # bound to GameConfig.room_server_url
 var _room_banner: PanelContainer    # lobby: "ROOM CODE: S7-XXXX" + COPY CODE
 var _room_code_label: Label
 var _copy_code_btn: Button
+# v0.2.0 Public Server Browser + UPnP widgets
+var _public_room_check: CheckBox
+var _public_servers_btn: Button
+var _upnp_status_label: Label
+var _browser_overlay: Control
+var _browser_status_label: Label
+var _browser_refresh_btn: Button
+var _browser_list: VBoxContainer
 
 # v0.1.6 Brand Kit fonts (null = use Godot's default font)
 var _heading_font: Font
@@ -168,7 +179,7 @@ func _ready() -> void:
 	add_child(_save_timer)
 
 	_build_menu()
-	_apply_cli_difficulty()
+	_apply_cli_flags()
 	_load_selections_from_config()
 	_refresh_summary()
 	_refresh_career()
@@ -187,6 +198,8 @@ func _ready() -> void:
 	NetworkManager.server_disconnected.connect(_on_server_disconnected)
 	NetworkManager.room_code_ready.connect(_on_room_code_ready)
 	NetworkManager.room_code_failed.connect(_on_room_code_failed)
+	NetworkManager.upnp_status_changed.connect(_on_upnp_status_changed)
+	NetworkManager.public_servers_updated.connect(_on_public_servers_updated)
 	# v0.1.9: keep the Settings controller status line current as pads plug in / out.
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 
@@ -409,9 +422,9 @@ func _build_menu() -> void:
 	row.add_child(_build_profile_panel())
 	row.add_child(_build_multiplayer_panel())
 
-	# Version badge, bottom-right corner (above the menu, below the Settings modal).
+	# Version badge, bottom-right corner (above the menu, below the Settings / Browser modals).
 	var badge := Label.new()
-	badge.text = "v%s" % GameConfig.APP_VERSION
+	badge.text = MENU_VERSION_BADGE
 	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -424,6 +437,9 @@ func _build_menu() -> void:
 
 	_settings_overlay = _build_settings_overlay()
 	add_child(_settings_overlay)
+
+	_browser_overlay = _build_server_browser_overlay()
+	add_child(_browser_overlay)
 
 
 ## Right-hand "Operator Profile" card: 3D rig preview + live loadout summary.
@@ -597,6 +613,8 @@ func _load_selections_from_config() -> void:
 	_callsign_edit.text = GameConfig.player_name
 	_matchmaker_edit.text = GameConfig.room_server_url
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
+	if _public_room_check != null:
+		_public_room_check.set_pressed_no_signal(NetworkManager.is_public_room)
 
 
 func _select_map_dropdown_by_id(map_id: String) -> void:
@@ -677,17 +695,25 @@ func _on_difficulty_selected(index: int) -> void:
 	_save_profile_now()
 
 
-## v0.1.9: `--difficulty recruit|veteran|terminator` launch flag (works with or without
-## `--dedicated-server`; NetworkManager also reads it before a dedicated server starts
-## hosting). Not saved to the profile, so a one-off launch doesn't change your default.
-func _apply_cli_difficulty() -> void:
+## v0.1.9 / v0.2.0: apply launch flags (`--difficulty`, `--public`, `--server-name`)
+## without overwriting saved profile defaults.
+func _apply_cli_flags() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	var idx: int = args.find("--difficulty")
-	if idx < 0 or idx + 1 >= args.size():
-		return
-	var diff_arg: String = args[idx + 1].to_lower()
-	if GameConfig.is_valid_difficulty(diff_arg):
-		NetworkManager.set_bot_difficulty(diff_arg)
+	var i: int = 0
+	while i < args.size():
+		var arg: String = args[i]
+		var value: String = args[i + 1] if i + 1 < args.size() else ""
+		if arg == "--difficulty" and value != "":
+			var diff_arg: String = value.to_lower()
+			if GameConfig.is_valid_difficulty(diff_arg):
+				NetworkManager.set_bot_difficulty(diff_arg)
+			i += 1
+		elif arg == "--public":
+			NetworkManager.is_public_room = true
+		elif arg == "--server-name" and value != "":
+			NetworkManager.server_display_name = value.strip_edges().left(32)
+			i += 1
+		i += 1
 
 
 ## v0.1.7: sync the mode / team / friendly-fire widgets with GameConfig (which a lobby host
@@ -861,6 +887,17 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_join_code_btn.pressed.connect(_on_join_code_pressed)
 	code_row.add_child(_join_code_btn)
 
+	# v0.2.0: 1-click Public Server Browser button.
+	_public_servers_btn = Button.new()
+	_public_servers_btn.text = "PUBLIC SERVERS"
+	_public_servers_btn.custom_minimum_size = Vector2(0, 40)
+	_public_servers_btn.add_theme_stylebox_override("normal", _make_box(COLOR_ICE.darkened(0.72), COLOR_ICE, 1, 4))
+	_public_servers_btn.add_theme_stylebox_override("hover", _make_box(COLOR_ICE.darkened(0.55), COLOR_ICE.lightened(0.2), 1, 4))
+	_public_servers_btn.add_theme_stylebox_override("pressed", _make_box(COLOR_ICE.darkened(0.8), COLOR_ICE, 1, 4))
+	_apply_heading_font(_public_servers_btn, 16)
+	_public_servers_btn.pressed.connect(_open_server_browser)
+	_setup_box.add_child(_public_servers_btn)
+
 	var mm_label := Label.new()
 	mm_label.text = "Matchmaker URL (room-code server):"
 	_setup_box.add_child(mm_label)
@@ -878,12 +915,18 @@ func _build_multiplayer_panel() -> PanelContainer:
 	hint.add_theme_color_override("font_color", COLOR_MUTED)
 	_setup_box.add_child(hint)
 
-	# Bots toggle lives outside both views: editable offline and by the host in the lobby.
+	# Bots + Public Server Browser toggles live outside both views: editable offline and by the host in the lobby.
 	_bots_check = CheckBox.new()
 	_bots_check.text = "Include Biomech AI Bots"
 	_bots_check.button_pressed = GameConfig.include_bots_in_mp
 	_bots_check.toggled.connect(_on_bots_toggled)
 	vbox.add_child(_bots_check)
+
+	_public_room_check = CheckBox.new()
+	_public_room_check.text = "List in Public Server Browser"
+	_public_room_check.button_pressed = NetworkManager.is_public_room
+	_public_room_check.toggled.connect(_on_public_room_toggled)
+	vbox.add_child(_public_room_check)
 
 	# --- Lobby view (hosting or connected) ---
 	_lobby_box = VBoxContainer.new()
@@ -914,6 +957,16 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_copy_code_btn.text = "COPY CODE"
 	_copy_code_btn.pressed.connect(_on_copy_code_pressed)
 	banner_row.add_child(_copy_code_btn)
+
+	# v0.2.0: live NAT / UPnP status line shown to the host in the lobby.
+	_upnp_status_label = Label.new()
+	_upnp_status_label.text = "NAT: CHECKING NAT (UPnP)..."
+	_upnp_status_label.add_theme_font_size_override("font_size", 13)
+	_upnp_status_label.add_theme_color_override("font_color", COLOR_ICE)
+	if _mono_font != null:
+		_upnp_status_label.add_theme_font_override("font", _mono_font)
+	_upnp_status_label.visible = false
+	_lobby_box.add_child(_upnp_status_label)
 
 	var roster_panel := PanelContainer.new()
 	roster_panel.custom_minimum_size = Vector2(0, 170)
@@ -1066,6 +1119,32 @@ func _on_bots_toggled(pressed: bool) -> void:
 	NetworkManager.set_include_bots(pressed)
 
 
+func _on_public_room_toggled(pressed: bool) -> void:
+	NetworkManager.is_public_room = pressed
+	NetworkManager.refresh_room_listing()
+
+
+func _on_upnp_status_changed(status_text: String, internet_ready: bool) -> void:
+	_refresh_upnp_status_label(status_text, internet_ready)
+
+
+func _refresh_upnp_status_label(status_text: String, internet_ready: bool) -> void:
+	if _upnp_status_label == null:
+		return
+	var in_lobby: bool = NetworkManager.is_multiplayer_active()
+	var is_host: bool = in_lobby and NetworkManager.is_host()
+	_upnp_status_label.visible = is_host
+	if not is_host:
+		return
+	_upnp_status_label.text = "NAT: %s" % status_text
+	if internet_ready:
+		_upnp_status_label.add_theme_color_override("font_color", STATUS_OK)
+	elif status_text.begins_with("CHECKING"):
+		_upnp_status_label.add_theme_color_override("font_color", COLOR_ICE)
+	else:
+		_upnp_status_label.add_theme_color_override("font_color", STATUS_AMBER)
+
+
 func _on_connection_succeeded() -> void:
 	_join_code_btn.disabled = false
 	_set_status("Connected! Waiting in lobby.", STATUS_OK)
@@ -1103,6 +1182,9 @@ func _refresh_lobby() -> void:
 	_waiting_label.visible = in_lobby and not is_host
 	_bots_check.disabled = in_lobby and not is_host
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
+	if _public_room_check != null:
+		_public_room_check.disabled = in_lobby and not is_host
+		_public_room_check.set_pressed_no_signal(NetworkManager.is_public_room)
 	if _map_btn != null:
 		_map_btn.disabled = in_lobby and not is_host
 		_select_map_dropdown_by_id(GameConfig.selected_map_id)
@@ -1112,6 +1194,7 @@ func _refresh_lobby() -> void:
 	var room_code: String = GameConfig.active_room_code
 	_room_banner.visible = in_lobby and is_host and room_code != ""
 	_room_code_label.text = "ROOM CODE: %s" % room_code
+	_refresh_upnp_status_label(NetworkManager.upnp_status_text, NetworkManager.upnp_internet_ready)
 
 	if not in_lobby:
 		return
@@ -1520,10 +1603,311 @@ func _close_settings() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Esc closes the Settings modal.
+	# Esc closes the Public Server Browser or Settings modal.
+	if _browser_overlay != null and _browser_overlay.visible and event.is_action_pressed("ui_cancel"):
+		_close_server_browser()
+		get_viewport().set_input_as_handled()
+		return
 	if _settings_overlay != null and _settings_overlay.visible and event.is_action_pressed("ui_cancel"):
 		_close_settings()
 		get_viewport().set_input_as_handled()
+
+
+# ===========================================================================
+# v0.2.0  —  Public Server Browser modal
+# ===========================================================================
+
+func _build_server_browser_overlay() -> Control:
+	var overlay := Control.new()
+	overlay.name = "ServerBrowserOverlay"
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.visible = false
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(COLOR_NIGHT, 0.84)
+	overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(860, 520)
+	panel.add_theme_stylebox_override("panel", _make_box(COLOR_STEEL, COLOR_ICE.darkened(0.25), 1, 6))
+	center.add_child(panel)
+
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 22)
+	panel.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(vbox)
+
+	var header_row := HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(header_row)
+
+	var title := Label.new()
+	title.text = "PUBLIC SERVER BROWSER"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_heading_font(title, 26)
+	title.add_theme_color_override("font_color", COLOR_ICE)
+	header_row.add_child(title)
+
+	_browser_refresh_btn = Button.new()
+	_browser_refresh_btn.text = "REFRESH"
+	_browser_refresh_btn.custom_minimum_size = Vector2(120, 38)
+	_browser_refresh_btn.pressed.connect(_refresh_public_servers)
+	header_row.add_child(_browser_refresh_btn)
+
+	var close_btn := Button.new()
+	close_btn.text = "CLOSE"
+	close_btn.custom_minimum_size = Vector2(100, 38)
+	close_btn.pressed.connect(_close_server_browser)
+	header_row.add_child(close_btn)
+
+	_browser_status_label = Label.new()
+	_browser_status_label.text = "Loading public servers..."
+	_browser_status_label.add_theme_font_size_override("font_size", 14)
+	_browser_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+	if _mono_font != null:
+		_browser_status_label.add_theme_font_override("font", _mono_font)
+	vbox.add_child(_browser_status_label)
+
+	vbox.add_child(HSeparator.new())
+
+	# Column headers
+	var col_header := HBoxContainer.new()
+	col_header.add_theme_constant_override("separation", 10)
+	vbox.add_child(col_header)
+	col_header.add_child(_make_browser_header_label("SERVER / HOST", 250, true))
+	col_header.add_child(_make_browser_header_label("MAP", 145, false))
+	col_header.add_child(_make_browser_header_label("MODE", 65, false))
+	col_header.add_child(_make_browser_header_label("DIFFICULTY", 95, false))
+	col_header.add_child(_make_browser_header_label("PLAYERS", 75, false))
+	col_header.add_child(_make_browser_header_label("CODE", 85, false))
+	col_header.add_child(_make_browser_header_label("", 80, false))
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
+
+	_browser_list = VBoxContainer.new()
+	_browser_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_browser_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(_browser_list)
+
+	return overlay
+
+
+func _make_browser_header_label(text: String, min_w: float, expand: bool) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.custom_minimum_size = Vector2(min_w, 0)
+	if expand:
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", COLOR_ICE)
+	if _mono_font != null:
+		lbl.add_theme_font_override("font", _mono_font)
+	return lbl
+
+
+func _open_server_browser() -> void:
+	if _browser_overlay == null:
+		return
+	_apply_matchmaker_url()
+	_browser_overlay.visible = true
+	_refresh_public_servers()
+
+
+func _close_server_browser() -> void:
+	if _browser_overlay != null:
+		_browser_overlay.visible = false
+
+
+func _refresh_public_servers() -> void:
+	if _browser_status_label != null:
+		_browser_status_label.text = "Loading public servers..."
+		_browser_status_label.add_theme_color_override("font_color", COLOR_ICE)
+	if _browser_refresh_btn != null:
+		_browser_refresh_btn.disabled = true
+	if _browser_list != null:
+		for child in _browser_list.get_children():
+			child.queue_free()
+	NetworkManager.fetch_public_servers()
+
+
+func _on_public_servers_updated(servers: Array) -> void:
+	if _browser_refresh_btn != null:
+		_browser_refresh_btn.disabled = false
+	if _browser_list == null:
+		return
+	for child in _browser_list.get_children():
+		child.queue_free()
+
+	if servers.is_empty():
+		if _browser_status_label != null:
+			_browser_status_label.text = "No public servers online — host one!"
+			_browser_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+		var empty_lbl := Label.new()
+		empty_lbl.text = "No active public servers found on %s.\nCheck 'List in Public Server Browser' and click HOST MATCH to start one!" % GameConfig.room_server_url
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_lbl.add_theme_font_size_override("font_size", 15)
+		empty_lbl.add_theme_color_override("font_color", COLOR_MUTED)
+		_browser_list.add_child(empty_lbl)
+		return
+
+	var count: int = servers.size()
+	if _browser_status_label != null:
+		_browser_status_label.text = "%d active public server%s" % [count, "" if count == 1 else "s"]
+		_browser_status_label.add_theme_color_override("font_color", STATUS_OK)
+
+	for raw_srv in servers:
+		if raw_srv is Dictionary:
+			var srv: Dictionary = raw_srv as Dictionary
+			_browser_list.add_child(_make_server_browser_row(srv))
+
+
+func _make_server_browser_row(srv: Dictionary) -> PanelContainer:
+	var row_panel := PanelContainer.new()
+	row_panel.add_theme_stylebox_override("panel", _make_box(COLOR_NIGHT.lightened(0.05), COLOR_ICE.darkened(0.55), 1, 4))
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 10)
+	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	row_panel.add_child(hbox)
+
+	var host_name: String = str(srv.get("host_name", "UNKNOWN HOST"))
+	var is_dedicated: bool = bool(srv.get("is_dedicated", false))
+	var internet_ready: bool = bool(srv.get("internet_ready", false))
+	var map_id: String = str(srv.get("map_id", MapRegistryScript.DEFAULT_MAP_ID))
+	var mode_id: String = str(srv.get("game_mode", "ffa")).to_lower()
+	var diff_id: String = str(srv.get("bot_difficulty", "veteran")).to_lower()
+	var cur_players: int = int(srv.get("players", 1))
+	var max_players: int = int(srv.get("max_players", NetworkManager.MAX_PLAYERS))
+	var code: String = str(srv.get("code", ""))
+
+	# Server/Host name + badges
+	var name_box := VBoxContainer.new()
+	name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_box.custom_minimum_size = Vector2(250, 0)
+	name_box.add_theme_constant_override("separation", 2)
+	hbox.add_child(name_box)
+
+	var name_lbl := Label.new()
+	name_lbl.text = host_name
+	name_lbl.add_theme_font_size_override("font_size", 15)
+	name_lbl.add_theme_color_override("font_color", COLOR_TEXT)
+	name_box.add_child(name_lbl)
+
+	if is_dedicated or internet_ready:
+		var badge_row := HBoxContainer.new()
+		badge_row.add_theme_constant_override("separation", 6)
+		name_box.add_child(badge_row)
+		if is_dedicated:
+			var ded_lbl := Label.new()
+			ded_lbl.text = "[DEDICATED]"
+			ded_lbl.add_theme_font_size_override("font_size", 11)
+			ded_lbl.add_theme_color_override("font_color", COLOR_ICE)
+			if _mono_font != null:
+				ded_lbl.add_theme_font_override("font", _mono_font)
+			badge_row.add_child(ded_lbl)
+		if internet_ready:
+			var net_lbl := Label.new()
+			net_lbl.text = "[INTERNET]"
+			net_lbl.add_theme_font_size_override("font_size", 11)
+			net_lbl.add_theme_color_override("font_color", STATUS_OK)
+			if _mono_font != null:
+				net_lbl.add_theme_font_override("font", _mono_font)
+			badge_row.add_child(net_lbl)
+
+	# Map
+	var map_lbl := Label.new()
+	map_lbl.text = MapRegistryScript.get_display_name(map_id)
+	map_lbl.custom_minimum_size = Vector2(145, 0)
+	map_lbl.add_theme_font_size_override("font_size", 14)
+	map_lbl.add_theme_color_override("font_color", COLOR_TEXT)
+	hbox.add_child(map_lbl)
+
+	# Mode
+	var mode_text: String = "FFA"
+	if mode_id == "tdm":
+		mode_text = "TDM"
+	elif mode_id == "coop":
+		mode_text = "CO-OP"
+	var mode_lbl := Label.new()
+	mode_lbl.text = mode_text
+	mode_lbl.custom_minimum_size = Vector2(65, 0)
+	mode_lbl.add_theme_font_size_override("font_size", 13)
+	mode_lbl.add_theme_color_override("font_color", COLOR_ICE)
+	if _mono_font != null:
+		mode_lbl.add_theme_font_override("font", _mono_font)
+	hbox.add_child(mode_lbl)
+
+	# Difficulty
+	var diff_lbl := Label.new()
+	diff_lbl.text = GameConfig.get_difficulty_display_name(diff_id)
+	diff_lbl.custom_minimum_size = Vector2(95, 0)
+	diff_lbl.add_theme_font_size_override("font_size", 12)
+	var diff_col: Color = COLOR_ICE
+	if diff_id == "recruit":
+		diff_col = STATUS_OK
+	elif diff_id == "terminator":
+		diff_col = COLOR_CRIMSON
+	diff_lbl.add_theme_color_override("font_color", diff_col)
+	if _mono_font != null:
+		diff_lbl.add_theme_font_override("font", _mono_font)
+	hbox.add_child(diff_lbl)
+
+	# Players
+	var players_lbl := Label.new()
+	players_lbl.text = "%d/%d" % [cur_players, max_players]
+	players_lbl.custom_minimum_size = Vector2(75, 0)
+	players_lbl.add_theme_font_size_override("font_size", 14)
+	players_lbl.add_theme_color_override("font_color", STATUS_AMBER if cur_players >= max_players else COLOR_TEXT)
+	if _mono_font != null:
+		players_lbl.add_theme_font_override("font", _mono_font)
+	hbox.add_child(players_lbl)
+
+	# Code
+	var code_lbl := Label.new()
+	code_lbl.text = code
+	code_lbl.custom_minimum_size = Vector2(85, 0)
+	code_lbl.add_theme_font_size_override("font_size", 14)
+	code_lbl.add_theme_color_override("font_color", STATUS_OK)
+	if _mono_font != null:
+		code_lbl.add_theme_font_override("font", _mono_font)
+	hbox.add_child(code_lbl)
+
+	# 1-click JOIN button
+	var join_btn := Button.new()
+	join_btn.text = "JOIN"
+	join_btn.custom_minimum_size = Vector2(80, 34)
+	join_btn.disabled = code.is_empty() or cur_players >= max_players
+	_style_cta_button(join_btn)
+	join_btn.add_theme_font_size_override("font_size", 14)
+	join_btn.pressed.connect(_on_browser_join_pressed.bind(code))
+	hbox.add_child(join_btn)
+
+	return row_panel
+
+
+func _on_browser_join_pressed(code: String) -> void:
+	if code.is_empty():
+		return
+	_close_server_browser()
+	_room_code_edit.text = code
+	_apply_selections_to_config()
+	_join_code_btn.disabled = true
+	NetworkManager.join_by_room_code(code)
+	_set_status("Joining public server %s ..." % code, STATUS_INFO)
 
 
 func _refresh_setting_labels() -> void:
