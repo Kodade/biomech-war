@@ -128,10 +128,17 @@ This roadmap is designed for **two people learning game dev + AI-assisted coding
 - [ ] **Settings Menu** (mouse sensitivity, master/SFX volume, FOV slider, fullscreen toggle — saved to `user://settings.cfg`).
 - [ ] **Directional Damage Indicator** (crimson arc showing incoming fire direction), **Reload Progress Ring**, and **Tactical Motion Radar**.
 
-### v0.1.7 — Game Modes & Gameplay Depth *(Proposed Pre-v0.2.0)*
-- [ ] **Team Deathmatch** (Human Resistance in Moonlight Blue vs. Biomech Infiltrators in Optic Red).
-- [ ] **Co-op Wave Survival** (2–8 players vs. escalating waves of T-800s & Heavy Hunter-Killers).
-- [ ] **Bot Difficulty Selector** (Recruit / Veteran / Terminator) & **Gamepad / Controller Support**.
+### v0.1.7 — Team Deathmatch (Faction Warfare)
+- [ ] **Team Deathmatch Mode:** **Human Resistance** (Moonlight Blue `#8CB8FF`) vs. **Biomech Infiltrators** (Optic Red `#FF2A1F`) with team-colored scoreboards, kill feed, and team score win target.
+- [ ] Friendly-fire toggle and balanced team assignment for players & bots.
+
+### v0.1.8 — Co-op Wave Survival
+- [ ] **Escalating Machine Waves:** 2–8 players team up against progressively harder waves of T-800s and heavy Armored Hunter-Killers.
+- [ ] Between-wave resupply drops and wave counter / survival leaderboard.
+
+### v0.1.9 — Bot Difficulty & Controller Support
+- [ ] **Bot Difficulty Selector:** `Recruit`, `Veteran`, and `Terminator` presets tuning bot reaction time, accuracy, and aggression.
+- [ ] **Gamepad / Controller Support:** Full dual-stick aiming, triggers for ADS/fire, bumpers for weapon switching/throws, and deadzone tuning (Xbox & PlayStation controllers).
 
 ### v0.2.0 — Zero-Config Internet Multiplayer (No Port Forwarding)
 - [ ] Evaluate & implement the best zero-router-config transport (**WebRTC NAT traversal** vs. **Public Dedicated Game Servers**).

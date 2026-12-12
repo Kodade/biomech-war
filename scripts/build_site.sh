@@ -34,7 +34,10 @@ cp "$ROOT_DIR/assets/brand/svg/logo-horizontal-dark.svg" \
    "$OUT_DIR/brand/"
 cp "$ROOT_DIR/assets/fonts/"*.woff2 "$OUT_DIR/fonts/"
 
-# 4. Build MkDocs into /docs/
+# 4. Sync root CHANGELOG.md into docs/ so MkDocs always stays up to date
+cp "$ROOT_DIR/CHANGELOG.md" "$ROOT_DIR/docs/CHANGELOG.md"
+
+# 5. Build MkDocs into /docs/
 if command -v uvx >/dev/null 2>&1; then
   (cd "$ROOT_DIR" && uvx --with mkdocs-material mkdocs build --strict -d "$OUT_DIR/docs")
 else

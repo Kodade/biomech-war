@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to **BioMech War** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Planned
+- **v0.1.4:** 3 new arena maps (Foundry 09, Sub-Level Bio-Vault, Deadlock Bridge) + synced Map Selector.
+- **v0.1.5:** Expanded arsenal (M870 Shotgun, M24 Sniper Rifle, Phase-40 Plasma Rifle, Smoke Grenade).
+- **v0.1.6:** In-game Brand Kit integration (app icons, Chakra Petch/Inter/JetBrains Mono fonts, logo), Settings menu, directional damage indicator & radar.
+- **v0.1.7–v0.1.9:** Team Deathmatch, Co-op Wave Survival, Bot Difficulty & Controller Support.
+- **v0.2.0:** Zero-config internet multiplayer (WebRTC NAT traversal or public dedicated servers).
+
+## [0.1.3] - 2026-12-12
+
+### Added
+- Official landing page at `https://biomechwar.kodade.com/` with live `/health` Room-Code Server status, OS-aware download buttons, and Open Graph (`1200x630`) social share card.
+- Complete **BioMech War Brand Kit** (Night/Steel/Signal palette, self-hosted Chakra Petch / Inter / JetBrains Mono fonts, SVG/PNG/desktop/web/social assets).
+- Branded MkDocs documentation site hosted live at `https://biomechwar.kodade.com/docs/`.
+- GitHub Actions workflow building standalone **macOS**, **Windows**, and **Linux** desktop apps on every `v*` release tag.
+- Apple Developer ID (`7J7BA9AK78`) signed macOS `.dmg` (`scripts/sign_macos_dmg.sh`).
+- GNU AGPL-3.0 `LICENSE` and open-core licensing documentation (`© 2026 ContractorKeith and Curtis Beck`).
+- Serverless Cloudflare Workers + KV deployment for `https://biomechwar.kodade.com` (`relay-server/worker.js`).
+
+### Changed
+- Transferred repository to public `Kodade/biomech-war` organization.
+- Default Room-Code Server URL set to `https://biomechwar.kodade.com`.
+- Enabled ETC2 ASTC VRAM compression in `project.godot` for macOS Universal exports.
+
+## [0.1.2] - 2026-12-12
+
+### Added
+- **Milestone 6:** Zero-dependency Node.js `S7-XXXX` Room-Code Matchmaker (`relay-server/server.js`) with Docker & Fly.io deployment files.
+- `RoomCodeClient` (`scripts/room_code_client.gd`) and copyable `ROOM CODE: S7-XXXX` lobby banner + **JOIN BY CODE** UI.
+- Headless `--dedicated-server` CLI hosting mode in `NetworkManager`.
+- Godot 4 desktop export presets (`export_presets.cfg`), `scripts/build_desktop.sh`, and `docs/DEPLOY.md`.
+
+## [0.1.1] - 2026-12-12
+
+### Added
+- **Milestone 5:** 2–8 player Godot ENet Host-and-Join multiplayer (`NetworkManager` on UDP port `7777`).
+- 3-column Start Menu with Callsign, Host/Join IP, Biomech Bot toggle, and live Lobby Roster.
+- Remote Man/Woman & Human Resistance / Biomech Infiltrator 3D avatars with callsign labels and headshot hitboxes.
+- Synced weapon tracers, networked damage/kills, host-authoritative Biomech bots, synced pickups, and live multiplayer scoreboard.
+
+### Fixed
+- Increased Start Menu base and panel font sizes for readability on HiDPI/Retina displays.
+- Replaced `SceneTreeTimer` lambdas with node-owned `Timer` children to eliminate freed-capture errors on scene switch.
+
+## [0.1.0] - 2026-12-12
+
+### Added
+- **Milestones 1–4:** Initial playable release of **BioMech War** in Godot 4.
+- **Sector 7 Ruins (2029 Future-War Night):** Cold blue moonlight, volumetric fog, sweeping searchlight, broken highway overpass, crimson-lit bunker tunnel, and wreckage props.
+- **Starter Arsenal:** AR-15, MP5, 1911 .45, RPG-7, Frag Grenade, Flashbang, Bulletproof Vests (+100 Armor), and Ammo Crates with multi-part PBR 3D viewmodels and `.glb` override hooks.
+- **Procedural Audio & FX:** Runtime-synthesized 16-bit PCM `AudioManager`, `FxManager` sparks/explosions, recoil/reload tilt, 4-line dynamic crosshair bloom, and kill feed.
+- **Articulated Characters:** Cosmetic Man/Woman + Human Resistance / Biomech Infiltrator rigs (equal hitboxes & speed for fair PvP) with live rotating 3D menu preview.
+- **Smart Biomech AI & Match Loop:** 4-state T-800 AI (`PATROL`, `CHASE`, `ATTACK`, `STUNNED`), 10-minute / 25-kill `MatchManager`, Hold-`Tab` scoreboard, 3s respawn countdown, pause menu, and Victory/Defeat summary.
