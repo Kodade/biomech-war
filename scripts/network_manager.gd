@@ -266,14 +266,28 @@ func set_selected_map(map_id: String) -> void:
 
 ## v0.1.7: choose Free-For-All ("ffa") or Team Deathmatch ("tdm"). Offline this just stores
 ## the choice; the host syncs it live to every client. Clients cannot change the mode.
+## v0.1.8: Co-op Wave Survival ("coop") puts every player on the Resistance side and turns
+## friendly fire off by default.
 func set_game_mode(mode_id: String) -> void:
-	if mode_id != GameConfig.MODE_FFA and mode_id != GameConfig.MODE_TDM:
+	if not is_valid_mode(mode_id):
 		return
 	if is_multiplayer_active() and not multiplayer.is_server():
 		return
+	var was_coop: bool = game_mode == GameConfig.MODE_COOP
 	GameConfig.game_mode = mode_id
 	game_mode = mode_id
+	if mode_id == GameConfig.MODE_COOP:
+		if not was_coop:
+			GameConfig.friendly_fire = false
+			friendly_fire = false
+		GameConfig.player_team = GameConfig.TEAM_RESISTANCE
+		_force_all_resistance()
 	_broadcast_roster()
+
+
+## v0.1.8: true for every game mode ID this build understands ("ffa", "tdm", "coop").
+func is_valid_mode(mode_id: String) -> bool:
+	return mode_id == GameConfig.MODE_FFA or mode_id == GameConfig.MODE_TDM or mode_id == GameConfig.MODE_COOP
 
 
 ## v0.1.7: host-only friendly-fire toggle (Team Deathmatch). Offline it just stores the choice.
@@ -290,6 +304,9 @@ func set_friendly_fire(enabled: bool) -> void:
 func set_local_team(team_id: String) -> void:
 	if not _is_valid_team(team_id):
 		return
+	# v0.1.8: Co-op has one side only — everyone defends as Resistance.
+	if game_mode == GameConfig.MODE_COOP:
+		team_id = GameConfig.TEAM_RESISTANCE
 	GameConfig.player_team = team_id
 	if not is_multiplayer_active():
 		return
@@ -335,7 +352,10 @@ func _rpc_register_player(profile: Dictionary) -> void:
 		return
 	var is_new_peer: bool = not players.has(sender_id)
 	var clean: Dictionary = _sanitize_profile(profile, sender_id)
-	if is_new_peer and game_mode == GameConfig.MODE_TDM:
+	if game_mode == GameConfig.MODE_COOP:
+		# v0.1.8 Co-op: every operator fights on the Resistance side.
+		clean["team"] = GameConfig.TEAM_RESISTANCE
+	elif is_new_peer and game_mode == GameConfig.MODE_TDM:
 		# Auto-balance: a peer joining a Team Deathmatch lobby goes to the smaller team.
 		clean["team"] = _pick_balanced_team()
 	elif not is_new_peer:
@@ -356,6 +376,8 @@ func _rpc_request_team(team_id: String) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 0 or not players.has(sender_id) or not _is_valid_team(team_id):
 		return
+	if game_mode == GameConfig.MODE_COOP:
+		team_id = GameConfig.TEAM_RESISTANCE  # v0.1.8: no side switching in Co-op
 	players[sender_id]["team"] = team_id
 	_broadcast_roster()
 
@@ -484,7 +506,8 @@ func _on_room_error(message: String) -> void:
 #   --address <IP>         Address friends should connect to (implies room registration).
 #   --start-players <N>    Auto-start the match once N players have joined (default: never).
 #   --map <ID>             Arena map ID to host (default: sector7_ruins; see map_registry.gd).
-#   --mode <ffa|tdm>       Game mode: Free-For-All (default) or Team Deathmatch.
+#   --mode <ffa|tdm|coop>  Game mode: Free-For-All (default), Team Deathmatch, or
+#                          Co-op Wave Survival (v0.1.8).
 
 func _parse_dedicated_server_args() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -530,10 +553,12 @@ func _parse_dedicated_server_args() -> void:
 				i += 1
 			"--mode":
 				var mode_arg: String = value.to_lower()
-				if mode_arg == GameConfig.MODE_FFA or mode_arg == GameConfig.MODE_TDM:
+				if is_valid_mode(mode_arg):
 					GameConfig.game_mode = mode_arg
+					if mode_arg == GameConfig.MODE_COOP:
+						GameConfig.friendly_fire = false
 				else:
-					push_warning("[BioMech War] Ignoring unknown --mode '%s'; use ffa or tdm. Using '%s'." % [
+					push_warning("[BioMech War] Ignoring unknown --mode '%s'; use ffa, tdm or coop. Using '%s'." % [
 						value, GameConfig.game_mode])
 				i += 1
 		i += 1
@@ -553,8 +578,12 @@ func _parse_dedicated_server_args() -> void:
 	print("[BioMech War] Dedicated server hosting on UDP port %d (max %d players)." % [port, MAX_PLAYERS])
 	print("[BioMech War] Arena map: %s (%s)" % [
 		MapRegistryScript.get_display_name(GameConfig.selected_map_id), GameConfig.selected_map_id])
-	print("[BioMech War] Game mode: %s" % (
-		"Team Deathmatch (Resistance vs. Biomech)" if GameConfig.is_tdm() else "Free-For-All"))
+	var mode_desc: String = "Free-For-All"
+	if GameConfig.is_tdm():
+		mode_desc = "Team Deathmatch (Resistance vs. Biomech)"
+	elif GameConfig.is_coop():
+		mode_desc = "Co-op Wave Survival (%d waves)" % MatchManager.COOP_MAX_WAVES
+	print("[BioMech War] Game mode: %s" % mode_desc)
 	print("[BioMech War] LAN address: %s:%d" % [get_local_lan_address(), port])
 	if register_room:
 		print("[BioMech War] Registering room code with %s ..." % GameConfig.room_server_url)
@@ -613,7 +642,7 @@ func _build_local_profile() -> Dictionary:
 ## v0.1.7: copy the host's mode / friendly fire into GameConfig and adopt the team the server
 ## holds for us (it may have auto-balanced us onto the other side).
 func _apply_mode_settings(mode_id: String, ff_enabled: bool) -> void:
-	var mode: String = mode_id if mode_id == GameConfig.MODE_TDM else GameConfig.MODE_FFA
+	var mode: String = mode_id if is_valid_mode(mode_id) else GameConfig.MODE_FFA
 	game_mode = mode
 	friendly_fire = ff_enabled
 	GameConfig.game_mode = mode
@@ -623,6 +652,16 @@ func _apply_mode_settings(mode_id: String, ff_enabled: bool) -> void:
 		var my_team: String = get_player_team(my_id)
 		if my_team != "":
 			GameConfig.player_team = my_team
+	# v0.1.8: Co-op — we are always Resistance, whatever the roster says.
+	if mode == GameConfig.MODE_COOP:
+		GameConfig.player_team = GameConfig.TEAM_RESISTANCE
+
+
+## v0.1.8 (server): move every roster entry onto the Resistance side for Co-op.
+func _force_all_resistance() -> void:
+	for raw_id in players.keys():
+		var entry: Dictionary = players[raw_id]
+		entry["team"] = GameConfig.TEAM_RESISTANCE
 
 
 func _is_valid_team(team_id: String) -> bool:

@@ -9,7 +9,7 @@ extends Node
 
 ## Game version shown in the menu badge and compared against GitHub releases by
 ## scripts/update_checker.gd. Keep in sync with export_presets.cfg.
-const APP_VERSION: String = "0.1.7"
+const APP_VERSION: String = "0.1.8"
 
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
@@ -36,15 +36,19 @@ var deaths: int = 0
 # v0.1.7 game modes + teams.
 #   Free-For-All ("ffa"): everyone for themselves, first to MatchManager.KILL_LIMIT wins.
 #   Team Deathmatch ("tdm"): Resistance vs. Biomech, first team to TDM_KILL_LIMIT wins.
+#   Co-op Wave Survival ("coop", v0.1.8): all humans on Resistance vs. 10 Biomech waves.
 # Fair PvP reminder: a team is only a side + a colour. Hitbox, HP and speed are identical
 # for both teams (exactly like Man/Woman and the two skins).
 const MODE_FFA: String = "ffa"
 const MODE_TDM: String = "tdm"
+## v0.1.8 Co-op Wave Survival: every human operator fights together on the Resistance side
+## against 10 escalating Biomech waves (the waves themselves are run by WaveDirector).
+const MODE_COOP: String = "coop"
 const TEAM_NONE: String = ""
 const TEAM_RESISTANCE: String = "resistance"
 const TEAM_BIOMECH: String = "biomech"
 
-var game_mode: String = MODE_FFA              # MODE_FFA or MODE_TDM (synced from the host in multiplayer)
+var game_mode: String = MODE_FFA              # MODE_FFA, MODE_TDM or MODE_COOP (synced from the host in multiplayer)
 var player_team: String = TEAM_RESISTANCE     # Our side in Team Deathmatch (ignored in FFA)
 var friendly_fire: bool = false               # TDM: may teammates damage each other?
 
@@ -56,6 +60,11 @@ func _ready() -> void:
 ## True while the current / upcoming match is Team Deathmatch.
 func is_tdm() -> bool:
 	return game_mode == MODE_TDM
+
+
+## v0.1.8: True while the current / upcoming match is Co-op Wave Survival.
+func is_coop() -> bool:
+	return game_mode == MODE_COOP
 
 
 ## "RESISTANCE" / "BIOMECH" for HUD banners and the winner screen; "SOLO" for no team.

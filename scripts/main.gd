@@ -26,6 +26,10 @@ extends Control
 ## the host controls mode + friendly fire (synced live by NetworkManager); every player picks
 ## their own team, and the roster shows coloured [RES] / [BIO] tags. Mode + team are saved
 ## to user://profile.cfg. Teams are cosmetic sides only: hitbox, HP and speed never change.
+##
+## v0.1.8: third GAME MODE option, Co-op Wave Survival (10 Waves). While it is selected the
+## Team picker and Friendly Fire box are hidden (everyone defends as Resistance) and a short
+## hint explains the mode. CAREER STATS shows BEST WAVE once a Co-op wave has been reached.
 
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const PlayerScript := preload("res://scripts/player.gd")  # read speed constants for the summary
@@ -61,7 +65,8 @@ const SKIN_INFO := {
 	"Biomech Infiltrator": "Chrome/titanium endoskeleton, battle-damaged synthetic plating, crimson optics + power core.",
 }
 ## v0.1.7: _mode_btn item index -> GameConfig mode ID; _team_btn item index -> team ID.
-const MODE_IDS: Array[String] = ["ffa", "tdm"]
+const MODE_IDS: Array[String] = ["ffa", "tdm", "coop"]  # v0.1.8: + Co-op Wave Survival
+const COOP_MODE_HINT: String = "All operators defend together vs. 10 escalating Biomech waves"
 const TEAM_IDS: Array[String] = ["resistance", "biomech"]
 ## Lobby status-line colours.
 const STATUS_INFO := Color(0.6, 0.68, 0.76)
@@ -79,6 +84,7 @@ var _deploy_btn: Button
 var _mode_btn: OptionButton
 var _team_label: Label
 var _team_btn: OptionButton
+var _mode_hint_label: Label  # v0.1.8: Co-op explanation under the Game Mode dropdown
 var _ff_check: CheckBox
 
 # Operator Profile panel widgets
@@ -304,7 +310,16 @@ func _build_menu() -> void:
 	_mode_btn = OptionButton.new()
 	_mode_btn.add_item("Free-For-All (25 Kills)")
 	_mode_btn.add_item("Team Deathmatch (35 Kills)")
+	_mode_btn.add_item("Co-op Wave Survival (10 Waves)")
 	vbox.add_child(_mode_btn)
+
+	_mode_hint_label = Label.new()
+	_mode_hint_label.text = COOP_MODE_HINT
+	_mode_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mode_hint_label.add_theme_font_size_override("font_size", 13)
+	_mode_hint_label.add_theme_color_override("font_color", COLOR_MUTED)
+	_mode_hint_label.visible = false
+	vbox.add_child(_mode_hint_label)
 
 	_team_label = Label.new()
 	_team_label.text = "Team (Cosmetic Side - Equal Hitbox & Speed):"
@@ -573,7 +588,12 @@ func _refresh_map_info() -> void:
 	if _map_summary_label != null:
 		_map_summary_label.text = "%s — %s" % [map_subtitle, map_summary]
 	if _deploy_btn != null:
-		_deploy_btn.text = "DEPLOY: %s (%s)" % [map_name.to_upper(), "SOLO TDM" if GameConfig.is_tdm() else "SOLO"]
+		var deploy_tag: String = "SOLO"
+		if GameConfig.is_tdm():
+			deploy_tag = "SOLO TDM"
+		elif GameConfig.is_coop():
+			deploy_tag = "SOLO CO-OP"
+		_deploy_btn.text = "DEPLOY: %s (%s)" % [map_name.to_upper(), deploy_tag]
 
 
 func _on_map_selected(index: int) -> void:
@@ -587,7 +607,8 @@ func _on_map_selected(index: int) -> void:
 	_save_profile_now()
 
 
-## v0.1.7: Free-For-All / Team Deathmatch. NetworkManager ignores this on lobby clients.
+## v0.1.7: Free-For-All / Team Deathmatch (v0.1.8: + Co-op Wave Survival). NetworkManager
+## ignores this on lobby clients. The choice is saved to the profile right away.
 func _on_mode_selected(index: int) -> void:
 	if index < 0 or index >= MODE_IDS.size():
 		return
@@ -620,6 +641,7 @@ func _refresh_mode_widgets() -> void:
 	var in_lobby: bool = NetworkManager.is_multiplayer_active()
 	var is_client: bool = in_lobby and not NetworkManager.is_host()
 	var tdm: bool = GameConfig.is_tdm()
+	var coop: bool = GameConfig.is_coop()
 
 	var mode_index: int = maxi(0, MODE_IDS.find(GameConfig.game_mode))
 	if _mode_btn.selected != mode_index:
@@ -629,9 +651,12 @@ func _refresh_mode_widgets() -> void:
 	var team_index: int = maxi(0, TEAM_IDS.find(GameConfig.player_team))
 	if _team_btn.selected != team_index:
 		_team_btn.select(team_index)
+	# Team picker only matters in TDM. In Co-op (v0.1.8) everyone is Resistance, so hide it.
 	_team_label.visible = tdm
 	_team_btn.visible = tdm
 	_team_btn.disabled = not tdm
+	if _mode_hint_label != null:
+		_mode_hint_label.visible = coop
 	_team_btn.add_theme_color_override("font_color", GameConfig.get_team_color(GameConfig.player_team))
 
 	_ff_check.visible = tdm
@@ -1029,7 +1054,11 @@ func _refresh_lobby() -> void:
 
 	var count: int = NetworkManager.players.size()
 	var map_name: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
-	var mode_name: String = "TEAM DEATHMATCH (35)" if GameConfig.is_tdm() else "FREE-FOR-ALL (25)"
+	var mode_name: String = "FREE-FOR-ALL (25)"
+	if GameConfig.is_tdm():
+		mode_name = "TEAM DEATHMATCH (35)"
+	elif GameConfig.is_coop():
+		mode_name = "CO-OP WAVE SURVIVAL (10 WAVES)"
 	if GameConfig.is_tdm() and GameConfig.friendly_fire:
 		mode_name += "  -  FRIENDLY FIRE"
 	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s\nMODE: %s" % [
@@ -1061,8 +1090,8 @@ func _refresh_lobby() -> void:
 		row.add_theme_constant_override("separation", 6)
 		_roster_list.add_child(row)
 
-		# v0.1.7: coloured [RES] / [BIO] team tag in Team Deathmatch.
-		if GameConfig.is_tdm():
+		# v0.1.7: coloured [RES] / [BIO] team tag in Team Deathmatch (v0.1.8: [RES] in Co-op).
+		if GameConfig.is_tdm() or GameConfig.is_coop():
 			var team_id: String = NetworkManager.get_player_team(peer_id)
 			var team_tag := Label.new()
 			team_tag.text = "[BIO]" if team_id == GameConfig.TEAM_BIOMECH else "[RES]"
@@ -1263,8 +1292,13 @@ func _refresh_career() -> void:
 	var kd: float = float(stats.get("kd", 0.0))
 	var wins: int = int(stats.get("matches_won", 0))
 	var matches: int = int(stats.get("matches_played", 0))
+	var best_wave: int = int(stats.get("highest_wave", 0))
 	if _career_label != null:
-		_career_label.text = "KILLS %d  DEATHS %d  K/D %.2f\nWINS %d  MATCHES %d" % [kills, deaths, kd, wins, matches]
+		var career_text: String = "KILLS %d  DEATHS %d  K/D %.2f\nWINS %d  MATCHES %d" % [kills, deaths, kd, wins, matches]
+		# v0.1.8: best Co-op Wave Survival wave, once one has been reached.
+		if best_wave > 0:
+			career_text += "  BEST WAVE: %d" % best_wave
+		_career_label.text = career_text
 
 	if _continue_btn != null:
 		var last_map: String = str(stats.get("last_map_id", ""))

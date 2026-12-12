@@ -13,7 +13,8 @@ extends Node
 ##   [operator]  callsign, gender, skin, starting_primary, selected_map, matchmaker_url,
 ##               game_mode, player_team (v0.1.7)
 ##   [settings]  mouse_sensitivity, master_volume, base_fov, fullscreen
-##   [career]    total_kills, total_deaths, matches_played, matches_won, last_map_id
+##   [career]    total_kills, total_deaths, matches_played, matches_won, last_map_id,
+##               highest_wave (v0.1.8 Co-op best wave reached)
 ##
 ## Operator + settings values live in GameConfig (so every other script keeps reading
 ## GameConfig as before). Career stats live here, because only the menu needs them.
@@ -36,7 +37,8 @@ const VALID_GENDERS: Array[String] = ["Man", "Woman"]
 const VALID_SKINS: Array[String] = ["Human Resistance", "Biomech Infiltrator"]
 const VALID_PRIMARIES: Array[String] = ["AR-15", "MP5", "M870", "M24"]
 ## v0.1.7: allowed game modes / teams (same strings as GameConfig.MODE_* / TEAM_*).
-const VALID_MODES: Array[String] = ["ffa", "tdm"]
+## v0.1.8 adds "coop" (GameConfig.MODE_COOP).
+const VALID_MODES: Array[String] = ["ffa", "tdm", "coop"]
 const VALID_TEAMS: Array[String] = ["resistance", "biomech"]
 const DEFAULT_MATCHMAKER_URL: String = "https://biomechwar.kodade.com"
 
@@ -46,6 +48,7 @@ var total_deaths: int = 0
 var matches_played: int = 0
 var matches_won: int = 0
 var last_map_id: String = ""  # "" until the first solo/multiplayer match is recorded
+var highest_wave: int = 0     # v0.1.8: best Co-op Wave Survival wave ever reached (0 = never played)
 
 
 func _ready() -> void:
@@ -107,6 +110,7 @@ func load_profile() -> void:
 	matches_played = maxi(0, int(cfg.get_value("career", "matches_played", 0)))
 	matches_won = maxi(0, int(cfg.get_value("career", "matches_won", 0)))
 	last_map_id = str(cfg.get_value("career", "last_map_id", ""))
+	highest_wave = maxi(0, int(cfg.get_value("career", "highest_wave", 0)))
 
 
 ## Writes the current GameConfig values + career stats to user://profile.cfg.
@@ -132,6 +136,7 @@ func save_profile() -> void:
 	cfg.set_value("career", "matches_played", matches_played)
 	cfg.set_value("career", "matches_won", matches_won)
 	cfg.set_value("career", "last_map_id", last_map_id)
+	cfg.set_value("career", "highest_wave", highest_wave)
 
 	var err: Error = cfg.save(PROFILE_PATH)
 	if err != OK:
@@ -173,6 +178,13 @@ func record_match_result(kills: int, deaths: int, won: bool, map_id: String) -> 
 	save_profile()
 
 
+## v0.1.8: remember the best Co-op wave reached. Only a new record is saved.
+func record_coop_wave(wave_num: int) -> void:
+	if wave_num > highest_wave:
+		highest_wave = wave_num
+		save_profile()
+
+
 ## Career totals for the Start Menu. "kd" is kills / deaths (deaths of 0 count as 1).
 func get_career_stats() -> Dictionary:
 	var kd: float = float(total_kills) / float(maxi(1, total_deaths))
@@ -183,4 +195,5 @@ func get_career_stats() -> Dictionary:
 		"matches_played": matches_played,
 		"matches_won": matches_won,
 		"last_map_id": last_map_id,
+		"highest_wave": highest_wave,
 	}
