@@ -6,6 +6,14 @@ extends Node
 ## v0.1.7: Team Deathmatch. When GameConfig.is_tdm() each combatant carries a team
 ## ("resistance" / "biomech"), kills on the other team add to `team_scores`, and the first
 ## team to TDM_KILL_LIMIT wins. Team kills (friendly fire) never score for anyone.
+##
+## v0.1.8: Co-op Wave Survival. When GameConfig.is_coop() every human fights on the
+## Resistance side against 10 Biomech waves. This manager only stores + syncs the wave state
+## (wave number, enemies left, intermission countdown, shared squad lives); the waves
+## themselves are spawned and judged by WaveDirector, which calls sync_wave_state(),
+## broadcast_wave_banner(), consume_squad_life() and end_coop_match() on the host.
+## In Co-op the match clock counts UP (survival time) and never ends the match, and kill
+## limits are ignored.
 
 const MATCH_DURATION: float = 600.0  # 10 minutes
 const KILL_LIMIT: int = 25      # Free-For-All: first operator to 25 kills
@@ -15,6 +23,14 @@ signal timer_updated(time_left: float)
 signal scoreboard_updated()
 signal kill_recorded(killer_name: String, victim_name: String, weapon_name: String, is_headshot: bool)
 signal match_ended(winner_name: String, player_won: bool)
+## v0.1.8 Co-op: fired on every peer whenever the host syncs the wave state.
+signal wave_changed(wave_num: int, enemies_remaining: int, total_in_wave: int, intermission_left: float, squad_lives: int)
+## v0.1.8 Co-op: big centre-screen banner text ("WAVE 3", "INCOMING: 12 BIOMECHS", ...).
+signal wave_banner(title: String, subtitle: String)
+
+## v0.1.8 Co-op Wave Survival: surviving this many waves wins the match.
+const COOP_MAX_WAVES: int = 10
+const COOP_SOLO_LIVES: int = 5  # Shared respawns in solo Co-op.
 
 var time_left: float = MATCH_DURATION
 var _active: bool = false
@@ -24,6 +40,13 @@ var team_scores: Dictionary = { "resistance": 0, "biomech": 0 }
 var _winner_name: String = ""
 var _player_won: bool = false
 var _timer_sync_accum: float = 0.0
+
+# v0.1.8 Co-op wave state (host-authoritative, mirrored to clients by sync_wave_state()).
+var current_wave: int = 0          # 0 = before wave 1
+var enemies_remaining: int = 0     # Biomechs still alive in the current wave
+var total_in_wave: int = 0         # Biomechs spawned for the current wave
+var intermission_left: float = 0.0 # Seconds until the next wave (0 while a wave is live)
+var squad_lives: int = 5           # Shared squad respawns left
 
 
 func _is_multiplayer() -> bool:
@@ -48,6 +71,9 @@ func get_local_player_name() -> String:
 
 ## Team of the local player: GameConfig.player_team in solo, our peer's lobby team online.
 func get_local_player_team() -> String:
+	# v0.1.8: in Co-op everyone (human) is on the Resistance side.
+	if GameConfig.is_coop():
+		return GameConfig.TEAM_RESISTANCE
 	if not GameConfig.is_tdm():
 		return GameConfig.TEAM_NONE
 	var nm := get_node_or_null("/root/NetworkManager")
@@ -62,12 +88,23 @@ func start_match() -> void:
 	if get_tree() != null:
 		get_tree().paused = false
 
-	time_left = MATCH_DURATION
+	# v0.1.8: Co-op counts survival time UP from 0; other modes count down from 10 minutes.
+	time_left = 0.0 if GameConfig.is_coop() else MATCH_DURATION
 	_scores.clear()
 	team_scores = { GameConfig.TEAM_RESISTANCE: 0, GameConfig.TEAM_BIOMECH: 0 }
 	_winner_name = ""
 	_player_won = false
 	_timer_sync_accum = 0.0
+
+	# v0.1.8 Co-op wave state. Squad lives: 5 in solo, 3 + 2 per human operator online.
+	current_wave = 0
+	enemies_remaining = 0
+	total_in_wave = 0
+	intermission_left = 0.0
+	if _is_multiplayer():
+		squad_lives = 3 + 2 * maxi(1, _get_human_count())
+	else:
+		squad_lives = COOP_SOLO_LIVES
 
 	# Keep GameConfig counters synchronized for the new match
 	GameConfig.kills = 0
@@ -76,7 +113,12 @@ func start_match() -> void:
 	# In solo mode, register "YOU" immediately. In multiplayer, sector7_ruins.gd
 	# registers every connected peer's display name so there is no phantom "YOU" row.
 	if not _is_multiplayer():
-		register_combatant("YOU", GameConfig.player_team if GameConfig.is_tdm() else "")
+		var solo_team: String = GameConfig.TEAM_NONE
+		if GameConfig.is_coop():
+			solo_team = GameConfig.TEAM_RESISTANCE  # v0.1.8: solo Co-op operator defends as Resistance
+		elif GameConfig.is_tdm():
+			solo_team = GameConfig.player_team
+		register_combatant("YOU", solo_team)
 	_active = true
 
 	timer_updated.emit(time_left)
@@ -120,7 +162,7 @@ func get_combatant_team(combatant_name: String) -> String:
 	if _scores.has(combatant_name):
 		var row: Dictionary = _scores[combatant_name]
 		stored = String(row.get("team", ""))
-	if stored != "" or not GameConfig.is_tdm():
+	if stored != "" or not _uses_teams():
 		return stored
 	if combatant_name == get_local_player_name():
 		return get_local_player_team()
@@ -147,8 +189,9 @@ func get_kill_limit() -> int:
 
 
 ## True when both names are on the same (non-empty) team. Always false in Free-For-All.
+## v0.1.8: also works in Co-op (humans = Resistance, wave Biomechs = Biomech).
 func is_same_team(name_a: String, name_b: String) -> bool:
-	if not GameConfig.is_tdm():
+	if not _uses_teams():
 		return false
 	var team_a: String = get_combatant_team(name_a)
 	return team_a != "" and team_a == get_combatant_team(name_b)
@@ -212,6 +255,10 @@ func _apply_kill_record(
 	scoreboard_updated.emit()
 	kill_recorded.emit(killer_name, victim_name, weapon_name, is_headshot)
 
+	# v0.1.8 Co-op: no kill-limit victory. WaveDirector decides win/loss via end_coop_match().
+	if GameConfig.is_coop():
+		return
+
 	# TDM victory: first team to TDM_KILL_LIMIT (host-authoritative in multiplayer).
 	if tdm:
 		if scores_team_point and int(team_scores[killer_team]) >= TDM_KILL_LIMIT:
@@ -254,14 +301,24 @@ func _process(delta: float) -> void:
 		# Only the Host ticks down the authoritative match clock and decides match end.
 		if not _is_host():
 			return
-		time_left = maxf(0.0, time_left - delta)
+		# v0.1.8 Co-op: the clock shows elapsed survival time and never ends the match.
+		if GameConfig.is_coop():
+			time_left += delta
+		else:
+			time_left = maxf(0.0, time_left - delta)
 		timer_updated.emit(time_left)
 		_timer_sync_accum += delta
 		if _timer_sync_accum >= 1.0:
 			_timer_sync_accum = 0.0
 			_rpc_sync_timer.rpc(time_left)
-		if time_left <= 0.0:
+		if not GameConfig.is_coop() and time_left <= 0.0:
 			_rpc_end_match.rpc(_get_timer_winner(get_local_player_name()))
+		return
+
+	# v0.1.8 Co-op (solo): count survival time upward; WaveDirector ends the match.
+	if GameConfig.is_coop():
+		time_left += delta
+		timer_updated.emit(time_left)
 		return
 
 	# Solo mode: unchanged v0.1.0 behavior
@@ -314,6 +371,130 @@ func _end_match(winner_name: String) -> void:
 	else:
 		_player_won = (winner_name == get_local_player_name())
 	match_ended.emit(_winner_name, _player_won)
+
+
+# ---------------------------------------------------------------------------
+# v0.1.8 Co-op Wave Survival API (called by WaveDirector on the host / in solo)
+# ---------------------------------------------------------------------------
+
+## True in modes where combatants carry a team: Team Deathmatch and Co-op.
+func _uses_teams() -> bool:
+	return GameConfig.is_tdm() or GameConfig.is_coop()
+
+
+## Number of human operators in the multiplayer roster (a dedicated server is not in it).
+func _get_human_count() -> int:
+	var nm := get_node_or_null("/root/NetworkManager")
+	if nm == null:
+		return 1
+	var roster: Dictionary = nm.get("players")
+	return roster.size()
+
+
+## Host: publish the current wave state to every peer (and ourselves). In solo it just
+## updates the local values. Lobby clients cannot change the wave state.
+func sync_wave_state(wave_num: int, remaining: int, total: int, intermission: float, lives: int) -> void:
+	if _is_multiplayer():
+		if not _is_host():
+			return
+		_rpc_sync_wave_state.rpc(wave_num, remaining, total, intermission, lives)
+	else:
+		_apply_wave_state(wave_num, remaining, total, intermission, lives)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_sync_wave_state(wave_num: int, remaining: int, total: int, intermission: float, lives: int) -> void:
+	_apply_wave_state(wave_num, remaining, total, intermission, lives)
+
+
+func _apply_wave_state(wave_num: int, remaining: int, total: int, intermission: float, lives: int) -> void:
+	current_wave = maxi(0, wave_num)
+	enemies_remaining = maxi(0, remaining)
+	total_in_wave = maxi(0, total)
+	intermission_left = maxf(0.0, intermission)
+	squad_lives = maxi(0, lives)
+	wave_changed.emit(current_wave, enemies_remaining, total_in_wave, intermission_left, squad_lives)
+
+
+## Host: show a wave banner on every screen. In solo it just emits locally.
+func broadcast_wave_banner(title: String, subtitle: String) -> void:
+	if _is_multiplayer():
+		if not _is_host():
+			return
+		_rpc_wave_banner.rpc(title, subtitle)
+	else:
+		wave_banner.emit(title, subtitle)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_wave_banner(title: String, subtitle: String) -> void:
+	wave_banner.emit(title, subtitle)
+
+
+## Host: an operator died and wants to respawn. Spends one shared squad life and returns
+## true if the respawn is allowed. With no lives left the swarm wins: the match ends as a
+## defeat and this returns false. On a lobby client it only reports whether lives remain.
+func consume_squad_life() -> bool:
+	if _is_multiplayer() and not _is_host():
+		return squad_lives > 0
+	if squad_lives <= 0:
+		end_coop_match(false, current_wave)
+		return false
+	squad_lives -= 1
+	sync_wave_state(current_wave, enemies_remaining, total_in_wave, intermission_left, squad_lives)
+	return true
+
+
+## Host: grant extra shared squad lives (e.g. a wave-clear bonus) and sync them.
+func add_squad_life(amount: int = 1) -> void:
+	if amount <= 0:
+		return
+	if _is_multiplayer() and not _is_host():
+		return
+	squad_lives += amount
+	sync_wave_state(current_wave, enemies_remaining, total_in_wave, intermission_left, squad_lives)
+
+
+## Host: finish a Co-op match. `survived` = all COOP_MAX_WAVES cleared (Resistance wins),
+## otherwise the Biomech swarm wins. Every peer records its career best wave.
+func end_coop_match(survived: bool, wave_reached: int) -> void:
+	if not _active:
+		return
+	if _is_multiplayer():
+		if not _is_host():
+			return
+		_rpc_end_coop_match.rpc(survived, wave_reached)
+	else:
+		_apply_end_coop_match(survived, wave_reached)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_end_coop_match(survived: bool, wave_reached: int) -> void:
+	_apply_end_coop_match(survived, wave_reached)
+
+
+func _apply_end_coop_match(survived: bool, wave_reached: int) -> void:
+	if not _active:
+		return
+	_active = false
+	current_wave = maxi(current_wave, wave_reached)
+	_winner_name = "RESISTANCE SURVIVED" if survived else "BIOMECH SWARM"
+	_player_won = survived
+	var pm := get_node_or_null("/root/ProfileManager")
+	if pm != null and pm.has_method("record_coop_wave"):
+		pm.record_coop_wave(wave_reached)
+	match_ended.emit(_winner_name, _player_won)
+
+
+## Snapshot of the Co-op wave state (for HUD / late joiners).
+func get_wave_state() -> Dictionary:
+	return {
+		"wave": current_wave,
+		"remaining": enemies_remaining,
+		"total": total_in_wave,
+		"intermission": intermission_left,
+		"lives": squad_lives,
+	}
 
 
 func _sort_scoreboard_rows(a: Dictionary, b: Dictionary) -> bool:
