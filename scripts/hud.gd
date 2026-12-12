@@ -15,6 +15,14 @@ const CROSSHAIR_ADS_GAP: float = 3.0
 const CROSSHAIR_MAX_BLOOM: float = 36.0
 const KILL_FEED_MAX_ENTRIES: int = 4
 const END_SCREEN_MAX_ROWS: int = 8
+## Ammo readout colours (normal / Phase-40 heat warning / overheated).
+const AMMO_COLOR: Color = Color(0.55, 0.85, 1.0)
+const HEAT_HOT_COLOR: Color = Color(1.0, 0.62, 0.22)
+const OVERHEAT_COLOR: Color = Color(0.92, 0.12, 0.16)
+## Sniper scope overlay styling.
+const SCOPE_FRAME_COLOR: Color = Color(0.01, 0.015, 0.02, 0.97)
+const SCOPE_RETICLE_COLOR: Color = Color(0.02, 0.03, 0.04, 0.95)
+const SCOPE_ACCENT_COLOR: Color = Color(0.35, 0.9, 1.0, 0.85)
 
 var hp_bar: ProgressBar
 var armor_bar: ProgressBar
@@ -53,6 +61,11 @@ var _ch_right: ColorRect
 var _crosshair_bloom: float = 0.0
 var _crosshair_gap: float = CROSSHAIR_HIP_GAP
 var _is_ads: bool = false
+
+# Sniper scope overlay (M24) — drawn procedurally in _draw_sniper_scope()
+var _scope_root: Control
+var _scope_label: Label
+var _sniper_scoped: bool = false
 
 var _toast_timer: float = 0.0
 var _hitmarker_timer: float = 0.0
@@ -144,6 +157,7 @@ func _process(delta: float) -> void:
 			not _pause_panel.visible
 			and not _end_panel.visible
 			and not _respawn_panel.visible
+			and not _sniper_scoped
 		)
 
 
@@ -191,6 +205,9 @@ func _build_ui() -> void:
 	damage_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	damage_overlay.color = Color(0.85, 0.08, 0.08, 0)
 	add_child(damage_overlay)
+
+	# M24 sniper scope overlay (hidden until set_sniper_scope(true))
+	_build_sniper_scope()
 
 	# Dynamic 4-line tactical crosshair (ColorRect bars)
 	_crosshair_root = Control.new()
@@ -292,7 +309,7 @@ func _build_ui() -> void:
 	var ammo_box := VBoxContainer.new()
 	ammo_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	ammo_box.offset_left = -310
-	ammo_box.offset_top = -110
+	ammo_box.offset_top = -128
 	ammo_box.offset_right = -24
 	ammo_box.offset_bottom = -20
 	add_child(ammo_box)
@@ -306,11 +323,11 @@ func _build_ui() -> void:
 	ammo_label = Label.new()
 	ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ammo_label.add_theme_font_size_override("font_size", 28)
-	ammo_label.add_theme_color_override("font_color", Color(0.55, 0.85, 1.0))
+	ammo_label.add_theme_color_override("font_color", AMMO_COLOR)
 	ammo_box.add_child(ammo_label)
 
 	var hint := Label.new()
-	hint.text = "[1]AR15 [2]MP5 [3]1911 [4]RPG [G]Frag [Q]Flash [R]Reload [Tab]Scores"
+	hint.text = "[1]AR15 [2]MP5 [3]1911 [4]RPG [7]M870 [8]M24 [9]PLASMA\n[G]Frag [Q]Flash [F]Smoke [R]Reload [Tab]Scores"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.65, 0.72, 0.8))
@@ -321,6 +338,96 @@ func _build_ui() -> void:
 	_build_scoreboard_overlay()
 	_build_pause_menu()
 	_build_end_of_match_screen()
+
+
+## Full-screen M24 optic: dark outer frame around a clear circular lens, thin black duplex
+## crosshairs with a cyan centre, mil-dot rangefinder ticks, and a small monospace readout.
+## Everything is drawn in _draw_sniper_scope() so it stays crisp at any resolution.
+func _build_sniper_scope() -> void:
+	_scope_root = Control.new()
+	_scope_root.name = "SniperScope"
+	_scope_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_scope_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scope_root.visible = false
+	_scope_root.draw.connect(_draw_sniper_scope)
+	_scope_root.resized.connect(_scope_root.queue_redraw)
+	add_child(_scope_root)
+
+	var mono := SystemFont.new()
+	mono.font_names = PackedStringArray(["DejaVu Sans Mono", "Consolas", "Menlo", "monospace"])
+
+	_scope_label = Label.new()
+	_scope_label.text = "4.0x // M24 OPTIC"
+	_scope_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_scope_label.offset_left = -260
+	_scope_label.offset_right = -28
+	_scope_label.offset_top = -168
+	_scope_label.offset_bottom = -144
+	_scope_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_scope_label.add_theme_font_override("font", mono)
+	_scope_label.add_theme_font_size_override("font_size", 13)
+	_scope_label.add_theme_color_override("font_color", Color(0.45, 0.88, 1.0, 0.8))
+	_scope_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scope_root.add_child(_scope_label)
+
+
+func _draw_sniper_scope() -> void:
+	var view: Vector2 = _scope_root.size
+	if view.x <= 0.0 or view.y <= 0.0:
+		return
+	var c: Vector2 = view * 0.5
+	var r: float = minf(view.x, view.y) * 0.46  # lens radius
+
+	# Dark frame: solid side/top/bottom bands outside the lens square...
+	_scope_root.draw_rect(Rect2(0.0, 0.0, c.x - r, view.y), SCOPE_FRAME_COLOR)
+	_scope_root.draw_rect(Rect2(c.x + r, 0.0, view.x - (c.x + r), view.y), SCOPE_FRAME_COLOR)
+	_scope_root.draw_rect(Rect2(c.x - r, 0.0, r * 2.0, c.y - r), SCOPE_FRAME_COLOR)
+	_scope_root.draw_rect(Rect2(c.x - r, c.y + r, r * 2.0, view.y - (c.y + r)), SCOPE_FRAME_COLOR)
+	# ...plus a thick ring that fills the corners between the circle and that square.
+	var ring_w: float = r * 0.5
+	_scope_root.draw_arc(c, r + ring_w * 0.5 - 1.0, 0.0, TAU, 160, SCOPE_FRAME_COLOR, ring_w, true)
+	# Lens edge: soft vignette band + thin cyan rim.
+	_scope_root.draw_arc(c, r - 10.0, 0.0, TAU, 160, Color(0.0, 0.0, 0.0, 0.35), 20.0, true)
+	_scope_root.draw_arc(c, r, 0.0, TAU, 160, Color(0.35, 0.9, 1.0, 0.35), 1.5, true)
+
+	# Duplex reticle: heavy outer posts, thin precision lines toward the centre.
+	var inner: float = r * 0.42
+	var post_w: float = 4.0
+	_scope_root.draw_line(Vector2(c.x - r, c.y), Vector2(c.x - inner, c.y), SCOPE_RETICLE_COLOR, post_w)
+	_scope_root.draw_line(Vector2(c.x + inner, c.y), Vector2(c.x + r, c.y), SCOPE_RETICLE_COLOR, post_w)
+	_scope_root.draw_line(Vector2(c.x, c.y + inner), Vector2(c.x, c.y + r), SCOPE_RETICLE_COLOR, post_w)
+	_scope_root.draw_line(Vector2(c.x, c.y - r), Vector2(c.x, c.y - inner), SCOPE_RETICLE_COLOR, post_w)
+	_scope_root.draw_line(Vector2(c.x - inner, c.y), Vector2(c.x + inner, c.y), SCOPE_RETICLE_COLOR, 1.0)
+	_scope_root.draw_line(Vector2(c.x, c.y - inner), Vector2(c.x, c.y + inner), SCOPE_RETICLE_COLOR, 1.0)
+
+	# Rangefinder (mil-dot) ticks along both thin lines; every 2nd tick is longer.
+	var step: float = inner / 5.0
+	for i in range(1, 5):
+		var d: float = step * float(i)
+		var tick: float = 7.0 if i % 2 == 0 else 4.0
+		for sgn: float in [-1.0, 1.0]:
+			_scope_root.draw_line(Vector2(c.x + d * sgn, c.y - tick), Vector2(c.x + d * sgn, c.y + tick), SCOPE_RETICLE_COLOR, 1.0)
+			_scope_root.draw_line(Vector2(c.x - tick, c.y + d * sgn), Vector2(c.x + tick, c.y + d * sgn), SCOPE_RETICLE_COLOR, 1.0)
+
+	# Bullet-drop holdover chevrons below centre (cyan accent).
+	for j in range(1, 3):
+		var y: float = c.y + step * (float(j) + 0.5)
+		var half: float = 5.0 + 2.0 * float(j)
+		_scope_root.draw_line(Vector2(c.x - half, y), Vector2(c.x + half, y), SCOPE_ACCENT_COLOR, 1.0)
+
+	# Crisp cyan centre: tiny cross + dot.
+	_scope_root.draw_line(Vector2(c.x - 6.0, c.y), Vector2(c.x + 6.0, c.y), SCOPE_ACCENT_COLOR, 1.0)
+	_scope_root.draw_line(Vector2(c.x, c.y - 6.0), Vector2(c.x, c.y + 6.0), SCOPE_ACCENT_COLOR, 1.0)
+	_scope_root.draw_circle(c, 1.5, SCOPE_ACCENT_COLOR)
+
+
+## Called by player.gd when the M24 scope is raised / lowered.
+func set_sniper_scope(is_scoped: bool) -> void:
+	_sniper_scoped = is_scoped
+	if _scope_root != null:
+		_scope_root.visible = is_scoped
+		if is_scoped:
+			_scope_root.queue_redraw()
 
 
 func _build_match_bar() -> void:
@@ -758,6 +865,17 @@ func update_vitals(hp: float, armor: float) -> void:
 
 func update_weapon(weapon_name: String, mag: int, reserve: int, is_reloading: bool) -> void:
 	weapon_label.text = weapon_name
+	if weapon_name == "PHASE-40 PLASMA":
+		# Plasma contract (weapon_manager.gd): mag = heat %, is_reloading = overheated.
+		if is_reloading:
+			ammo_label.text = "OVERHEATED"
+			ammo_label.add_theme_color_override("font_color", OVERHEAT_COLOR)
+		else:
+			ammo_label.text = "HEAT: %d%%" % mag
+			var heat_t: float = clampf((float(mag) - 50.0) / 50.0, 0.0, 1.0)
+			ammo_label.add_theme_color_override("font_color", AMMO_COLOR.lerp(HEAT_HOT_COLOR, heat_t))
+		return
+	ammo_label.add_theme_color_override("font_color", AMMO_COLOR)
 	if is_reloading:
 		ammo_label.text = "RELOADING..."
 	else:

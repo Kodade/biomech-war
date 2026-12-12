@@ -11,6 +11,11 @@ const SPRINT_SPEED: float = 9.2
 const CROUCH_SPEED: float = 3.6
 const JUMP_VELOCITY: float = 5.4
 const MOUSE_SENSITIVITY: float = 0.0022
+## Camera field of view per aim state, plus the mouse slow-down while looking through the M24 scope.
+const HIP_FOV: float = 78.0
+const ADS_FOV: float = 56.0
+const SCOPED_FOV: float = 22.0
+const SCOPED_SENSITIVITY_MULT: float = 0.35
 const RESPAWN_DELAY: float = 3.0
 const NET_SYNC_INTERVAL: float = 0.05  # ~20 Hz transform sync in multiplayer
 const REMOTE_HEAD_HEIGHT: float = 1.62
@@ -43,6 +48,7 @@ var _respawn_timer: float = 0.0
 var _last_killer_name: String = "BIOMECH"
 var _paused: bool = false
 var _match_ended: bool = false
+var _is_scoped: bool = false  # true while ADS through the M24 Sniper scope
 
 # Remote-player visual rig & network interpolation state (Milestone 5B)
 var _remote_rig: CharacterRigScript = null
@@ -161,7 +167,7 @@ func _build_player_nodes() -> void:
 	add_child(head_pivot)
 
 	camera = Camera3D.new()
-	camera.fov = 78.0
+	camera.fov = HIP_FOV
 	head_pivot.add_child(camera)
 
 	weapon_manager = Node3D.new()
@@ -175,6 +181,7 @@ func _build_player_nodes() -> void:
 	weapon_manager.weapon_updated.connect(hud.update_weapon)
 	weapon_manager.hit_confirmed.connect(hud.show_hitmarker)
 	weapon_manager.weapon_fired.connect(hud.bloom_crosshair)
+	weapon_manager.scope_toggled.connect(_on_scope_toggled)
 	hud.resume_requested.connect(_on_resume_requested)
 	weapon_manager.setup(camera, self)
 	_last_attack_weapon = weapon_manager.get_current_weapon_name()
@@ -257,6 +264,16 @@ func _add_fp_forearm(hand_pos: Vector3, elbow_pos: Vector3, radius: float,
 		var led := BoxMesh.new()
 		led.size = Vector3(0.018, 0.008, 0.03)
 		_fp_part(arm, led, Vector3(0, radius * 1.2, -0.06), Vector3.ZERO, led_mat)
+
+
+## M24 scope on/off: show the HUD optic overlay and hide the first-person sleeves.
+## (weapon_manager hides its own viewmodel; FOV + mouse sensitivity react in the input/physics code.)
+func _on_scope_toggled(scoped: bool) -> void:
+	_is_scoped = scoped
+	if hud != null:
+		hud.set_sniper_scope(scoped)
+	if _fp_sleeves != null:
+		_fp_sleeves.visible = not scoped and not _dead
 
 
 func _fp_part(parent: Node3D, mesh: Mesh, pos: Vector3, rot: Vector3, mat: Material) -> void:
@@ -406,8 +423,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		if not _dead and not _paused and not _match_ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
-			head_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
+			var sens: float = MOUSE_SENSITIVITY * (SCOPED_SENSITIVITY_MULT if _is_scoped else 1.0)
+			rotate_y(-event.relative.x * sens)
+			head_pivot.rotate_x(-event.relative.y * sens)
 			head_pivot.rotation.x = clampf(head_pivot.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if not _match_ended:
@@ -435,8 +453,8 @@ func _physics_process(delta: float) -> void:
 	# Smooth camera height for crouch & FOV for ADS
 	var target_eye_y := 1.05 if crouching else 1.6
 	head_pivot.position.y = lerp(head_pivot.position.y, target_eye_y, delta * 12.0)
-	var target_fov := 56.0 if is_ads else 78.0
-	camera.fov = lerp(camera.fov, target_fov, delta * 12.0)
+	var target_fov: float = SCOPED_FOV if _is_scoped else (ADS_FOV if is_ads else HIP_FOV)
+	camera.fov = lerpf(camera.fov, target_fov, delta * 12.0)
 	hud.set_ads(is_ads)
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
@@ -551,6 +569,7 @@ func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = 
 	velocity = Vector3.ZERO
 
 	if weapon_manager != null:
+		weapon_manager.clear_scope()
 		weapon_manager.set_process(false)
 		weapon_manager.visible = false
 	if _fp_sleeves != null:
@@ -641,6 +660,8 @@ func _set_paused(paused: bool) -> void:
 	if hud != null:
 		hud.show_pause_menu(_paused)
 	if weapon_manager != null:
+		if _paused:
+			weapon_manager.clear_scope()
 		weapon_manager.set_process(not _paused and not _dead and not _match_ended)
 	if _paused:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -662,6 +683,7 @@ func _on_match_ended(winner_name: String, player_won: bool) -> void:
 		get_tree().paused = false
 	velocity = Vector3.ZERO
 	if weapon_manager != null:
+		weapon_manager.clear_scope()
 		weapon_manager.set_process(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if hud != null:
@@ -719,7 +741,7 @@ func collect_pickup(pickup_type: String) -> bool:
 			collected = true
 		"rpg":
 			weapon_manager.grant_rpg()
-			hud.show_toast("RPG-7 ACQUIRED!")
+			hud.show_toast("POWER WEAPONS ACQUIRED (RPG-7 + PHASE-40 PLASMA)!")
 			collected = true
 		"ammo":
 			weapon_manager.resupply_ammo()

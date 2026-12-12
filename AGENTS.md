@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.1.4** — 4 Arena Maps (Sector 7 Ruins, Foundry 09, Sub-Level Bio-Vault, Deadlock Bridge), Synced Map Selector, ENet Multiplayer, S7-XXXX Room Codes, and Desktop Exports (Godot 4.3–4.7+, GDScript).
+Status: **v0.1.5** — 4 Arena Maps, 10 Weapon/Tactical Classes (AR-15, MP5, M870 Shotgun, M24 Sniper, 1911 .45, RPG-7, Phase-40 Plasma, Frag, Flashbang, Smoke), ENet Multiplayer, S7-XXXX Room Codes, and Desktop Exports (Godot 4.3–4.7+, GDScript).
 
 ## Key documents
 

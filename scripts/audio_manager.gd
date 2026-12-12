@@ -96,6 +96,12 @@ func play_gunshot(weapon_name: String) -> void:
 			_play_2d("gun_1911", -1.0, _jitter(0.03))
 		"RPG-7", "RPG":
 			_play_2d("gun_rpg", 0.0, _jitter(0.02))
+		"M870 SHOTGUN":
+			_play_2d("gun_shotgun", 0.0, _jitter(0.03))
+		"M24 SNIPER":
+			_play_2d("gun_sniper", 0.5, _jitter(0.02))
+		"PHASE-40 PLASMA":
+			_play_2d("gun_plasma", -1.5, _jitter(0.03))
 		_:
 			# Unknown weapon: fall back to a generic rifle shot.
 			_play_2d("gun_ar15", -3.0, _jitter(0.05))
@@ -136,6 +142,14 @@ func play_flashbang(intensity: float = 1.0) -> void:
 	if amount > 0.01:
 		# linear_to_db converts a 0..1 loudness into decibels (1.0 -> 0 dB).
 		_play_2d("flash_ring", -6.0 + linear_to_db(amount), 1.0)
+
+
+## Smoke grenade pressurized gas hiss. Plays in 3D when a world position is given.
+func play_smoke_hiss(pos: Vector3 = Vector3.ZERO) -> void:
+	if pos == Vector3.ZERO:
+		_play_2d("smoke_hiss", -3.0, _jitter(0.04))
+	else:
+		_play_3d("smoke_hiss", pos, 3.0, _jitter(0.04))
 
 
 ## Bullet striking body armor. broke = true adds a metallic shatter on top.
@@ -264,6 +278,10 @@ func _build_all_clips() -> void:
 	_clips["gun_mp5"] = [_make_mp5(), _make_mp5()]
 	_clips["gun_1911"] = [_make_1911(), _make_1911()]
 	_clips["gun_rpg"] = [_make_rpg()]
+	_clips["gun_shotgun"] = [_make_shotgun(), _make_shotgun()]
+	_clips["gun_sniper"] = [_make_sniper(), _make_sniper()]
+	_clips["gun_plasma"] = [_make_plasma(), _make_plasma()]
+	_clips["smoke_hiss"] = [_make_smoke_hiss(), _make_smoke_hiss()]
 	_clips["reload"] = [_make_reload()]
 	_clips["empty_click"] = [_make_empty_click()]
 	_clips["hit_body"] = [_make_hit_body()]
@@ -319,6 +337,61 @@ func _make_rpg() -> AudioStreamWAV:
 	_add_whoosh(b, 0.03, 1.35, 0.7, 4500.0, 700.0, 0.06, 0.45)   # rocket motor
 	_add_noise(b, 0.05, 1.3, 0.15, 0.4, 300.0, 40.0, 0.05)       # low rumble
 	return _to_wav(b, 0.95, 2.0)
+
+
+## M870 Tactical Shotgun: heavy wide-band 12-gauge boom + metallic pump-rack click tail.
+func _make_shotgun() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.85)
+	_add_noise(b, 0.0, 0.06, 1.0, 0.012, 9000.0, 1400.0)            # sharp wide-band blast transient
+	_add_noise(b, 0.0, 0.36, 1.15, 0.075, 2800.0, 90.0)             # heavy wide-band shotgun boom
+	_add_tone(b, 0.0, 0.42, 115.0, 36.0, 0.055, 1.2, 0.0008, 0.14)  # deep chest-thumping sub punch
+	_add_noise(b, 0.02, 0.65, 0.28, 0.18, 950.0, 55.0, 0.01)        # ruins reverberation tail
+	# Subtle metallic pump-rack "chk-chk" tail after the blast clears
+	_add_noise(b, 0.34, 0.04, 0.28, 0.009, 6500.0, 1800.0)
+	_add_metal(b, 0.34, 0.09, 1650.0, 0.22, 0.018)                  # pump back
+	_add_noise(b, 0.48, 0.04, 0.34, 0.010, 5800.0, 1400.0)
+	_add_metal(b, 0.48, 0.11, 1320.0, 0.28, 0.022)                  # pump forward lock
+	return _to_wav(b, 0.98, 3.2)
+
+
+## M24 Precision Sniper Rifle: sharp supersonic crack + deep resonant thump + canyon echo.
+func _make_sniper() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(1.15)
+	_add_noise(b, 0.0, 0.055, 1.2, 0.008, 10800.0, 3000.0)          # piercing supersonic crack
+	_add_noise(b, 0.0, 0.32, 0.95, 0.055, 3400.0, 180.0)            # high-pressure muzzle bark
+	_add_tone(b, 0.0, 0.48, 140.0, 40.0, 0.045, 1.15, 0.0005, 0.14) # deep resonant rifle thump
+	_add_metal(b, 0.0, 0.12, 2100.0, 0.18, 0.025)                   # crisp receiver ring
+	_add_noise(b, 0.03, 1.08, 0.30, 0.34, 1400.0, 90.0, 0.015)      # long Sector 7 echo tail
+	return _to_wav(b, 0.98, 2.8)
+
+
+## Phase-40 Plasma Rifle: Terminator-style high-energy descending plasma zap + sub-bass pulse.
+func _make_plasma() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.48)
+	# Primary high-energy descending sci-fi plasma sweep
+	_add_tone(b, 0.0, 0.34, 2400.0, 260.0, 0.048, 0.95, 0.001, 0.095)
+	# Bright harmonic overtone sweep for futuristic metallic zing
+	_add_tone(b, 0.0, 0.26, 4800.0, 540.0, 0.036, 0.45, 0.0006, 0.065)
+	# Crisp ionized electric crackle transient at muzzle discharge
+	_add_noise(b, 0.0, 0.12, 0.72, 0.022, 9200.0, 2400.0, 0.0004)
+	# Punchy sub-bass containment pulse underneath the zap
+	_add_tone(b, 0.0, 0.32, 150.0, 44.0, 0.04, 1.05, 0.001, 0.09)
+	# Faint decaying energy tail
+	_add_noise(b, 0.04, 0.40, 0.18, 0.12, 2600.0, 600.0, 0.01)
+	return _to_wav(b, 0.94, 2.4)
+
+
+## Smoke Canister Hiss: pressurized pin pop followed by sustained filtered white-noise hiss.
+func _make_smoke_hiss() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(2.4)
+	# Initial pressurized valve pop
+	_add_noise(b, 0.0, 0.08, 0.85, 0.018, 5200.0, 600.0, 0.001)
+	_add_metal(b, 0.0, 0.09, 2200.0, 0.30, 0.02)
+	# Sustained pressurized gas hiss (band-passed white noise with slow decay)
+	_add_noise(b, 0.03, 2.35, 0.95, 0.95, 5800.0, 1100.0, 0.08)
+	# Turbulent mid-frequency rush that tapers off smoothly
+	_add_whoosh(b, 0.05, 2.25, 0.55, 3800.0, 1200.0, 0.12, 0.85)
+	return _to_wav(b, 0.82, 1.4)
 
 
 ## Reload: "click" (mag out) ... "clack" (mag seated, slightly heavier).

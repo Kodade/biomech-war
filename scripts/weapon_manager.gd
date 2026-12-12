@@ -1,15 +1,43 @@
 extends Node3D
-## Manages all 6 weapon & tactical slots for BioMech War:
-## [1] AR-15, [2] MP5, [3] 1911 .45, [4] RPG, [5] Frag Grenade, [6] Flashbang.
+## Manages all weapon & tactical slots for BioMech War:
+## [1] AR-15, [2] MP5, [3] 1911 .45, [4] RPG, [5] Frag Grenade, [6] Flashbang,
+## [7] M870 Shotgun, [8] M24 Sniper, [9] Phase-40 Plasma, [0]/[F] Smoke Grenade (slot 10).
 
 const RocketScript := preload("res://scripts/projectile_rocket.gd")
 const GrenadeScript := preload("res://scripts/projectile_grenade.gd")
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
 const WeaponModelsScript := preload("res://scripts/weapon_models.gd")
 
+## v0.1.5 projectiles are owned by a parallel branch (V015-A). They are loaded at runtime
+## with ResourceLoader.exists() + load() so this script still compiles and boots cleanly
+## before those files are merged (plasma falls back to a hitscan bolt, smoke is skipped).
+const PLASMA_PROJECTILE_PATH: String = "res://scripts/projectile_plasma.gd"
+const SMOKE_PROJECTILE_PATH: String = "res://scripts/projectile_smoke.gd"
+
+## Slot numbers for the v0.1.5 arsenal (slot 10 is bound to the [0] key).
+const SLOT_SHOTGUN: int = 7
+const SLOT_SNIPER: int = 8
+const SLOT_PLASMA: int = 9
+const SLOT_SMOKE: int = 10
+
+## Phase-40 heat model: each bolt adds heat; the gun vents ~28% per second while the
+## trigger rests. Hitting 100% locks the weapon for OVERHEAT_TIME seconds.
+const PLASMA_HEAT_PER_SHOT: float = 7.5
+const PLASMA_COOL_RATE: float = 28.0
+const PLASMA_COOL_DELAY: float = 0.25   # brief pause after the last shot before venting starts
+const PLASMA_OVERHEAT_TIME: float = 2.2
+
+## Shotgun pellets deal full damage up close and fall off linearly with distance.
+const SHOTGUN_FULL_DMG_RANGE: float = 8.0
+const SHOTGUN_MIN_DMG_RANGE: float = 30.0
+const SHOTGUN_MIN_DMG_MULT: float = 0.4
+const SHOTGUN_MAX_RANGE: float = 45.0
+
 signal weapon_updated(weapon_name: String, mag: int, reserve: int, is_reloading: bool)
 signal hit_confirmed(is_headshot: bool)
 signal weapon_fired(recoil_amount: float)
+## Emitted when ADS starts/stops on a weapon with "scoped": true (the M24 Sniper).
+signal scope_toggled(is_scoped: bool)
 
 var camera: Camera3D
 var owner_player: CharacterBody3D
@@ -112,7 +140,87 @@ var weapons: Dictionary = {
 		"hip_pos": Vector3(0.24, -0.22, -0.40),
 		"ads_pos": Vector3(0.14, -0.16, -0.34),
 	},
+	# --- v0.1.5 arsenal -------------------------------------------------------
+	7: {
+		"name": "M870 SHOTGUN",
+		"type": "shotgun",
+		"auto": false,
+		"damage": 14.0,            # per pellet: 8 x 14 = 112 max up close
+		"pellets": 8,
+		"spread_deg": 4.2,
+		"fire_rate": 0.85,         # pump cycle
+		"mag_size": 6,
+		"mag": 6,
+		"reserve": 24,
+		"reload_time": 2.2,
+		"recoil": 0.05,
+		"unlocked": true,
+		"model_id": "shotgun_m870",
+		"hip_pos": Vector3(0.25, -0.21, -0.46),
+		"ads_pos": Vector3(0.0, -0.074, -0.30),
+	},
+	8: {
+		"name": "M24 SNIPER",
+		"type": "hitscan",
+		"auto": false,
+		"damage": 85.0,            # headshots double to 170 (one-shot kill)
+		"fire_rate": 1.25,         # bolt cycle
+		"mag_size": 5,
+		"mag": 5,
+		"reserve": 20,
+		"reload_time": 2.6,
+		"recoil": 0.055,
+		"scoped": true,
+		"hip_spread_deg": 2.5,     # unscoped shots wander; scope in for pinpoint accuracy
+		"unlocked": true,
+		"model_id": "sniper_m24",
+		"hip_pos": Vector3(0.25, -0.21, -0.48),
+		"ads_pos": Vector3(0.0, -0.086, -0.30),
+	},
+	9: {
+		"name": "PHASE-40 PLASMA",
+		"type": "plasma",
+		"auto": true,
+		"damage": 24.0,
+		"fire_rate": 60.0 / 420.0,
+		"projectile_speed": 72.0,
+		"mag_size": 100,           # heat gauge, not a magazine
+		"mag": 0,
+		"reserve": 100,
+		"reload_time": 0.0,
+		"recoil": 0.014,
+		"heat": 0.0,
+		"overheated": false,
+		"unlocked": false,         # granted with the RPG by the contested Power Crate
+		"model_id": "plasma_rifle",
+		"hip_pos": Vector3(0.25, -0.21, -0.45),
+		"ads_pos": Vector3(0.0, -0.078, -0.28),
+	},
+	10: {
+		"name": "SMOKE GRENADE",
+		"type": "smoke",
+		"auto": false,
+		"damage": 0.0,
+		"fire_rate": 0.9,
+		"mag_size": 1,
+		"mag": 1,
+		"reserve": 0,
+		"reload_time": 0.4,
+		"recoil": 0.01,
+		"unlocked": true,
+		"model_id": "smoke",
+		"hip_pos": Vector3(0.24, -0.22, -0.40),
+		"ads_pos": Vector3(0.14, -0.16, -0.34),
+	},
 }
+
+## Slot -> InputMap action. Slot 10 (Smoke) lives on the [0] key.
+const SLOT_ACTIONS: Dictionary = {
+	1: "slot_1", 2: "slot_2", 3: "slot_3", 4: "slot_4", 5: "slot_5",
+	6: "slot_6", 7: "slot_7", 8: "slot_8", 9: "slot_9", 10: "slot_0",
+}
+## Starting-primary choice from the Start Menu -> slot number.
+const STARTING_PRIMARY_SLOTS: Dictionary = {"AR-15": 1, "MP5": 2, "M870": 7, "M24": 8}
 
 var current_slot: int = 1
 var _cooldown: float = 0.0
@@ -127,17 +235,25 @@ var _base_pos: Vector3 = Vector3(0.24, -0.20, -0.44)
 var _recoil_offset: Vector3 = Vector3.ZERO
 var _recoil_rot: Vector3 = Vector3.ZERO
 var _reload_blend: float = 0.0
+var _is_scoped: bool = false
+var _plasma_cool_delay: float = 0.0
+var _plasma_heat_shown: int = -1
+var _plasma_script: Script = null
+var _smoke_script: Script = null
 
 
 func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	camera = p_camera
 	owner_player = p_player
 
-	# Equip the player's chosen starting primary
-	if GameConfig.starting_primary == "MP5":
-		current_slot = 2
-	else:
-		current_slot = 1
+	# Equip the player's chosen starting primary (AR-15 / MP5 / M870 / M24)
+	current_slot = int(STARTING_PRIMARY_SLOTS.get(GameConfig.starting_primary, 1))
+
+	# Optional v0.1.5 projectile scripts (see PLASMA_PROJECTILE_PATH note above)
+	if ResourceLoader.exists(PLASMA_PROJECTILE_PATH):
+		_plasma_script = load(PLASMA_PROJECTILE_PATH) as Script
+	if ResourceLoader.exists(SMOKE_PROJECTILE_PATH):
+		_smoke_script = load(SMOKE_PROJECTILE_PATH) as Script
 
 	# Container node that holds the active multi-part weapon model (or .glb override)
 	_viewmodel_root = Node3D.new()
@@ -187,6 +303,11 @@ func _process(delta: float) -> void:
 	position = _base_pos + reload_pos + _recoil_offset
 	rotation = reload_rot + _recoil_rot
 
+	# Sniper scope: holding ADS on a "scoped" weapon swaps to the full-screen optic overlay
+	var cur: Dictionary = weapons[current_slot]
+	_set_scoped(is_ads and bool(cur.get("scoped", false)))
+
+	_update_plasma_heat(delta)
 	_handle_slot_keys()
 	_handle_quick_throws()
 	_handle_reload()
@@ -194,9 +315,45 @@ func _process(delta: float) -> void:
 
 
 func _handle_slot_keys() -> void:
-	for slot in range(1, 7):
-		if Input.is_action_just_pressed("slot_%d" % slot):
+	for slot: int in SLOT_ACTIONS:
+		if Input.is_action_just_pressed(String(SLOT_ACTIONS[slot])):
 			switch_slot(slot)
+
+
+## Shows/hides the sniper scope. The viewmodel is hidden while scoped so the overlay is clean.
+func _set_scoped(scoped: bool) -> void:
+	if scoped == _is_scoped:
+		return
+	_is_scoped = scoped
+	if _viewmodel_root != null:
+		_viewmodel_root.visible = not scoped
+	scope_toggled.emit(scoped)
+
+
+## Force the scope off (called by player.gd on death / pause / match end, when this node
+## stops processing and would otherwise leave the overlay stuck on screen).
+func clear_scope() -> void:
+	_set_scoped(false)
+
+
+func is_scoped() -> bool:
+	return _is_scoped
+
+
+## Vents Phase-40 heat over time and refreshes the HUD gauge when the whole-percent value changes.
+func _update_plasma_heat(delta: float) -> void:
+	var p: Dictionary = weapons[SLOT_PLASMA]
+	var heat: float = float(p["heat"])
+	if heat > 0.0:
+		if _plasma_cool_delay > 0.0:
+			_plasma_cool_delay -= delta
+		else:
+			heat = maxf(0.0, heat - PLASMA_COOL_RATE * delta)
+			p["heat"] = heat
+	if current_slot == SLOT_PLASMA:
+		var shown: int = int(ceil(heat))
+		if shown != _plasma_heat_shown:
+			_emit_state()
 
 
 func switch_slot(slot: int) -> void:
@@ -209,6 +366,7 @@ func switch_slot(slot: int) -> void:
 		return
 	_reloading = false
 	current_slot = slot
+	_set_scoped(false)
 	_refresh_viewmodel()
 	_emit_state()
 
@@ -224,13 +382,18 @@ func _handle_quick_throws() -> void:
 		weapons[6]["mag"] -= 1
 		if current_slot == 6:
 			_emit_state()
+	elif Input.is_action_just_pressed("quick_smoke") and weapons[SLOT_SMOKE]["mag"] > 0:
+		if _throw_smoke():
+			weapons[SLOT_SMOKE]["mag"] -= 1
+			if current_slot == SLOT_SMOKE:
+				_emit_state()
 
 
 func _handle_reload() -> void:
 	if not Input.is_action_just_pressed("reload") or _reloading:
 		return
 	var w: Dictionary = weapons[current_slot]
-	if w["type"] in ["frag", "flash"]:
+	if w["type"] in ["frag", "flash", "smoke", "plasma"]:
 		return
 	if w["mag"] >= w["mag_size"] or w["reserve"] <= 0:
 		return
@@ -268,12 +431,19 @@ func _handle_firing() -> void:
 	var trigger := Input.is_action_pressed("fire") if w["auto"] else Input.is_action_just_pressed("fire")
 	if not trigger:
 		return
+	if w["type"] == "plasma":
+		_fire_plasma(w)
+		return
 	if w["mag"] <= 0:
 		# Play dry-fire click only on fresh trigger press so automatic weapons don't spam audio
 		if Input.is_action_just_pressed("fire"):
 			var am_empty := get_node_or_null("/root/AudioManager")
 			if am_empty != null:
 				am_empty.play_empty_click()
+		return
+
+	# Smoke needs its V015-A projectile script; don't burn the grenade if it isn't loaded yet.
+	if w["type"] == "smoke" and _smoke_script == null:
 		return
 
 	w["mag"] -= 1
@@ -299,7 +469,13 @@ func _handle_firing() -> void:
 			_trigger_muzzle_flash()
 			if am != null:
 				am.play_gunshot(w["name"])
-			_fire_hitscan(w["damage"], w["name"])
+			var spread: float = 0.0 if _is_scoped else float(w.get("hip_spread_deg", 0.0))
+			_fire_hitscan(w["damage"], w["name"], spread)
+		"shotgun":
+			_trigger_muzzle_flash()
+			if am != null:
+				am.play_gunshot(w["name"])
+			_fire_shotgun(w)
 		"rocket":
 			if am != null:
 				am.play_gunshot(w["name"])
@@ -308,8 +484,130 @@ func _handle_firing() -> void:
 			_throw_grenade(false)
 		"flash":
 			_throw_grenade(true)
+		"smoke":
+			_throw_smoke()
 
 	_emit_state()
+
+
+## Phase-40 Plasma: no magazine — every bolt adds heat; at 100% the rifle overheats and
+## locks for PLASMA_OVERHEAT_TIME seconds (node-owned Timer, same pattern as reloads).
+func _fire_plasma(w: Dictionary) -> void:
+	if bool(w["overheated"]):
+		if Input.is_action_just_pressed("fire"):
+			var am_hot := get_node_or_null("/root/AudioManager")
+			if am_hot != null:
+				am_hot.play_empty_click()
+		return
+
+	_cooldown = float(w["fire_rate"])
+	_plasma_cool_delay = PLASMA_COOL_DELAY
+	w["heat"] = minf(100.0, float(w["heat"]) + PLASMA_HEAT_PER_SHOT)
+
+	var ads_held: bool = Input.is_action_pressed("ads")
+	var recoil_amount: float = float(w["recoil"]) * (0.55 if ads_held else 1.0)
+	_recoil_offset.z += 0.04
+	_recoil_offset.y += 0.008
+	_recoil_rot.x += clamp(recoil_amount * 7.5, 0.05, 0.2)
+	_recoil_rot.z += randf_range(-0.02, 0.02)
+	if owner_player and owner_player.has_method("apply_recoil"):
+		owner_player.apply_recoil(recoil_amount)
+	weapon_fired.emit(recoil_amount)
+
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null:
+		am.play_gunshot(w["name"])
+	_spawn_plasma_bolt(w)
+
+	if float(w["heat"]) >= 100.0:
+		w["overheated"] = true
+		var vent_timer := Timer.new()
+		vent_timer.one_shot = true
+		vent_timer.wait_time = PLASMA_OVERHEAT_TIME
+		vent_timer.autostart = true
+		vent_timer.timeout.connect(_finish_overheat.bind(vent_timer))
+		add_child(vent_timer)
+		_plasma_cool_delay = 0.0  # vent immediately while locked out
+	_emit_state()
+
+
+func _finish_overheat(vent_timer: Timer) -> void:
+	vent_timer.queue_free()
+	weapons[SLOT_PLASMA]["overheated"] = false
+	if current_slot == SLOT_PLASMA:
+		_emit_state()
+
+
+func _spawn_plasma_bolt(w: Dictionary) -> void:
+	var weapon_name: String = String(w["name"])
+	if owner_player != null and owner_player.has_method("set_last_attack_context"):
+		owner_player.set_last_attack_context(weapon_name, false)
+	if _plasma_script == null:
+		# V015-A not merged yet: behave as a hitscan energy rifle so the slot is still usable.
+		_fire_hitscan(float(w["damage"]), weapon_name, 0.6)
+		return
+	var dir: Vector3 = -camera.global_transform.basis.z
+	var bolt := Area3D.new()
+	bolt.set_script(_plasma_script)
+	bolt.set("direction", dir)
+	bolt.set("speed", float(w.get("projectile_speed", 72.0)))
+	bolt.set("damage", float(w["damage"]))
+	bolt.set("shooter", owner_player)
+	bolt.set("weapon_name", weapon_name)
+	get_tree().current_scene.add_child(bolt)
+	var spawn_pos: Vector3 = camera.global_position + dir * 0.9
+	var muzzle_pos: Vector3 = _get_muzzle_world_position()
+	if _active_muzzle != null and muzzle_pos.distance_to(camera.global_position) < 2.0:
+		spawn_pos = muzzle_pos + dir * 0.15
+	bolt.global_position = spawn_pos
+
+
+## Throws a smoke grenade. Returns false (nothing consumed) if the smoke script isn't loaded.
+func _throw_smoke() -> bool:
+	if _smoke_script == null:
+		return false
+	var can := RigidBody3D.new()
+	can.set_script(_smoke_script)
+	can.set("fuse_time", 1.2)
+	can.set("cloud_radius", 6.0)
+	can.set("cloud_duration", 14.0)
+	can.set("thrower", owner_player)
+	get_tree().current_scene.add_child(can)
+	var forward := -camera.global_transform.basis.z
+	can.global_position = camera.global_position + forward * 0.9
+	can.linear_velocity = forward * 15.0 + Vector3(0, 4.5, 0)
+	return true
+
+
+## M870: fires `pellets` hitscan rays in a cone. Damage falls off with distance, and hit
+## feedback (hitmarker + sound) is aggregated so one blast = one hitmarker.
+func _fire_shotgun(w: Dictionary) -> void:
+	var pellets: int = int(w.get("pellets", 8))
+	var spread: float = float(w.get("spread_deg", 4.2)) * (0.75 if Input.is_action_pressed("ads") else 1.0)
+	var any_hit: bool = false
+	var any_head: bool = false
+	for i in range(pellets):
+		var result: int = _fire_hitscan(float(w["damage"]), String(w["name"]), spread, false, true)
+		if result > 0:
+			any_hit = true
+		if result == 2:
+			any_head = true
+	if any_hit:
+		hit_confirmed.emit(any_head)
+		var am := get_node_or_null("/root/AudioManager")
+		if am != null:
+			am.play_hitmarker(any_head)
+
+
+## Rotates the camera's forward vector by a random angle inside a cone of `spread_deg`.
+func _spread_direction(forward: Vector3, spread_deg: float) -> Vector3:
+	if spread_deg <= 0.0:
+		return forward
+	var cam_basis: Basis = camera.global_transform.basis
+	var angle: float = deg_to_rad(spread_deg) * sqrt(randf())  # uniform over the disc
+	var theta: float = randf() * TAU
+	var offset: Vector3 = cam_basis.x * cos(theta) + cam_basis.y * sin(theta)
+	return (forward + offset * tan(angle)).normalized()
 
 
 func _trigger_muzzle_flash() -> void:
@@ -339,11 +637,17 @@ func _sync_muzzle_light_position() -> void:
 		_muzzle_light.position = Vector3(0.0, 0.04, -0.45)
 
 
-func _fire_hitscan(damage: float, weapon_name: String) -> void:
+## Traces one hitscan ray from the camera. `spread_deg` adds random cone inaccuracy.
+## When `pellet_mode` is true (shotgun), damage falls off with distance and hit feedback is
+## NOT emitted here — the caller aggregates it. Returns 0 = miss, 1 = body hit, 2 = headshot.
+func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
+		emit_feedback: bool = true, pellet_mode: bool = false) -> int:
 	var space := get_world_3d().direct_space_state
 	var origin := camera.global_position
-	var forward := -camera.global_transform.basis.z
-	var target_point := origin + forward * 160.0
+	var forward := _spread_direction(-camera.global_transform.basis.z, spread_deg)
+	var max_range: float = SHOTGUN_MAX_RANGE if pellet_mode else 160.0
+	var target_point := origin + forward * max_range
+	var result: int = 0
 
 	var query := PhysicsRayQueryParameters3D.create(origin, target_point)
 	query.exclude = [owner_player]
@@ -357,7 +661,11 @@ func _fire_hitscan(damage: float, weapon_name: String) -> void:
 		var hit_normal: Vector3 = hit.get("normal", Vector3.UP)
 		var collider: Object = hit["collider"]
 		var is_metal := false
-		var am := get_node_or_null("/root/AudioManager")
+		var am: Node = get_node_or_null("/root/AudioManager") if emit_feedback else null
+		if pellet_mode:
+			var dist: float = origin.distance_to(end_point)
+			var t: float = clampf((dist - SHOTGUN_FULL_DMG_RANGE) / (SHOTGUN_MIN_DMG_RANGE - SHOTGUN_FULL_DMG_RANGE), 0.0, 1.0)
+			damage *= lerpf(1.0, SHOTGUN_MIN_DMG_MULT, t)
 
 		# Check for dedicated headshot Area3D on bots/players
 		if collider is Area3D and collider.is_in_group("head_hitbox"):
@@ -369,7 +677,9 @@ func _fire_hitscan(damage: float, weapon_name: String) -> void:
 					owner_player.set_last_attack_context(weapon_name, true)
 				parent_node.apply_damage(damage, true, false, owner_player)
 				if target_alive:
-					hit_confirmed.emit(true)
+					result = 2
+					if emit_feedback:
+						hit_confirmed.emit(true)
 					if am != null:
 						am.play_hitmarker(true)
 		elif collider.has_method("apply_damage"):
@@ -379,7 +689,9 @@ func _fire_hitscan(damage: float, weapon_name: String) -> void:
 				owner_player.set_last_attack_context(weapon_name, false)
 			collider.apply_damage(damage, false, false, owner_player)
 			if target_alive:
-				hit_confirmed.emit(false)
+				result = 1
+				if emit_feedback:
+					hit_confirmed.emit(false)
 				if am != null:
 					am.play_hitmarker(false)
 
@@ -390,6 +702,7 @@ func _fire_hitscan(damage: float, weapon_name: String) -> void:
 	_spawn_tracer(muzzle_pos, end_point)
 	if owner_player != null and owner_player.has_method("broadcast_tracer"):
 		owner_player.broadcast_tracer(muzzle_pos, end_point)
+	return result
 
 
 func _spawn_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
@@ -434,20 +747,26 @@ func _throw_grenade(is_flash: bool) -> void:
 	nade.linear_velocity = forward * 16.0 + Vector3(0, 4.5, 0)
 
 
+## Contested Power Crate: grants the RPG-7 AND the Phase-40 Plasma Rifle (heat reset to 0).
 func grant_rpg() -> void:
 	weapons[4]["unlocked"] = true
 	weapons[4]["mag"] = 1
 	weapons[4]["reserve"] = min(2, weapons[4]["reserve"] + 2)
+	var p: Dictionary = weapons[SLOT_PLASMA]
+	p["unlocked"] = true
+	p["heat"] = 0.0
+	p["overheated"] = false
 	switch_slot(4)
 	_emit_state()
 
 
 func resupply_ammo() -> void:
-	for slot in [1, 2, 3]:
+	for slot in [1, 2, 3, SLOT_SHOTGUN, SLOT_SNIPER]:
 		var w: Dictionary = weapons[slot]
 		w["reserve"] = min(w["mag_size"] * 5, w["reserve"] + w["mag_size"] * 2)
 	weapons[5]["mag"] = min(2, weapons[5]["mag"] + 1)
 	weapons[6]["mag"] = min(2, weapons[6]["mag"] + 1)
+	weapons[SLOT_SMOKE]["mag"] = min(2, weapons[SLOT_SMOKE]["mag"] + 1)
 	_emit_state()
 
 
@@ -479,6 +798,12 @@ func get_current_weapon_name() -> String:
 	return weapons[current_slot]["name"]
 
 
+## For PHASE-40 PLASMA the HUD contract is: mag = heat %, reserve = 100,
+## is_reloading = overheated (hud.gd renders "HEAT: XX%" / "OVERHEATED").
 func _emit_state() -> void:
 	var w: Dictionary = weapons[current_slot]
+	if w["type"] == "plasma":
+		_plasma_heat_shown = int(ceil(float(w["heat"])))
+		weapon_updated.emit(w["name"], _plasma_heat_shown, 100, bool(w["overheated"]))
+		return
 	weapon_updated.emit(w["name"], w["mag"], w["reserve"], _reloading)
