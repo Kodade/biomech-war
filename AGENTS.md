@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.1.1** — Milestones 1–5 complete (Godot 4.3–4.7+, GDScript, ENet LAN/Localhost Multiplayer). Ready for multiplayer playtesting before Milestone 6 (Internet Room Codes & Desktop Export).
+Status: **v0.1.2** — All 6 Milestones complete (Godot 4.3–4.7+, GDScript, ENet Multiplayer, S7-XXXX Internet Room Codes, Dedicated Server CLI, and Desktop Export Presets).
 
 ## Key documents
 

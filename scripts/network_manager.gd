@@ -2,6 +2,7 @@ extends Node
 ## BioMech War — Network Manager (Autoload: NetworkManager, path /root/NetworkManager).
 ##
 ## Milestone 5A: Localhost / LAN "Host-and-Join" using Godot's built-in ENet peer.
+## Milestone 6B: Internet room codes (S7-XXXX via RoomCodeClient) + headless dedicated server.
 ##
 ## HOW IT WORKS (beginner overview)
 ##   * The HOST calls host_game(). Their game becomes the SERVER (peer id 1) and also plays.
@@ -26,6 +27,11 @@ signal connection_succeeded()
 signal connection_failed(reason: String)
 ## Fired on a client when the host closed the match or the connection dropped.
 signal server_disconnected()
+## Milestone 6: fired on the host once the room server handed out a code (e.g. "S7-4829").
+signal room_code_ready(code: String)
+## Milestone 6: a room-code request failed (server offline, unknown code, ...).
+## When hosting, the LAN match keeps running — only the code is missing.
+signal room_code_failed(reason: String)
 
 ## Default ENet UDP port. Players must allow it through their firewall for LAN play.
 const DEFAULT_PORT: int = 7777
@@ -45,6 +51,23 @@ var players: Dictionary = {}
 ## this on _ready() so it can explain why the player was kicked back to the menu.
 var last_disconnect_reason: String = ""
 
+const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
+
+## Milestone 6: HTTP helper that registers / looks up S7-XXXX room codes.
+var room_client: RoomCodeClientScript
+
+## True when this process was launched with `-- --dedicated-server` (headless host that
+## does not play). A dedicated server never adds itself to `players`, so no avatar spawns.
+var is_dedicated_server: bool = false
+## Dedicated server only: auto-start the match once this many players are in the lobby
+## (0 = never auto-start). Set with `--start-players <N>`.
+var _dedicated_start_players: int = 0
+
+## What the pending room-code request is for, so room_created / room_resolved / room_error
+## from RoomCodeClient are routed correctly (and stale replies are ignored).
+enum RoomRequest { NONE, HOSTING, JOINING }
+var _room_request: RoomRequest = RoomRequest.NONE
+
 
 func _ready() -> void:
 	# Start in a clean offline state so is_multiplayer_active() is false for Solo play.
@@ -56,6 +79,16 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+	# Milestone 6: room-code client lives as our child so it survives scene changes.
+	room_client = RoomCodeClientScript.new()
+	room_client.name = "RoomCodeClient"
+	add_child(room_client)
+	room_client.room_created.connect(_on_room_created)
+	room_client.room_resolved.connect(_on_room_resolved)
+	room_client.room_error.connect(_on_room_error)
+
+	_parse_dedicated_server_args()
 
 
 # ---------------------------------------------------------------------------
@@ -98,10 +131,63 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 		return err
 
 	multiplayer.multiplayer_peer = peer
-	# The host is always peer id 1.
-	players[1] = _build_local_profile()
+	# The host is always peer id 1. A dedicated server hosts but does not play, so it
+	# stays out of the roster (and therefore gets no avatar in Sector 7 Ruins).
+	if not is_dedicated_server:
+		players[1] = _build_local_profile()
 	player_list_changed.emit()
 	return OK
+
+
+## Milestone 6: host on `port` AND ask the room server for a shareable S7-XXXX code.
+## The ENet result is returned immediately; the code arrives later via room_code_ready
+## (or room_code_failed — in which case LAN / direct-IP hosting keeps working as normal).
+## `advertised_address` is the IP friends should connect to; leave it "" to send this
+## machine's LAN IP (a public room server may substitute the caller's public IP).
+func host_with_room_code(port: int = DEFAULT_PORT, advertised_address: String = "") -> Error:
+	var err: Error = host_game(port)
+	if err != OK:
+		return err
+	var address: String = advertised_address.strip_edges()
+	if address.is_empty():
+		address = get_local_lan_address()
+	_room_request = RoomRequest.HOSTING
+	var host_name: String = "DEDICATED SERVER" if is_dedicated_server else _clean_name(GameConfig.player_name, 1)
+	room_client.create_room(GameConfig.room_server_url, host_name, address, port)
+	return OK
+
+
+## Milestone 6: look up `code` on the room server, then join_game() the address it returns.
+## Results arrive via connection_succeeded / connection_failed (or room_code_failed if the
+## code could not be resolved).
+func join_by_room_code(code: String) -> void:
+	_room_request = RoomRequest.JOINING
+	room_client.resolve_room(GameConfig.room_server_url, code)
+
+
+## Best-guess LAN IPv4 for this machine, preferring home-router ranges (192.168.x.x),
+## then 10.x.x.x, then 172.16-31.x.x (often Docker/VM bridges, so ranked last).
+## Falls back to 127.0.0.1 so same-PC testing still works.
+func get_local_lan_address() -> String:
+	var best: String = "127.0.0.1"
+	var best_rank: int = 99
+	for raw_addr in IP.get_local_addresses():
+		var addr: String = str(raw_addr)
+		if not addr.is_valid_ip_address() or addr.contains(":"):
+			continue  # skip IPv6 / junk
+		var rank: int = 99
+		if addr.begins_with("192.168."):
+			rank = 0
+		elif addr.begins_with("10."):
+			rank = 1
+		elif addr.begins_with("172."):
+			var second: int = addr.get_slice(".", 1).to_int()
+			if second >= 16 and second <= 31:
+				rank = 2
+		if rank < best_rank:
+			best_rank = rank
+			best = addr
+	return best
 
 
 ## Connect to a host. Returns OK if the attempt *started*; the real result arrives
@@ -172,6 +258,7 @@ func _rpc_register_player(profile: Dictionary) -> void:
 		return
 	players[sender_id] = _sanitize_profile(profile, sender_id)
 	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp)
+	_maybe_auto_start_dedicated()
 
 
 ## Server -> Everyone (including the server itself via call_local): authoritative roster.
@@ -233,11 +320,142 @@ func _on_server_disconnected() -> void:
 
 
 # ---------------------------------------------------------------------------
+# Milestone 6: RoomCodeClient signal handlers
+# ---------------------------------------------------------------------------
+
+func _on_room_created(code: String, address: String, port: int) -> void:
+	var still_hosting: bool = is_multiplayer_active() and multiplayer.is_server()
+	if _room_request != RoomRequest.HOSTING or not still_hosting:
+		# The host left before the server answered: don't leave a ghost room behind.
+		room_client.delete_room(GameConfig.room_server_url, code)
+		return
+	_room_request = RoomRequest.NONE
+	GameConfig.active_room_code = code
+	if is_dedicated_server:
+		print("[BioMech War] ROOM CODE: %s  (players connect to %s:%d)" % [code, address, port])
+	room_code_ready.emit(code)
+
+
+func _on_room_resolved(code: String, address: String, port: int, host_name: String) -> void:
+	if _room_request != RoomRequest.JOINING:
+		return  # Stale reply (e.g. the player started hosting meanwhile).
+	_room_request = RoomRequest.NONE
+	print("[BioMech War] Room %s -> %s:%d (host %s)" % [code, address, port, host_name])
+	var err: Error = join_game(address, port)
+	if err != OK:
+		connection_failed.emit("Could not start connection to %s:%d for room %s: %s" % [
+			address, port, code, error_string(err)])
+
+
+func _on_room_error(message: String) -> void:
+	if _room_request == RoomRequest.NONE:
+		return
+	_room_request = RoomRequest.NONE
+	if is_dedicated_server:
+		print("[BioMech War] Room code unavailable: %s  (LAN / direct-IP join still works)" % message)
+	room_code_failed.emit(message)
+
+
+# ---------------------------------------------------------------------------
+# Milestone 6: Headless dedicated server
+# ---------------------------------------------------------------------------
+# Launch examples (everything after the lone `--` is passed to the game, not Godot):
+#   godot --headless --path . -- --dedicated-server
+#   godot --headless --path . -- --dedicated-server --port 7777 \
+#         --room-server http://my-relay.example.com:8787 --address 203.0.113.5 --start-players 2
+#   ./BioMechWar.x86_64 --headless -- --dedicated-server --port 7777
+#
+#   --dedicated-server     Host without playing (no local avatar). Required.
+#   --port <N>             ENet UDP port (default 7777).
+#   --room-server <URL>    Register an S7-XXXX code on this room server.
+#   --address <IP>         Address friends should connect to (implies room registration).
+#   --start-players <N>    Auto-start the match once N players have joined (default: never).
+
+func _parse_dedicated_server_args() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if not args.has("--dedicated-server"):
+		return
+
+	is_dedicated_server = true
+	var port: int = DEFAULT_PORT
+	var advertised: String = ""
+	var register_room: bool = false
+
+	var i: int = 0
+	while i < args.size():
+		var arg: String = args[i]
+		var value: String = args[i + 1] if i + 1 < args.size() else ""
+		match arg:
+			"--port":
+				if value.is_valid_int() and value.to_int() >= 1 and value.to_int() <= 65535:
+					port = value.to_int()
+				else:
+					push_warning("[BioMech War] Ignoring invalid --port '%s'; using %d." % [value, DEFAULT_PORT])
+				i += 1
+			"--room-server":
+				if value != "":
+					GameConfig.room_server_url = value
+					register_room = true
+				i += 1
+			"--address":
+				if value != "":
+					advertised = value
+					register_room = true
+				i += 1
+			"--start-players":
+				if value.is_valid_int():
+					_dedicated_start_players = clampi(value.to_int(), 0, MAX_PLAYERS)
+				i += 1
+		i += 1
+
+	GameConfig.player_name = "DEDICATED SERVER"
+	var err: Error
+	if register_room:
+		err = host_with_room_code(port, advertised)
+	else:
+		err = host_game(port)
+
+	if err != OK:
+		printerr("[BioMech War] Dedicated server FAILED to host on UDP port %d: %s" % [port, error_string(err)])
+		get_tree().quit(1)
+		return
+
+	print("[BioMech War] Dedicated server hosting on UDP port %d (max %d players)." % [port, MAX_PLAYERS])
+	print("[BioMech War] LAN address: %s:%d" % [get_local_lan_address(), port])
+	if register_room:
+		print("[BioMech War] Registering room code with %s ..." % GameConfig.room_server_url)
+	if _dedicated_start_players > 0:
+		print("[BioMech War] Match auto-starts when %d player(s) have joined." % _dedicated_start_players)
+
+
+## Dedicated server only: start the match once enough players are in the lobby.
+func _maybe_auto_start_dedicated() -> void:
+	if not is_dedicated_server or _dedicated_start_players <= 0:
+		return
+	if players.size() < _dedicated_start_players:
+		return
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet != null and enet.refuse_new_connections:
+		return  # Already started.
+	print("[BioMech War] %d player(s) ready - starting match." % players.size())
+	start_multiplayer_match()
+
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 ## Close any existing ENet peer and fall back to offline mode.
 func _reset_peer() -> void:
+	# Milestone 6: a host leaving takes its room code down with it (fire-and-forget; the
+	# server would expire it anyway). Cancel any pending "host with code" request too.
+	var was_host: bool = is_multiplayer_active() and multiplayer.is_server()
+	if was_host and GameConfig.active_room_code != "":
+		room_client.delete_room(GameConfig.room_server_url, GameConfig.active_room_code)
+	GameConfig.active_room_code = ""
+	if _room_request == RoomRequest.HOSTING:
+		_room_request = RoomRequest.NONE
+
 	if is_multiplayer_active():
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
