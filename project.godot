@@ -14,6 +14,7 @@ config/features=PackedStringArray("4.3", "Forward Plus")
 
 GameConfig="*res://scripts/game_config.gd"
 AudioManager="*res://scripts/audio_manager.gd"
+MatchManager="*res://scripts/match_manager.gd"
 
 [display]
 
