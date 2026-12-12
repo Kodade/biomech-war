@@ -238,11 +238,11 @@ func _build_atmosphere() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.14, 0.22, 0.38)
-	env.ambient_light_energy = 0.42
+	env.ambient_light_color = Color(0.24, 0.34, 0.50)
+	env.ambient_light_energy = 0.86
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.09, 0.15, 0.25)
-	env.fog_density = 0.011
+	env.fog_light_color = Color(0.11, 0.17, 0.28)
+	env.fog_density = 0.0077
 	env.glow_enabled = true
 	env.glow_intensity = 0.65
 
@@ -253,10 +253,18 @@ func _build_atmosphere() -> void:
 	# Cold blue 2029 moonlight raking across the span.
 	var moon := DirectionalLight3D.new()
 	moon.light_color = MOON_BLUE
-	moon.light_energy = 1.1
+	moon.light_energy = 1.58
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-36, 28, 0)
 	add_child(moon)
+
+	# Subtle shadowless opposite rim/fill light so under-bridge catwalks and convoy cover stay readable.
+	var rim := DirectionalLight3D.new()
+	rim.light_color = Color(0.46, 0.64, 0.90)
+	rim.light_energy = 0.45
+	rim.shadow_enabled = false
+	rim.rotation_degrees = Vector3(-26, -152, 0)
+	add_child(rim)
 
 	# Hunter-Killer searchlight on the north tower crossbeam, sweeping south along the deck.
 	_searchlight = SpotLight3D.new()
@@ -651,6 +659,7 @@ func _add_pickup(pos: Vector3, p_type: int, idx: int) -> void:
 	p.set_script(PickupScript)
 	p.pickup_type = p_type
 	p.position = pos
+	p.add_to_group("pickup")
 	add_child(p)
 
 
