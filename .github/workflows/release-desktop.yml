@@ -200,14 +200,14 @@ jobs:
     needs: export-desktop
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: windows-latest
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
     steps:
       - name: Check Azure Artifact Signing secrets
         id: check-secrets
         shell: pwsh
-        env:
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         run: |
           if ($env:AZURE_CLIENT_ID -and $env:AZURE_CLIENT_SECRET -and $env:AZURE_TENANT_ID) {
             "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
@@ -223,20 +223,17 @@ jobs:
           name: biomech-war-desktop-builds
           path: dist
 
-      - name: Extract Windows binary
+      - name: Extract Windows binary & authenticate Azure CLI
         if: steps.check-secrets.outputs.enabled == 'true'
         shell: pwsh
         run: |
           Expand-Archive -Path dist/BioMechWar-Windows.zip -DestinationPath win-sign -Force
           Get-ChildItem win-sign
+          az login --service-principal -u $env:AZURE_CLIENT_ID -p $env:AZURE_CLIENT_SECRET --tenant $env:AZURE_TENANT_ID --allow-no-subscriptions | Out-Null
 
       - name: Sign Windows executable with Azure Artifact Signing
         if: steps.check-secrets.outputs.enabled == 'true'
         uses: azure/artifact-signing-action@v2
-        env:
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         with:
           endpoint: "${{ secrets.AZURE_SIGNING_ENDPOINT || 'https://eus.codesigning.azure.net/' }}"
           trusted-signing-account-name: "${{ secrets.AZURE_SIGNING_ACCOUNT || 'kodade-signing' }}"
