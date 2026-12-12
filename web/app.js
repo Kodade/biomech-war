@@ -35,9 +35,9 @@
     const card = document.querySelector('.card[data-os="' + detectedOs + '"]');
     if (card) card.classList.add("recommended");
     const labelMap = {
-      macos: "DOWNLOAD FOR MACOS (v0.1.3)",
-      windows: "DOWNLOAD FOR WINDOWS (v0.1.3)",
-      linux: "DOWNLOAD FOR LINUX (v0.1.3)",
+      macos: "DOWNLOAD FOR MACOS (v0.1.4)",
+      windows: "DOWNLOAD FOR WINDOWS (v0.1.4)",
+      linux: "DOWNLOAD FOR LINUX (v0.1.4)",
     };
     const heroLabel = document.getElementById("hero-download-label");
     if (heroLabel && labelMap[detectedOs]) {

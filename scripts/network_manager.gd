@@ -52,6 +52,7 @@ var players: Dictionary = {}
 var last_disconnect_reason: String = ""
 
 const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
+const MapRegistryScript := preload("res://scripts/map_registry.gd")
 
 ## Milestone 6: HTTP helper that registers / looks up S7-XXXX room codes.
 var room_client: RoomCodeClientScript
@@ -211,7 +212,7 @@ func disconnect_game() -> void:
 	player_list_changed.emit()
 
 
-## Host-only: lock the lobby and send every peer into Sector 7 Ruins together.
+## Host-only: lock the lobby and send every peer into the selected arena map together.
 func start_multiplayer_match() -> void:
 	if not is_multiplayer_active() or not multiplayer.is_server():
 		return
@@ -219,9 +220,10 @@ func start_multiplayer_match() -> void:
 	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if enet != null:
 		enet.refuse_new_connections = true
-	# Make sure everyone has the final roster + bot setting before the scene loads.
-	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp)
-	_rpc_load_arena.rpc()
+	var target_scene: String = MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
+	# Make sure everyone has the final roster + bot + map settings before the scene loads.
+	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
+	_rpc_load_arena.rpc(target_scene)
 
 
 ## Re-send our profile after the player edits Callsign / Man-Woman / Skin / Primary
@@ -232,7 +234,7 @@ func update_local_profile() -> void:
 	var profile: Dictionary = _build_local_profile()
 	if multiplayer.is_server():
 		players[1] = profile
-		_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp)
+		_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
 	elif multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_rpc_register_player.rpc_id(1, profile)
 
@@ -241,7 +243,16 @@ func update_local_profile() -> void:
 func set_include_bots(enabled: bool) -> void:
 	GameConfig.include_bots_in_mp = enabled
 	if is_multiplayer_active() and multiplayer.is_server():
-		_rpc_sync_roster.rpc(players, enabled)
+		_rpc_sync_roster.rpc(players, enabled, GameConfig.selected_map_id)
+
+
+## Select the arena map by registry ID; if hosting in multiplayer, sync live to all clients.
+func set_selected_map(map_id: String) -> void:
+	if not MapRegistryScript.is_valid_map(map_id):
+		return
+	GameConfig.selected_map_id = map_id
+	if is_multiplayer_active() and multiplayer.is_server():
+		_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
 
 
 # ---------------------------------------------------------------------------
@@ -257,25 +268,30 @@ func _rpc_register_player(profile: Dictionary) -> void:
 	if sender_id <= 0:
 		return
 	players[sender_id] = _sanitize_profile(profile, sender_id)
-	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp)
+	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
 	_maybe_auto_start_dedicated()
 
 
-## Server -> Everyone (including the server itself via call_local): authoritative roster.
+## Server -> Everyone (including the server itself via call_local): authoritative roster + settings.
 @rpc("authority", "call_local", "reliable")
-func _rpc_sync_roster(roster: Dictionary, include_bots: bool) -> void:
+func _rpc_sync_roster(roster: Dictionary, include_bots: bool, map_id: String = "sector7_ruins") -> void:
 	players = roster.duplicate(true)
 	GameConfig.include_bots_in_mp = include_bots
+	if MapRegistryScript.is_valid_map(map_id):
+		GameConfig.selected_map_id = map_id
+	else:
+		GameConfig.selected_map_id = MapRegistryScript.DEFAULT_MAP_ID
 	player_list_changed.emit()
 
 
-## Server -> Everyone: load the arena. call_local makes the host load it too.
+## Server -> Everyone: load the selected arena. call_local makes the host load it too.
 @rpc("authority", "call_local", "reliable")
-func _rpc_load_arena() -> void:
+func _rpc_load_arena(scene_path: String = "") -> void:
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
+	var target_scene: String = scene_path if scene_path != "" else MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
 	# Deferred so we don't swap scenes in the middle of processing network packets.
-	get_tree().call_deferred("change_scene_to_file", ARENA_SCENE)
+	get_tree().call_deferred("change_scene_to_file", target_scene)
 
 
 # ---------------------------------------------------------------------------
@@ -292,7 +308,7 @@ func _on_peer_disconnected(id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	if players.erase(id):
-		_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp)
+		_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
 
 
 ## Client only: the handshake with the host completed.
@@ -370,6 +386,7 @@ func _on_room_error(message: String) -> void:
 #   --room-server <URL>    Register an S7-XXXX code on this room server.
 #   --address <IP>         Address friends should connect to (implies room registration).
 #   --start-players <N>    Auto-start the match once N players have joined (default: never).
+#   --map <ID>             Arena map ID to host (default: sector7_ruins; see map_registry.gd).
 
 func _parse_dedicated_server_args() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -406,6 +423,13 @@ func _parse_dedicated_server_args() -> void:
 				if value.is_valid_int():
 					_dedicated_start_players = clampi(value.to_int(), 0, MAX_PLAYERS)
 				i += 1
+			"--map":
+				if MapRegistryScript.is_valid_map(value):
+					GameConfig.selected_map_id = value
+				else:
+					push_warning("[BioMech War] Ignoring unknown --map '%s'; valid IDs: %s. Using '%s'." % [
+						value, ", ".join(MapRegistryScript.get_all_ids()), GameConfig.selected_map_id])
+				i += 1
 		i += 1
 
 	GameConfig.player_name = "DEDICATED SERVER"
@@ -421,6 +445,8 @@ func _parse_dedicated_server_args() -> void:
 		return
 
 	print("[BioMech War] Dedicated server hosting on UDP port %d (max %d players)." % [port, MAX_PLAYERS])
+	print("[BioMech War] Arena map: %s (%s)" % [
+		MapRegistryScript.get_display_name(GameConfig.selected_map_id), GameConfig.selected_map_id])
 	print("[BioMech War] LAN address: %s:%d" % [get_local_lan_address(), port])
 	if register_room:
 		print("[BioMech War] Registering room code with %s ..." % GameConfig.room_server_url)
