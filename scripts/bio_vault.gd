@@ -249,13 +249,13 @@ func _build_atmosphere() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.02, 0.03, 0.05)     # #0A0F1A-ish
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.1, 0.15, 0.26)
-	env.ambient_light_energy = 0.38
+	env.ambient_light_color = Color(0.20, 0.30, 0.46)
+	env.ambient_light_energy = 0.82
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.05, 0.08, 0.13)
-	env.fog_density = 0.03
+	env.fog_light_color = Color(0.07, 0.11, 0.18)
+	env.fog_density = 0.021
 	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.02
+	env.volumetric_fog_density = 0.014
 	env.volumetric_fog_albedo = Color(0.5, 0.62, 0.8)
 	env.glow_enabled = true
 	env.glow_intensity = 0.85
@@ -263,6 +263,22 @@ func _build_atmosphere() -> void:
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
+
+	# Underground ceiling-bounce key light (shadowless so the bunker roof does not occlude the lab).
+	var key_light := DirectionalLight3D.new()
+	key_light.light_color = Color(0.55, 0.76, 1.0)
+	key_light.light_energy = 1.45
+	key_light.shadow_enabled = false
+	key_light.rotation_degrees = Vector3(-60, 25, 0)
+	add_child(key_light)
+
+	# Subtle opposite rim/fill light to separate silhouettes in dark server racks and corridors.
+	var rim := DirectionalLight3D.new()
+	rim.light_color = Color(0.38, 0.68, 0.88)
+	rim.light_energy = 0.45
+	rim.shadow_enabled = false
+	rim.rotation_degrees = Vector3(-30, -155, 0)
+	add_child(rim)
 
 
 # =========================================================================
@@ -620,6 +636,7 @@ func _add_pickup(pos: Vector3, p_type: int, idx: int) -> void:
 	p.set_script(PickupScript)
 	p.pickup_type = p_type
 	p.position = pos
+	p.add_to_group("pickup")
 	add_child(p)
 
 
