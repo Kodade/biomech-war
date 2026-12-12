@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.1.2** — All 6 Milestones complete (Godot 4.3–4.7+, GDScript, ENet Multiplayer, S7-XXXX Internet Room Codes, Dedicated Server CLI, and Desktop Export Presets).
+Status: **v0.1.4** — 4 Arena Maps (Sector 7 Ruins, Foundry 09, Sub-Level Bio-Vault, Deadlock Bridge), Synced Map Selector, ENet Multiplayer, S7-XXXX Room Codes, and Desktop Exports (Godot 4.3–4.7+, GDScript).
 
 ## Key documents
 

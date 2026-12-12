@@ -7,11 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Planned
-- **v0.1.4:** 3 new arena maps (Foundry 09, Sub-Level Bio-Vault, Deadlock Bridge) + synced Map Selector.
 - **v0.1.5:** Expanded arsenal (M870 Shotgun, M24 Sniper Rifle, Phase-40 Plasma Rifle, Smoke Grenade).
 - **v0.1.6:** In-game Brand Kit integration (app icons, Chakra Petch/Inter/JetBrains Mono fonts, logo), Settings menu, directional damage indicator & radar.
 - **v0.1.7–v0.1.9:** Team Deathmatch, Co-op Wave Survival, Bot Difficulty & Controller Support.
 - **v0.2.0:** Zero-config internet multiplayer (WebRTC NAT traversal or public dedicated servers).
+
+## [0.1.4] - 2026-12-12
+
+### Added
+- **Foundry 09** (`scenes/foundry_09.tscn` + `scripts/foundry_09.gd`): 56×56m cybernetics assembly plant with overhead skylights, 4m steel catwalks + 24° ramps, molten assembly vats, conveyor beams, steam/warning lights, central RPG pedestal, and 5 routed Biomech bots.
+- **Sub-Level Bio-Vault** (`scenes/bio_vault.tscn` + `scripts/bio_vault.gd`): 48×48m underground research bunker with server racks, glowing cyan cryo-tubes, flickering crimson emergency lights, flanking corridors, central RPG/Vest containment chamber, and 5 routed bots.
+- **Deadlock Bridge** (`scenes/deadlock_bridge.tscn` + `scripts/deadlock_bridge.gd`): 76×38m collapsed night highway span with sweeping searchlight, burnt convoy cover, long AR-15 sightlines, under-bridge flank catwalks + ramps, fall rescue, and 5 routed bots.
+- **MapRegistry & Synced Map Selector** (`scripts/map_registry.gd`): Start Menu & Multiplayer Lobby Arena Map dropdown (Host pick syncs live to all connected clients), dynamic map name in HUD, dynamic Play Again reload, and `--map <id>` CLI flag for `--dedicated-server`.
+- Auto-synced `CHANGELOG.md` published to `https://biomechwar.kodade.com/docs/CHANGELOG/`.
 
 ## [0.1.3] - 2026-12-12
 
