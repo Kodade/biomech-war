@@ -1,7 +1,7 @@
 extends Control
 ## BioMech War — Start Menu & Loadout Screen.
 ## Lets the player choose Man/Woman (cosmetic), Skin (Human Resistance / Biomech Infiltrator),
-## and starting primary weapon (AR-15 / MP5) before deploying into Sector 7 Ruins.
+## and starting primary weapon (AR-15 / MP5 / M870 / M24) before deploying into Sector 7 Ruins.
 ##
 ## Milestone 3B: a live "Operator Profile" panel beside the menu shows a rotating 3D
 ## CharacterRig preview plus a summary (skin accent colour, starting kit, and a
@@ -25,7 +25,11 @@ const MapRegistryScript := preload("res://scripts/map_registry.gd")
 const KIT_INFO := {
 	"AR-15": "AR-15 Assault Rifle  -  28 dmg  |  650 RPM  |  30 rnd",
 	"MP5": "MP5 SMG  -  20 dmg  |  850 RPM  |  30 rnd",
+	"M870": "M870 Shotgun  -  8 x 14 dmg  |  0.85s pump  |  6 shells",
+	"M24": "M24 Sniper  -  85 dmg (170 head)  |  4x scope  |  5 rnd",
 }
+## _primary_btn item index -> GameConfig.starting_primary ID (order must match add_item calls).
+const PRIMARY_IDS: Array[String] = ["AR-15", "MP5", "M870", "M24"]
 const SKIN_INFO := {
 	"Human Resistance": "Matte tactical jacket, olive Kevlar vest plates, warm amber visor.",
 	"Biomech Infiltrator": "Chrome/titanium endoskeleton, battle-damaged synthetic plating, crimson optics + power core.",
@@ -185,6 +189,8 @@ func _build_menu() -> void:
 	_primary_btn = OptionButton.new()
 	_primary_btn.add_item("AR-15 (Assault Rifle)")
 	_primary_btn.add_item("MP5 (SMG)")
+	_primary_btn.add_item("M870 (Shotgun)")
+	_primary_btn.add_item("M24 (Sniper Rifle)")
 	vbox.add_child(_primary_btn)
 
 	# Arena Map selector (synced live from Host to Clients in Multiplayer)
@@ -326,7 +332,7 @@ func _refresh_summary() -> void:
 		return
 	var gender := _gender_btn.get_item_text(_gender_btn.selected)
 	var skin := _skin_btn.get_item_text(_skin_btn.selected)
-	var primary := "MP5" if _primary_btn.selected == 1 else "AR-15"
+	var primary: String = _get_selected_primary()
 
 	var spin := _preview_rig.rotation.y
 	_preview_rig.setup(gender, skin)
@@ -342,11 +348,19 @@ func _refresh_summary() -> void:
 	_kit_label.text = "STARTING KIT\n  %s\n  1911 .45 Pistol  -  38 dmg  |  8 rnd\n  Frag Grenade  +  Flashbang" % KIT_INFO[primary]
 
 
+## Maps the Starting Primary dropdown to its weapon ID ("AR-15", "MP5", "M870", "M24").
+func _get_selected_primary() -> String:
+	var idx: int = _primary_btn.selected
+	if idx < 0 or idx >= PRIMARY_IDS.size():
+		return "AR-15"
+	return PRIMARY_IDS[idx]
+
+
 ## Copies the menu selections into GameConfig (read by player.gd and NetworkManager).
 func _apply_selections_to_config() -> void:
 	GameConfig.character_gender = _gender_btn.get_item_text(_gender_btn.selected)
 	GameConfig.character_skin = _skin_btn.get_item_text(_skin_btn.selected)
-	GameConfig.starting_primary = "MP5" if _primary_btn.selected == 1 else "AR-15"
+	GameConfig.starting_primary = _get_selected_primary()
 	var is_client_in_lobby: bool = NetworkManager.is_multiplayer_active() and not NetworkManager.is_host()
 	if not is_client_in_lobby and _map_btn != null and _map_btn.selected >= 0 and _map_btn.selected < MapRegistryScript.MAPS.size():
 		var map_entry: Dictionary = MapRegistryScript.MAPS[_map_btn.selected]
@@ -360,7 +374,7 @@ func _apply_selections_to_config() -> void:
 func _load_selections_from_config() -> void:
 	_gender_btn.select(1 if GameConfig.character_gender == "Woman" else 0)
 	_skin_btn.select(1 if GameConfig.character_skin == "Biomech Infiltrator" else 0)
-	_primary_btn.select(1 if GameConfig.starting_primary == "MP5" else 0)
+	_primary_btn.select(maxi(0, PRIMARY_IDS.find(GameConfig.starting_primary)))
 	_select_map_dropdown_by_id(GameConfig.selected_map_id)
 	_refresh_map_info()
 	_callsign_edit.text = GameConfig.player_name

@@ -5,7 +5,7 @@ extends Node
 
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
-var starting_primary: String = "AR-15"        # "AR-15" or "MP5"
+var starting_primary: String = "AR-15"        # "AR-15", "MP5", "M870" or "M24"
 var selected_map_id: String = "sector7_ruins" # Arena map ID from scripts/map_registry.gd
 
 # Milestone 5 multiplayer lobby settings (used by NetworkManager + main menu).
@@ -41,6 +41,12 @@ func _register_inputs() -> void:
 	_add_key_action("slot_4", [KEY_4])
 	_add_key_action("slot_5", [KEY_5])
 	_add_key_action("slot_6", [KEY_6])
+	# v0.1.5 arsenal: [7] M870, [8] M24, [9] Phase-40 Plasma, [0] / [F] Smoke Grenade
+	_add_key_action("slot_7", [KEY_7])
+	_add_key_action("slot_8", [KEY_8])
+	_add_key_action("slot_9", [KEY_9])
+	_add_key_action("slot_0", [KEY_0])
+	_add_key_action("quick_smoke", [KEY_F])
 	_add_key_action("scoreboard", [KEY_TAB])
 
 	_add_mouse_action("fire", MOUSE_BUTTON_LEFT)
