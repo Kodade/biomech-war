@@ -19,6 +19,7 @@ extends Control
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const PlayerScript := preload("res://scripts/player.gd")  # read speed constants for the summary
 const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
+const MapRegistryScript := preload("res://scripts/map_registry.gd")
 
 ## Display-only kit stats for the summary panel (gameplay values live in weapon_manager.gd).
 const KIT_INFO := {
@@ -34,9 +35,13 @@ const STATUS_INFO := Color(0.6, 0.68, 0.76)
 const STATUS_OK := Color(0.45, 0.95, 0.6)
 const STATUS_ERROR := Color(1.0, 0.4, 0.35)
 
+var _subtitle_label: Label
 var _gender_btn: OptionButton
 var _skin_btn: OptionButton
 var _primary_btn: OptionButton
+var _map_btn: OptionButton
+var _map_summary_label: Label
+var _deploy_btn: Button
 
 # Operator Profile panel widgets
 var _preview_rig: CharacterRigScript
@@ -133,7 +138,7 @@ func _build_menu() -> void:
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
+	vbox.add_theme_constant_override("separation", 12)
 	margin.add_child(vbox)
 
 	var title := Label.new()
@@ -143,12 +148,12 @@ func _build_menu() -> void:
 	title.add_theme_color_override("font_color", Color(0.85, 0.93, 1.0))
 	vbox.add_child(title)
 
-	var subtitle := Label.new()
-	subtitle.text = "SECTOR 7 RUINS  //  2029 FUTURE WAR"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 16)
-	subtitle.add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
-	vbox.add_child(subtitle)
+	_subtitle_label = Label.new()
+	_subtitle_label.text = "SECTOR 7 RUINS  //  2029 FUTURE WAR"
+	_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_subtitle_label.add_theme_font_size_override("font_size", 16)
+	_subtitle_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.25))
+	vbox.add_child(_subtitle_label)
 
 	vbox.add_child(HSeparator.new())
 
@@ -182,18 +187,35 @@ func _build_menu() -> void:
 	_primary_btn.add_item("MP5 (SMG)")
 	vbox.add_child(_primary_btn)
 
+	# Arena Map selector (synced live from Host to Clients in Multiplayer)
+	var m_label := Label.new()
+	m_label.text = "Arena Map:"
+	vbox.add_child(m_label)
+
+	_map_btn = OptionButton.new()
+	for map_entry: Dictionary in MapRegistryScript.MAPS:
+		_map_btn.add_item(str(map_entry.get("name", "Sector 7 Ruins")))
+	vbox.add_child(_map_btn)
+
+	_map_summary_label = Label.new()
+	_map_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_map_summary_label.add_theme_font_size_override("font_size", 13)
+	_map_summary_label.add_theme_color_override("font_color", Color(0.65, 0.74, 0.84))
+	vbox.add_child(_map_summary_label)
+
 	vbox.add_child(HSeparator.new())
 
-	var deploy_btn := Button.new()
-	deploy_btn.text = "DEPLOY TO SECTOR 7 (SOLO VS BOTS)"
-	deploy_btn.custom_minimum_size = Vector2(0, 48)
-	deploy_btn.pressed.connect(_on_deploy_pressed)
-	vbox.add_child(deploy_btn)
+	_deploy_btn = Button.new()
+	_deploy_btn.text = "DEPLOY: SECTOR 7 RUINS (SOLO)"
+	_deploy_btn.custom_minimum_size = Vector2(0, 48)
+	_deploy_btn.pressed.connect(_on_deploy_pressed)
+	vbox.add_child(_deploy_btn)
 
 	# Live summary refresh whenever any selector changes (also re-sends our lobby profile).
 	_gender_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
 	_skin_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
 	_primary_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
+	_map_btn.item_selected.connect(_on_map_selected)
 
 	row.add_child(_build_profile_panel())
 	row.add_child(_build_multiplayer_panel())
@@ -325,6 +347,10 @@ func _apply_selections_to_config() -> void:
 	GameConfig.character_gender = _gender_btn.get_item_text(_gender_btn.selected)
 	GameConfig.character_skin = _skin_btn.get_item_text(_skin_btn.selected)
 	GameConfig.starting_primary = "MP5" if _primary_btn.selected == 1 else "AR-15"
+	var is_client_in_lobby: bool = NetworkManager.is_multiplayer_active() and not NetworkManager.is_host()
+	if not is_client_in_lobby and _map_btn != null and _map_btn.selected >= 0 and _map_btn.selected < MapRegistryScript.MAPS.size():
+		var map_entry: Dictionary = MapRegistryScript.MAPS[_map_btn.selected]
+		GameConfig.selected_map_id = str(map_entry.get("id", MapRegistryScript.DEFAULT_MAP_ID))
 	var callsign: String = _callsign_edit.text.strip_edges()
 	GameConfig.player_name = callsign if callsign != "" else "OPERATOR"
 	_apply_matchmaker_url()
@@ -335,9 +361,47 @@ func _load_selections_from_config() -> void:
 	_gender_btn.select(1 if GameConfig.character_gender == "Woman" else 0)
 	_skin_btn.select(1 if GameConfig.character_skin == "Biomech Infiltrator" else 0)
 	_primary_btn.select(1 if GameConfig.starting_primary == "MP5" else 0)
+	_select_map_dropdown_by_id(GameConfig.selected_map_id)
+	_refresh_map_info()
 	_callsign_edit.text = GameConfig.player_name
 	_matchmaker_edit.text = GameConfig.room_server_url
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
+
+
+func _select_map_dropdown_by_id(map_id: String) -> void:
+	if _map_btn == null:
+		return
+	var target_index: int = 0
+	for i: int in range(MapRegistryScript.MAPS.size()):
+		var entry: Dictionary = MapRegistryScript.MAPS[i]
+		if str(entry.get("id", "")) == map_id:
+			target_index = i
+			break
+	if _map_btn.selected != target_index:
+		_map_btn.select(target_index)
+
+
+func _refresh_map_info() -> void:
+	var map_info: Dictionary = MapRegistryScript.get_map(GameConfig.selected_map_id)
+	var map_name: String = str(map_info.get("name", "Sector 7 Ruins"))
+	var map_subtitle: String = str(map_info.get("subtitle", "2029 Future-War Night"))
+	var map_summary: String = str(map_info.get("summary", ""))
+	if _subtitle_label != null:
+		_subtitle_label.text = "%s  //  %s" % [map_name.to_upper(), map_subtitle.to_upper()]
+	if _map_summary_label != null:
+		_map_summary_label.text = "%s — %s" % [map_subtitle, map_summary]
+	if _deploy_btn != null:
+		_deploy_btn.text = "DEPLOY: %s (SOLO)" % map_name.to_upper()
+
+
+func _on_map_selected(index: int) -> void:
+	if index < 0 or index >= MapRegistryScript.MAPS.size():
+		return
+	var entry: Dictionary = MapRegistryScript.MAPS[index]
+	var map_id: String = str(entry.get("id", MapRegistryScript.DEFAULT_MAP_ID))
+	NetworkManager.set_selected_map(map_id)
+	_refresh_map_info()
+	_refresh_lobby()
 
 
 func _on_loadout_changed() -> void:
@@ -353,7 +417,7 @@ func _on_deploy_pressed() -> void:
 	_apply_selections_to_config()
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
-	get_tree().change_scene_to_file("res://scenes/sector7_ruins.tscn")
+	get_tree().change_scene_to_file(MapRegistryScript.get_scene_path(GameConfig.selected_map_id))
 
 
 # ===========================================================================
@@ -695,6 +759,10 @@ func _refresh_lobby() -> void:
 	_waiting_label.visible = in_lobby and not is_host
 	_bots_check.disabled = in_lobby and not is_host
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
+	if _map_btn != null:
+		_map_btn.disabled = in_lobby and not is_host
+		_select_map_dropdown_by_id(GameConfig.selected_map_id)
+	_refresh_map_info()
 
 	var room_code: String = GameConfig.active_room_code
 	_room_banner.visible = in_lobby and is_host and room_code != ""
@@ -704,8 +772,9 @@ func _refresh_lobby() -> void:
 		return
 
 	var count: int = NetworkManager.players.size()
-	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s" % [
-		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else ""]
+	var map_name: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
+	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s" % [
+		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else "", map_name]
 	_start_btn.disabled = count < 1
 
 	for child in _roster_list.get_children():

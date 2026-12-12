@@ -6,6 +6,8 @@ extends CanvasLayer
 
 signal resume_requested()
 
+const MapRegistryScript := preload("res://scripts/map_registry.gd")
+
 const CROSSHAIR_THICKNESS: float = 2.0
 const CROSSHAIR_LENGTH: float = 10.0
 const CROSSHAIR_HIP_GAP: float = 8.0
@@ -409,7 +411,7 @@ func _build_scoreboard_overlay() -> void:
 	_scoreboard_panel.add_child(outer)
 
 	var title := Label.new()
-	title.text = "SECTOR 7 RUINS — LIVE SCOREBOARD"
+	title.text = "%s — LIVE SCOREBOARD" % MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color(0.55, 0.86, 1.0))
@@ -461,7 +463,7 @@ func _build_pause_menu() -> void:
 	box.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "SECTOR 7 RUINS  |  PRESS ESC TO RESUME"
+	subtitle.text = "%s  |  PRESS ESC TO RESUME" % MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override("font_size", 12)
 	subtitle.add_theme_color_override("font_color", Color(0.55, 0.70, 0.85))
@@ -667,7 +669,7 @@ func _on_play_again_pressed() -> void:
 	if mm != null and mm.has_method("stop_match"):
 		mm.stop_match()
 	get_tree().paused = false
-	get_tree().change_scene_to_file("res://scenes/sector7_ruins.tscn")
+	get_tree().change_scene_to_file(MapRegistryScript.get_scene_path(GameConfig.selected_map_id))
 
 
 func _on_main_menu_pressed() -> void:
@@ -763,7 +765,9 @@ func update_weapon(weapon_name: String, mag: int, reserve: int, is_reloading: bo
 
 
 func update_score() -> void:
-	score_label.text = "SECTOR 7 RUINS  |  %s (%s)  |  KILLS: %d" % [
+	var map_title: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
+	score_label.text = "%s  |  %s (%s)  |  KILLS: %d" % [
+		map_title,
 		GameConfig.character_gender,
 		GameConfig.character_skin,
 		GameConfig.kills,

@@ -6,6 +6,7 @@ extends Node
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
 var starting_primary: String = "AR-15"        # "AR-15" or "MP5"
+var selected_map_id: String = "sector7_ruins" # Arena map ID from scripts/map_registry.gd
 
 # Milestone 5 multiplayer lobby settings (used by NetworkManager + main menu).
 var player_name: String = "OPERATOR"          # Callsign shown in the lobby roster / scoreboard
