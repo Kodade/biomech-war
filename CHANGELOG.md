@@ -7,8 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Planned
-- **v0.1.7–v0.1.9:** Team Deathmatch, Co-op Wave Survival, Bot Difficulty & Controller Support.
+- **v0.1.8–v0.1.9:** Co-op Wave Survival, Bot Difficulty Presets & Gamepad/Controller Support.
 - **v0.2.0:** Zero-config internet multiplayer (WebRTC NAT traversal or public dedicated servers).
+
+## [0.1.7] - 2026-12-12
+
+### Added
+- **Team Deathmatch — Resistance vs. Biomech (`scripts/game_config.gd`, `scripts/match_manager.gd`, `scripts/network_manager.gd`, `scripts/main.gd`)**:
+  - Select **Free-For-All (25 Kills)** or **Team Deathmatch (35 Kills)** in the Start Menu and Multiplayer Lobby (host-synced live to all clients, plus `--mode tdm|ffa` CLI flag for dedicated servers).
+  - Choose **Resistance (Blue)** or **Biomech (Crimson)** with automatic team balancing for joining peers, optional **Friendly Fire** toggle, `[RES]` / `[BIO]` lobby roster badges, and profile persistence in `user://profile.cfg`.
+- **Allied & Enemy Team AI Bots (`scripts/biomech_bot.gd` + all 4 arena maps)**:
+  - In TDM, bots split evenly across Resistance and Biomech (giving solo players allied Resistance units fighting alongside them against Biomech units for balanced 3v3 firefights).
+  - Resistance bots wear Human Resistance gear and fire cyan-blue bolts; bots target opposing players and opposing bots while respecting the Friendly Fire setting.
+- **TDM HUD, Radar & Scoreboard (`scripts/hud.gd`, `scripts/player.gd`)**:
+  - Top-center live **RESISTANCE vs. BIOMECH** score banner (`FIRST TO 35`).
+  - Team-colored **Motion Radar** (cyan-blue teammate blips vs. crimson enemy blips), team-colored overhead callsigns on remote players, two-team **Tab Scoreboard**, and team Victory/Defeat screens.
+- **Automated macOS Developer ID Signing & Apple Notarization CI (`.github/workflows/release-desktop.yml`)**: Every `v*` release automatically builds, signs, notarizes, staples, and attaches `BioMechWar-<tag>-macOS-signed.dmg` on GitHub Actions.
 
 ## [0.1.6] - 2026-12-12
 

@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.1.6** — 4 Arena Maps, 10 Weapon/Tactical Classes, Tactical Flashlight & Motion Radar, Saved Operator Profile & Settings, In-App Update Alert, ENet Multiplayer, S7-XXXX Room Codes, and Branded Desktop Exports (Godot 4.3–4.7+, GDScript).
+Status: **v0.1.7** — Team Deathmatch (Resistance vs. Biomech) + Free-For-All, 4 Arena Maps, 10 Weapon/Tactical Classes, Tactical Flashlight & Motion Radar, Saved Operator Profile & Settings, In-App Update Alert, ENet Multiplayer, S7-XXXX Room Codes, and Signed/Notarized Desktop Exports (Godot 4.3–4.7+, GDScript).
 
 ## Key documents
 
