@@ -4,6 +4,7 @@
 # Exported builds & MkDocs output
 builds/
 site/
+relay-server/public/
 *.exe
 *.pck
 *.dmg

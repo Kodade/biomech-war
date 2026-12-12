@@ -48,12 +48,25 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
-    if (request.method === "GET" && (path === "/health" || path === "/")) {
+    if (request.method === "GET" && path === "/") {
+      return Response.redirect(`${url.origin}/docs/`, 302);
+    }
+
+    if (request.method === "GET" && path === "/health") {
       return json({
         ok: true,
         service: "BioMech War Room-Code Server (Cloudflare Worker)",
         domain: "biomechwar.kodade.com",
       });
+    }
+
+    if (path === "/docs" || path.startsWith("/docs/")) {
+      if (path === "/docs" && !url.pathname.endsWith("/")) {
+        return Response.redirect(`${url.origin}/docs/`, 301);
+      }
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
     }
 
     if (request.method === "POST" && path === "/rooms") {
