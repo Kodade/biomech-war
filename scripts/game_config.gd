@@ -7,6 +7,10 @@ var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
 var starting_primary: String = "AR-15"        # "AR-15" or "MP5"
 
+# Milestone 5 multiplayer lobby settings (used by NetworkManager + main menu).
+var player_name: String = "OPERATOR"          # Callsign shown in the lobby roster / scoreboard
+var include_bots_in_mp: bool = true           # Host choice: fill multiplayer matches with Biomech AI bots
+
 var kills: int = 0
 var deaths: int = 0
 
