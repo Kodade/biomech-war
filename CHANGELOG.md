@@ -7,7 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Planned
-- **v0.2.0:** Zero-config internet multiplayer (WebRTC NAT traversal or public dedicated servers) + Windows Azure Artifact Signing.
+- **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
+
+## [0.2.0] - 2026-12-12
+
+### Added
+- **Automatic UPnP NAT Port Mapping (`scripts/upnp_helper.gd`, `scripts/network_manager.gd`)**:
+  - Non-blocking background `UPNP` discovery automatically maps UDP port `7777` on home routers and registers the host's external public IP with the `S7-XXXX` Room-Code Server — enabling zero-config internet play with friends without manual router port forwarding (with automatic unmap on lobby exit and clean LAN fallback).
+- **Live Public Server Browser (`relay-server/worker.js`, `relay-server/server.js`, `scripts/room_code_client.gd`, `scripts/main.gd`)**:
+  - Added `GET /rooms` public server directory API (keeping private room codes hidden while listing active public matches with host/server name, map, game mode, bot difficulty, live player count `X/8`, dedicated badge, and internet-ready indicator).
+  - Added an in-game **PUBLIC SERVERS** modal with live Refresh and 1-click **JOIN**, a **"List in Public Server Browser"** host toggle, live **NAT / UPnP Status** pill, and `--public` / `--server-name <name>` CLI flags for `--dedicated-server`.
+- **Multiplayer HUD Status & Disconnect Handling (`scripts/hud.gd`)**:
+  - Compact top-right `NET: HOST / CLIENT` connection badge during multiplayer matches plus a clean host-disconnect banner if the host leaves mid-match.
+- **Automated Windows Authenticode Signing (`.github/workflows/release-desktop.yml`)**:
+  - Every `v*` release now automatically signs & timestamps `BioMechWar.exe` via **Azure Artifact Signing** alongside Apple Developer ID signing & notarization for macOS.
 
 ## [0.1.9] - 2026-12-12
 
