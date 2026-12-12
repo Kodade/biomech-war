@@ -188,7 +188,7 @@ jobs:
             spctl -a -vv -t open --context context:primary-signature "$OUT_DMG"
           fi
 
-          gh release upload "$TAG" "$OUT_DMG" --clobber
+          gh release upload "$TAG" "$OUT_DMG" -R "$GITHUB_REPOSITORY" --clobber
 
       - name: Clean up temporary keychain
         if: always() && steps.check-secrets.outputs.enabled == 'true'
