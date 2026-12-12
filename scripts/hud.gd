@@ -41,6 +41,8 @@ const RELOAD_BAR_HEIGHT: float = 5.0
 const SCOPE_FRAME_COLOR: Color = Color(0.01, 0.015, 0.02, 0.97)
 const SCOPE_RETICLE_COLOR: Color = Color(0.02, 0.03, 0.04, 0.95)
 const SCOPE_ACCENT_COLOR: Color = Color(0.35, 0.9, 1.0, 0.85)
+const WAVE_BANNER_DURATION: float = 3.2
+const COOP_MAX_WAVES: int = 10
 
 var _font_display: Font = null
 var _font_mono: Font = null
@@ -82,6 +84,20 @@ var _tdm_res_score_label: Label = null
 var _tdm_bio_score_label: Label = null
 var _tdm_timer_label: Label = null
 var _tdm_subtitle_label: Label = null
+# v0.1.8 Co-op Wave Survival HUD nodes & state
+var _coop_wave_bar: PanelContainer = null
+var _coop_wave_label: Label = null
+var _coop_hostiles_label: Label = null
+var _coop_lives_label: Label = null
+var _wave_banner_panel: PanelContainer = null
+var _wave_banner_title: Label = null
+var _wave_banner_subtitle: Label = null
+var _wave_banner_timer: float = 0.0
+var _coop_wave_num: int = 1
+var _coop_enemies_remaining: int = 0
+var _coop_total_in_wave: int = 0
+var _coop_intermission_left: float = 0.0
+var _coop_squad_lives: int = 3
 var _scoreboard_panel: PanelContainer
 var _scoreboard_rows_box: VBoxContainer
 var _respawn_panel: PanelContainer
@@ -136,6 +152,10 @@ func _exit_tree() -> void:
 			mm.kill_recorded.disconnect(_on_kill_recorded)
 		if mm.has_signal("match_ended") and mm.match_ended.is_connected(_on_hud_match_ended):
 			mm.match_ended.disconnect(_on_hud_match_ended)
+		if mm.has_signal("wave_changed") and mm.is_connected("wave_changed", _on_wave_changed):
+			mm.disconnect("wave_changed", _on_wave_changed)
+		if mm.has_signal("wave_banner") and mm.is_connected("wave_banner", _on_wave_banner):
+			mm.disconnect("wave_banner", _on_wave_banner)
 
 
 func _load_brand_fonts() -> void:
@@ -225,6 +245,10 @@ func _is_tdm() -> bool:
 	return GameConfig.has_method("is_tdm") and bool(GameConfig.call("is_tdm"))
 
 
+func _is_coop() -> bool:
+	return GameConfig.has_method("is_coop") and bool(GameConfig.call("is_coop"))
+
+
 func _get_local_player_team() -> String:
 	var player: Node3D = _get_local_player()
 	var p_team: String = _get_node_team(player)
@@ -298,6 +322,16 @@ func _process(delta: float) -> void:
 		if _toast_timer <= 0.0:
 			toast_label.text = ""
 
+	if _wave_banner_timer > 0.0 and _wave_banner_panel != null:
+		_wave_banner_timer = maxf(0.0, _wave_banner_timer - delta)
+		if _wave_banner_timer <= 0.0:
+			_wave_banner_panel.visible = false
+			_wave_banner_panel.modulate.a = 1.0
+		else:
+			# Hold crisp for the first 2.2s, then fade smoothly over the final 1.0s.
+			var fade_alpha: float = clampf(_wave_banner_timer / 1.0, 0.0, 1.0)
+			_wave_banner_panel.modulate.a = fade_alpha
+
 	if _hitmarker_timer > 0.0:
 		_hitmarker_timer -= delta
 		if _hitmarker_timer <= 0.0:
@@ -366,6 +400,10 @@ func _connect_match_manager() -> void:
 		mm.kill_recorded.connect(_on_kill_recorded)
 	if mm.has_signal("match_ended") and not mm.match_ended.is_connected(_on_hud_match_ended):
 		mm.match_ended.connect(_on_hud_match_ended)
+	if mm.has_signal("wave_changed") and not mm.is_connected("wave_changed", _on_wave_changed):
+		mm.connect("wave_changed", _on_wave_changed)
+	if mm.has_signal("wave_banner") and not mm.is_connected("wave_banner", _on_wave_banner):
+		mm.connect("wave_banner", _on_wave_banner)
 	update_match_timer(mm.time_left)
 	_on_scoreboard_updated()
 
@@ -375,7 +413,12 @@ func _on_hud_match_ended(_winner_name: String, player_won: bool) -> void:
 		return
 	_career_recorded = true
 	var profile_mgr: Node = get_node_or_null("/root/ProfileManager")
-	if profile_mgr == null or not profile_mgr.has_method("record_match_result"):
+	if profile_mgr == null:
+		return
+	if _is_coop() and profile_mgr.has_method("record_coop_wave"):
+		var wave_to_record: int = COOP_MAX_WAVES if player_won else maxi(1, _coop_wave_num)
+		profile_mgr.call("record_coop_wave", wave_to_record)
+	if not profile_mgr.has_method("record_match_result"):
 		return
 	var kills: int = int(GameConfig.kills)
 	var deaths: int = int(GameConfig.deaths)
@@ -505,8 +548,8 @@ func _build_ui() -> void:
 	# Center-top toast notifications (pickups, kills) — positioned cleanly below Match Bar
 	toast_label = Label.new()
 	toast_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	toast_label.offset_top = 74 if _is_tdm() else 62
-	toast_label.offset_bottom = 108 if _is_tdm() else 96
+	toast_label.offset_top = 74 if (_is_tdm() or _is_coop()) else 62
+	toast_label.offset_bottom = 108 if (_is_tdm() or _is_coop()) else 96
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_display_font(toast_label)
 	toast_label.add_theme_font_size_override("font_size", 18)
@@ -882,9 +925,9 @@ func _draw_radar() -> void:
 			_radar_control.draw_circle(blip_pos, 2.8, dot_col)
 
 		# Combatants ("damageable" excluding local player):
-		# In TDM, teammates glow cyan-blue (#47C2FF) and enemies glow crimson (#FF2A1F).
-		var radar_tdm: bool = _is_tdm()
-		var local_team: String = _get_local_player_team() if radar_tdm else ""
+		# In TDM / Co-op, teammates glow cyan-blue (#47C2FF) and enemies glow crimson (#FF2A1F).
+		var radar_teams: bool = _is_tdm() or _is_coop()
+		var local_team: String = _get_local_player_team() if radar_teams else ""
 		for raw_target in tree.get_nodes_in_group("damageable"):
 			if raw_target == player or not (raw_target is Node3D) or not is_instance_valid(raw_target):
 				continue
@@ -900,7 +943,7 @@ func _draw_radar() -> void:
 			var ey: float = -fwd.dot(delta_e) / RADAR_RANGE
 			var blip_pos: Vector2 = center + Vector2(ex, ey) * (radius - 6.0)
 			var is_friendly: bool = false
-			if radar_tdm and local_team != "":
+			if radar_teams and local_team != "":
 				var target_team: String = _get_node_team(raw_target as Node)
 				is_friendly = target_team != "" and target_team == local_team
 			var blip_col: Color = TEAM_BLUE if is_friendly else TEAM_RED
@@ -1054,6 +1097,7 @@ func _make_bar_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
 
 func _build_match_bar() -> void:
 	var tdm_active: bool = _is_tdm()
+	var coop_active: bool = _is_coop()
 
 	# Classic FFA top-center Match Bar (timer + personal kill limit progress)
 	_ffa_match_bar = PanelContainer.new()
@@ -1063,7 +1107,7 @@ func _build_match_bar() -> void:
 	_ffa_match_bar.offset_top = 10
 	_ffa_match_bar.offset_bottom = 52
 	_ffa_match_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ffa_match_bar.visible = not tdm_active
+	_ffa_match_bar.visible = not tdm_active and not coop_active
 	_ffa_match_bar.add_theme_stylebox_override(
 		"panel",
 		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.80), 6, 12, 6)
@@ -1108,7 +1152,7 @@ func _build_match_bar() -> void:
 	_tdm_match_bar.offset_top = 8
 	_tdm_match_bar.offset_bottom = 66
 	_tdm_match_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tdm_match_bar.visible = tdm_active
+	_tdm_match_bar.visible = tdm_active and not coop_active
 	_tdm_match_bar.add_theme_stylebox_override(
 		"panel",
 		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.85), 8, 16, 6)
@@ -1189,6 +1233,167 @@ func _build_match_bar() -> void:
 	_tdm_subtitle_label.add_theme_color_override("font_color", Color(0.68, 0.78, 0.90))
 	_tdm_subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tdm_vbox.add_child(_tdm_subtitle_label)
+
+	# v0.1.8 Co-op Wave Survival Bar & Center-Screen Wave Banner
+	_build_coop_wave_hud(coop_active)
+
+
+func _build_coop_wave_hud(coop_active: bool) -> void:
+	_coop_wave_bar = PanelContainer.new()
+	_coop_wave_bar.name = "CoopWaveBar"
+	_coop_wave_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_coop_wave_bar.offset_left = -290
+	_coop_wave_bar.offset_right = 290
+	_coop_wave_bar.offset_top = 10
+	_coop_wave_bar.offset_bottom = 58
+	_coop_wave_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_coop_wave_bar.visible = coop_active
+	_coop_wave_bar.add_theme_stylebox_override(
+		"panel",
+		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.85), 8, 18, 8)
+	)
+	add_child(_coop_wave_bar)
+
+	var coop_row := HBoxContainer.new()
+	coop_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	coop_row.add_theme_constant_override("separation", 16)
+	coop_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_coop_wave_bar.add_child(coop_row)
+
+	_coop_wave_label = Label.new()
+	_coop_wave_label.text = "WAVE 1 / %d" % COOP_MAX_WAVES
+	_apply_display_font(_coop_wave_label)
+	_coop_wave_label.add_theme_font_size_override("font_size", 17)
+	_coop_wave_label.add_theme_color_override("font_color", BRAND_BLUE)
+	_coop_wave_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coop_row.add_child(_coop_wave_label)
+
+	var sep_1 := Label.new()
+	sep_1.text = "|"
+	sep_1.add_theme_font_size_override("font_size", 16)
+	sep_1.add_theme_color_override("font_color", Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.45))
+	sep_1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coop_row.add_child(sep_1)
+
+	_coop_hostiles_label = Label.new()
+	_coop_hostiles_label.text = "HOSTILES: 0"
+	_apply_mono_font(_coop_hostiles_label)
+	_coop_hostiles_label.add_theme_font_size_override("font_size", 16)
+	_coop_hostiles_label.add_theme_color_override("font_color", BRAND_CRIMSON)
+	_coop_hostiles_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coop_row.add_child(_coop_hostiles_label)
+
+	var sep_2 := Label.new()
+	sep_2.text = "|"
+	sep_2.add_theme_font_size_override("font_size", 16)
+	sep_2.add_theme_color_override("font_color", Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.45))
+	sep_2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coop_row.add_child(sep_2)
+
+	_coop_lives_label = Label.new()
+	_coop_lives_label.text = "SQUAD LIVES: 3"
+	_apply_mono_font(_coop_lives_label)
+	_coop_lives_label.add_theme_font_size_override("font_size", 16)
+	_coop_lives_label.add_theme_color_override("font_color", BRAND_CYAN)
+	_coop_lives_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coop_row.add_child(_coop_lives_label)
+
+	# Dramatic center-screen Wave Banner (Boss Waves in crimson, standard/cleared in ice-blue).
+	_wave_banner_panel = PanelContainer.new()
+	_wave_banner_panel.name = "WaveBannerPanel"
+	_wave_banner_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_wave_banner_panel.offset_left = -330
+	_wave_banner_panel.offset_right = 330
+	_wave_banner_panel.offset_top = -175
+	_wave_banner_panel.offset_bottom = -85
+	_wave_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wave_banner_panel.visible = false
+	_wave_banner_panel.add_theme_stylebox_override(
+		"panel",
+		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.90), 8, 24, 12)
+	)
+	add_child(_wave_banner_panel)
+
+	var banner_vbox := VBoxContainer.new()
+	banner_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	banner_vbox.add_theme_constant_override("separation", 4)
+	banner_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wave_banner_panel.add_child(banner_vbox)
+
+	_wave_banner_title = Label.new()
+	_wave_banner_title.text = "WAVE 1 / 10"
+	_wave_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_display_font(_wave_banner_title)
+	_wave_banner_title.add_theme_font_size_override("font_size", 28)
+	_wave_banner_title.add_theme_color_override("font_color", BRAND_BLUE)
+	_wave_banner_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner_vbox.add_child(_wave_banner_title)
+
+	_wave_banner_subtitle = Label.new()
+	_wave_banner_subtitle.text = ""
+	_wave_banner_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_mono_font(_wave_banner_subtitle)
+	_wave_banner_subtitle.add_theme_font_size_override("font_size", 14)
+	_wave_banner_subtitle.add_theme_color_override("font_color", Color(0.86, 0.92, 1.0))
+	_wave_banner_subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner_vbox.add_child(_wave_banner_subtitle)
+
+
+func _on_wave_changed(
+	wave_num: int,
+	enemies_remaining: int,
+	total_in_wave: int,
+	intermission_left: float,
+	squad_lives: int
+) -> void:
+	_coop_wave_num = maxi(1, wave_num) if wave_num > 0 else _coop_wave_num
+	_coop_enemies_remaining = maxi(0, enemies_remaining)
+	_coop_total_in_wave = maxi(0, total_in_wave)
+	_coop_intermission_left = maxf(0.0, intermission_left)
+	_coop_squad_lives = maxi(0, squad_lives)
+
+	if _coop_wave_bar == null:
+		return
+	_coop_wave_bar.visible = _is_coop()
+	if _coop_wave_label != null:
+		var shown_wave: int = maxi(1, wave_num)
+		_coop_wave_label.text = "WAVE %d / %d" % [shown_wave, COOP_MAX_WAVES]
+		var is_boss_wave: bool = shown_wave == 5 or shown_wave == COOP_MAX_WAVES
+		_coop_wave_label.add_theme_color_override("font_color", BRAND_CRIMSON if is_boss_wave else BRAND_BLUE)
+	if _coop_hostiles_label != null:
+		if _coop_intermission_left > 0.05:
+			var secs: int = maxi(1, int(ceil(_coop_intermission_left)))
+			_coop_hostiles_label.text = "NEXT WAVE IN %ds" % secs
+			_coop_hostiles_label.add_theme_color_override("font_color", BRAND_CYAN)
+		else:
+			_coop_hostiles_label.text = "HOSTILES: %d" % _coop_enemies_remaining
+			_coop_hostiles_label.add_theme_color_override("font_color", BRAND_CRIMSON)
+	if _coop_lives_label != null:
+		_coop_lives_label.text = "SQUAD LIVES: %d" % _coop_squad_lives
+		_coop_lives_label.add_theme_color_override(
+			"font_color",
+			BRAND_CRIMSON if _coop_squad_lives <= 1 else BRAND_CYAN
+		)
+
+
+func _on_wave_banner(title: String, subtitle: String) -> void:
+	if _wave_banner_panel == null or _wave_banner_title == null or _wave_banner_subtitle == null:
+		return
+	var upper_title: String = title.to_upper()
+	var is_boss: bool = upper_title.contains("BOSS") or upper_title.contains("FINAL") or upper_title.contains("JUGGERNAUT")
+	var accent: Color = BRAND_CRIMSON if is_boss else BRAND_BLUE
+	var bg: Color = Color(0.12, 0.03, 0.04, 0.92) if is_boss else BRAND_VOID
+	_wave_banner_panel.add_theme_stylebox_override(
+		"panel",
+		_make_panel_style(bg, Color(accent.r, accent.g, accent.b, 0.92), 8, 24, 12)
+	)
+	_wave_banner_title.text = title
+	_wave_banner_title.add_theme_color_override("font_color", accent)
+	_wave_banner_subtitle.text = subtitle
+	_wave_banner_subtitle.visible = not subtitle.is_empty()
+	_wave_banner_panel.modulate.a = 1.0
+	_wave_banner_panel.visible = true
+	_wave_banner_timer = WAVE_BANNER_DURATION
 
 
 func _build_respawn_banner() -> void:
@@ -1630,6 +1835,13 @@ func show_respawn_banner(killer_name: String, seconds_left: float) -> void:
 	_respawn_panel.visible = true
 
 
+func show_eliminated_no_lives(killer_name: String) -> void:
+	if _respawn_panel == null or _respawn_label == null:
+		return
+	_respawn_label.text = "ELIMINATED BY %s — NO SQUAD LIVES REMAINING" % killer_name
+	_respawn_panel.visible = true
+
+
 func hide_respawn_banner() -> void:
 	if _respawn_panel != null:
 		_respawn_panel.visible = false
@@ -1652,7 +1864,20 @@ func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[
 	if _scoreboard_panel != null:
 		_scoreboard_panel.visible = false
 
-	if _is_tdm():
+	if _is_coop():
+		var reached_wave: int = COOP_MAX_WAVES if player_won else maxi(1, _coop_wave_num)
+		var pm: Node = get_node_or_null("/root/ProfileManager")
+		if pm != null and pm.has_method("record_coop_wave"):
+			pm.call("record_coop_wave", reached_wave)
+		if player_won:
+			_end_title_label.text = "RESISTANCE SURVIVED (WAVE 10)"
+			_end_title_label.add_theme_color_override("font_color", TEAM_BLUE)
+			_end_winner_label.text = "ALL 10 BIOMECH WAVES REPELLED"
+		else:
+			_end_title_label.text = "OVERRUN ON WAVE %d" % reached_wave
+			_end_title_label.add_theme_color_override("font_color", BRAND_CRIMSON)
+			_end_winner_label.text = "SQUAD ELIMINATED — WAVE %d / %d" % [reached_wave, COOP_MAX_WAVES]
+	elif _is_tdm():
 		var res_score: int = _get_team_score("resistance", scoreboard)
 		var bio_score: int = _get_team_score("biomech", scoreboard)
 		var win_key: String = winner_name.strip_edges().to_lower()
