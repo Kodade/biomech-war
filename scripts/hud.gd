@@ -26,6 +26,9 @@ const BRAND_BLUE: Color = Color(0.549, 0.722, 1.0, 1.0)        # #8CB8FF
 const BRAND_CRIMSON: Color = Color(1.0, 0.165, 0.122, 1.0)     # #FF2A1F
 const BRAND_CYAN: Color = Color(0.549, 0.851, 1.0, 1.0)        # #8CD9FF
 const BRAND_AMBER: Color = Color(1.0, 0.74, 0.28, 1.0)
+## TDM Team Accent Colors (Resistance #47C2FF / Biomech #FF2A1F).
+const TEAM_BLUE: Color = Color(0.278, 0.761, 1.0, 1.0)         # #47C2FF
+const TEAM_RED: Color = BRAND_CRIMSON                          # #FF2A1F
 ## Directional damage indicator, tactical radar, and reload bar tuning.
 const DAMAGE_INDICATOR_DURATION: float = 0.85
 const DAMAGE_INDICATOR_RADIUS: float = 78.0
@@ -70,8 +73,15 @@ var _flashlight_badge: Label = null
 var _career_recorded: bool = false
 
 # Match-loop UI nodes
+var _ffa_match_bar: PanelContainer = null
 var _match_timer_label: Label
 var _match_kills_label: Label
+# v0.1.7 TDM Score Banner nodes
+var _tdm_match_bar: PanelContainer = null
+var _tdm_res_score_label: Label = null
+var _tdm_bio_score_label: Label = null
+var _tdm_timer_label: Label = null
+var _tdm_subtitle_label: Label = null
 var _scoreboard_panel: PanelContainer
 var _scoreboard_rows_box: VBoxContainer
 var _respawn_panel: PanelContainer
@@ -211,6 +221,69 @@ func _get_local_player_name() -> String:
 	return "YOU"
 
 
+func _is_tdm() -> bool:
+	return GameConfig.has_method("is_tdm") and bool(GameConfig.call("is_tdm"))
+
+
+func _get_local_player_team() -> String:
+	var player: Node3D = _get_local_player()
+	var p_team: String = _get_node_team(player)
+	if p_team != "":
+		return p_team
+	var raw_team: Variant = GameConfig.get("player_team")
+	if raw_team is String and String(raw_team) != "":
+		return String(raw_team)
+	return "resistance"
+
+
+func _get_node_team(node: Node) -> String:
+	if node == null or not is_instance_valid(node):
+		return ""
+	if node.has_method("get_team_id"):
+		return String(node.call("get_team_id"))
+	if "team_id" in node:
+		return String(node.get("team_id"))
+	return ""
+
+
+func _get_match_kill_limit(mm: Node) -> int:
+	if mm != null and mm.has_method("get_kill_limit"):
+		return int(mm.call("get_kill_limit"))
+	if _is_tdm():
+		return 35
+	if mm != null:
+		return int(mm.KILL_LIMIT)
+	return 25
+
+
+func _get_team_score(team_id: String, rows_fallback: Array[Dictionary] = []) -> int:
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("get_team_score"):
+		return int(mm.call("get_team_score", team_id))
+	var total: int = 0
+	var rows: Array[Dictionary] = rows_fallback
+	if rows.is_empty() and mm != null and mm.has_method("get_scoreboard_sorted"):
+		rows = mm.get_scoreboard_sorted()
+	for entry: Dictionary in rows:
+		if _infer_row_team(entry) == team_id:
+			total += int(entry.get("kills", 0))
+	return total
+
+
+func _infer_row_team(entry: Dictionary) -> String:
+	var raw_team: Variant = entry.get("team_id", entry.get("team", ""))
+	if raw_team is String and String(raw_team) != "":
+		return String(raw_team)
+	var cname: String = String(entry.get("name", ""))
+	if cname == _get_local_player_name():
+		return _get_local_player_team()
+	if cname.begins_with("RES-"):
+		return "resistance"
+	if cname.begins_with("T-800"):
+		return "biomech"
+	return "resistance"
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	# Allow pressing Esc to close the Pause Menu while the scene tree is paused
 	if _pause_panel != null and _pause_panel.visible:
@@ -284,7 +357,9 @@ func _connect_match_manager() -> void:
 	var mm: Node = get_node_or_null("/root/MatchManager")
 	if mm == null:
 		return
-	_kill_limit = mm.KILL_LIMIT
+	_kill_limit = _get_match_kill_limit(mm)
+	if _tdm_subtitle_label != null:
+		_tdm_subtitle_label.text = "FIRST TO %d" % _kill_limit
 	mm.timer_updated.connect(update_match_timer)
 	mm.scoreboard_updated.connect(_on_scoreboard_updated)
 	if mm.has_signal("kill_recorded"):
@@ -326,9 +401,14 @@ func _on_kill_recorded(
 	weapon_name: String,
 	is_headshot: bool
 ) -> void:
-	# In solo mode, player.gd already updates the kill feed directly.
-	# In multiplayer, MatchManager broadcasts kills to every peer so everyone sees the live feed.
+	# In solo mode, player.gd already updates the kill feed for local player kills/deaths.
+	# In solo TDM, still display bot-vs-bot kills so the battle feed stays live.
 	if not _is_multiplayer():
+		var local_name: String = _get_local_player_name()
+		if killer_name == local_name or victim_name == local_name:
+			return
+		var solo_weapon: String = weapon_name if weapon_name != "" else "ELIMINATION"
+		add_kill_feed_entry(killer_name, solo_weapon, victim_name, is_headshot)
 		return
 	var used_weapon: String = weapon_name if weapon_name != "" else "ELIMINATION"
 	add_kill_feed_entry(killer_name, used_weapon, victim_name, is_headshot)
@@ -425,8 +505,8 @@ func _build_ui() -> void:
 	# Center-top toast notifications (pickups, kills) — positioned cleanly below Match Bar
 	toast_label = Label.new()
 	toast_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	toast_label.offset_top = 62
-	toast_label.offset_bottom = 96
+	toast_label.offset_top = 74 if _is_tdm() else 62
+	toast_label.offset_bottom = 108 if _is_tdm() else 96
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_display_font(toast_label)
 	toast_label.add_theme_font_size_override("font_size", 18)
@@ -801,7 +881,10 @@ func _draw_radar() -> void:
 			var dot_col: Color = BRAND_CYAN if p_type == 1 else BRAND_AMBER
 			_radar_control.draw_circle(blip_pos, 2.8, dot_col)
 
-		# Enemy combatants ("damageable" excluding local player)
+		# Combatants ("damageable" excluding local player):
+		# In TDM, teammates glow cyan-blue (#47C2FF) and enemies glow crimson (#FF2A1F).
+		var radar_tdm: bool = _is_tdm()
+		var local_team: String = _get_local_player_team() if radar_tdm else ""
 		for raw_target in tree.get_nodes_in_group("damageable"):
 			if raw_target == player or not (raw_target is Node3D) or not is_instance_valid(raw_target):
 				continue
@@ -815,9 +898,14 @@ func _draw_radar() -> void:
 				continue
 			var ex: float = right.dot(delta_e) / RADAR_RANGE
 			var ey: float = -fwd.dot(delta_e) / RADAR_RANGE
-			var enemy_pos: Vector2 = center + Vector2(ex, ey) * (radius - 6.0)
-			_radar_control.draw_circle(enemy_pos, 6.0, Color(BRAND_CRIMSON.r, BRAND_CRIMSON.g, BRAND_CRIMSON.b, 0.28))
-			_radar_control.draw_circle(enemy_pos, 3.2, BRAND_CRIMSON)
+			var blip_pos: Vector2 = center + Vector2(ex, ey) * (radius - 6.0)
+			var is_friendly: bool = false
+			if radar_tdm and local_team != "":
+				var target_team: String = _get_node_team(raw_target as Node)
+				is_friendly = target_team != "" and target_team == local_team
+			var blip_col: Color = TEAM_BLUE if is_friendly else TEAM_RED
+			_radar_control.draw_circle(blip_pos, 6.0, Color(blip_col.r, blip_col.g, blip_col.b, 0.28))
+			_radar_control.draw_circle(blip_pos, 3.2, blip_col)
 
 	# Perimeter steel-blue ring (#8CB8FF)
 	_radar_control.draw_arc(center, radius, 0.0, TAU, 64, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.85), 2.0, true)
@@ -965,24 +1053,28 @@ func _make_bar_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
 
 
 func _build_match_bar() -> void:
-	var bar_panel := PanelContainer.new()
-	bar_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	bar_panel.offset_left = -165
-	bar_panel.offset_right = 165
-	bar_panel.offset_top = 10
-	bar_panel.offset_bottom = 52
-	bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar_panel.add_theme_stylebox_override(
+	var tdm_active: bool = _is_tdm()
+
+	# Classic FFA top-center Match Bar (timer + personal kill limit progress)
+	_ffa_match_bar = PanelContainer.new()
+	_ffa_match_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_ffa_match_bar.offset_left = -165
+	_ffa_match_bar.offset_right = 165
+	_ffa_match_bar.offset_top = 10
+	_ffa_match_bar.offset_bottom = 52
+	_ffa_match_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ffa_match_bar.visible = not tdm_active
+	_ffa_match_bar.add_theme_stylebox_override(
 		"panel",
 		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.80), 6, 12, 6)
 	)
-	add_child(bar_panel)
+	add_child(_ffa_match_bar)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 18)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar_panel.add_child(row)
+	_ffa_match_bar.add_child(row)
 
 	_match_timer_label = Label.new()
 	_match_timer_label.text = "10:00"
@@ -1006,6 +1098,97 @@ func _build_match_bar() -> void:
 	_match_kills_label.add_theme_color_override("font_color", BRAND_CYAN)
 	_match_kills_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(_match_kills_label)
+
+	# v0.1.7 TDM Score Banner: RESISTANCE <score> | <time> | <score> BIOMECH + FIRST TO 35
+	_tdm_match_bar = PanelContainer.new()
+	_tdm_match_bar.name = "TdmScoreBanner"
+	_tdm_match_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_tdm_match_bar.offset_left = -255
+	_tdm_match_bar.offset_right = 255
+	_tdm_match_bar.offset_top = 8
+	_tdm_match_bar.offset_bottom = 66
+	_tdm_match_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tdm_match_bar.visible = tdm_active
+	_tdm_match_bar.add_theme_stylebox_override(
+		"panel",
+		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.85), 8, 16, 6)
+	)
+	add_child(_tdm_match_bar)
+
+	var tdm_vbox := VBoxContainer.new()
+	tdm_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	tdm_vbox.add_theme_constant_override("separation", 1)
+	tdm_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tdm_match_bar.add_child(tdm_vbox)
+
+	var tdm_row := HBoxContainer.new()
+	tdm_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	tdm_row.add_theme_constant_override("separation", 14)
+	tdm_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_vbox.add_child(tdm_row)
+
+	var res_name_lbl := Label.new()
+	res_name_lbl.text = "RESISTANCE"
+	_apply_display_font(res_name_lbl)
+	res_name_lbl.add_theme_font_size_override("font_size", 15)
+	res_name_lbl.add_theme_color_override("font_color", TEAM_BLUE)
+	res_name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_row.add_child(res_name_lbl)
+
+	_tdm_res_score_label = Label.new()
+	_tdm_res_score_label.text = "0"
+	_apply_mono_font(_tdm_res_score_label)
+	_tdm_res_score_label.add_theme_font_size_override("font_size", 22)
+	_tdm_res_score_label.add_theme_color_override("font_color", TEAM_BLUE)
+	_tdm_res_score_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_row.add_child(_tdm_res_score_label)
+
+	var sep_l := Label.new()
+	sep_l.text = "|"
+	sep_l.add_theme_font_size_override("font_size", 18)
+	sep_l.add_theme_color_override("font_color", Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.45))
+	sep_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_row.add_child(sep_l)
+
+	_tdm_timer_label = Label.new()
+	_tdm_timer_label.text = "10:00"
+	_apply_mono_font(_tdm_timer_label)
+	_tdm_timer_label.add_theme_font_size_override("font_size", 19)
+	_tdm_timer_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	_tdm_timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_row.add_child(_tdm_timer_label)
+
+	var sep_r := Label.new()
+	sep_r.text = "|"
+	sep_r.add_theme_font_size_override("font_size", 18)
+	sep_r.add_theme_color_override("font_color", Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.45))
+	sep_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_row.add_child(sep_r)
+
+	_tdm_bio_score_label = Label.new()
+	_tdm_bio_score_label.text = "0"
+	_apply_mono_font(_tdm_bio_score_label)
+	_tdm_bio_score_label.add_theme_font_size_override("font_size", 22)
+	_tdm_bio_score_label.add_theme_color_override("font_color", TEAM_RED)
+	_tdm_bio_score_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_row.add_child(_tdm_bio_score_label)
+
+	var bio_name_lbl := Label.new()
+	bio_name_lbl.text = "BIOMECH"
+	_apply_display_font(bio_name_lbl)
+	bio_name_lbl.add_theme_font_size_override("font_size", 15)
+	bio_name_lbl.add_theme_color_override("font_color", TEAM_RED)
+	bio_name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_row.add_child(bio_name_lbl)
+
+	_tdm_subtitle_label = Label.new()
+	_tdm_subtitle_label.text = "FIRST TO %d" % (35 if tdm_active else _kill_limit)
+	_tdm_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_mono_font(_tdm_subtitle_label)
+	_tdm_subtitle_label.add_theme_font_size_override("font_size", 11)
+	_tdm_subtitle_label.add_theme_color_override("font_color", Color(0.68, 0.78, 0.90))
+	_tdm_subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_vbox.add_child(_tdm_subtitle_label)
 
 
 func _build_respawn_banner() -> void:
@@ -1035,12 +1218,13 @@ func _build_respawn_banner() -> void:
 
 
 func _build_scoreboard_overlay() -> void:
+	var tdm_active: bool = _is_tdm()
 	_scoreboard_panel = PanelContainer.new()
 	_scoreboard_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_scoreboard_panel.offset_left = -280
-	_scoreboard_panel.offset_right = 280
-	_scoreboard_panel.offset_top = -180
-	_scoreboard_panel.offset_bottom = 180
+	_scoreboard_panel.offset_left = -300 if tdm_active else -280
+	_scoreboard_panel.offset_right = 300 if tdm_active else 280
+	_scoreboard_panel.offset_top = -235 if tdm_active else -180
+	_scoreboard_panel.offset_bottom = 235 if tdm_active else 180
 	_scoreboard_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scoreboard_panel.visible = false
 	_scoreboard_panel.add_theme_stylebox_override(
@@ -1134,10 +1318,11 @@ func _build_end_of_match_screen() -> void:
 
 	_end_panel = PanelContainer.new()
 	_end_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_end_panel.offset_left = -300
-	_end_panel.offset_right = 300
-	_end_panel.offset_top = -230
-	_end_panel.offset_bottom = 230
+	var end_tdm: bool = _is_tdm()
+	_end_panel.offset_left = -320 if end_tdm else -300
+	_end_panel.offset_right = 320 if end_tdm else 300
+	_end_panel.offset_top = -275 if end_tdm else -230
+	_end_panel.offset_bottom = 275 if end_tdm else 230
 	_end_panel.visible = false
 	_end_panel.add_theme_stylebox_override(
 		"panel",
@@ -1218,34 +1403,104 @@ func _refresh_scoreboard_rows(target_box: VBoxContainer, rows_override: Array[Di
 			rows = mm.get_scoreboard_sorted()
 
 	var local_name: String = _get_local_player_name()
+	if _is_tdm():
+		var res_rows: Array[Dictionary] = []
+		var bio_rows: Array[Dictionary] = []
+		for entry: Dictionary in rows:
+			if _infer_row_team(entry) == "biomech":
+				bio_rows.append(entry)
+			else:
+				res_rows.append(entry)
+		var res_total: int = _get_team_score("resistance", rows)
+		var bio_total: int = _get_team_score("biomech", rows)
+
+		target_box.add_child(_make_tdm_team_section_header("RESISTANCE", res_total, TEAM_BLUE))
+		var res_limit: int = mini(res_rows.size(), END_SCREEN_MAX_ROWS)
+		for i: int in range(res_limit):
+			target_box.add_child(_make_scoreboard_row_panel(i + 1, res_rows[i], local_name, TEAM_BLUE))
+
+		var spacer := Control.new()
+		spacer.custom_minimum_size = Vector2(0, 6)
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		target_box.add_child(spacer)
+
+		target_box.add_child(_make_tdm_team_section_header("BIOMECH", bio_total, TEAM_RED))
+		var bio_limit: int = mini(bio_rows.size(), END_SCREEN_MAX_ROWS)
+		for i: int in range(bio_limit):
+			target_box.add_child(_make_scoreboard_row_panel(i + 1, bio_rows[i], local_name, TEAM_RED))
+		return
+
 	var limit: int = mini(rows.size(), END_SCREEN_MAX_ROWS)
 	for i in range(limit):
 		var entry: Dictionary = rows[i]
-		var combatant_name := String(entry.get("name", "UNKNOWN"))
-		var kills := int(entry.get("kills", 0))
-		var deaths := int(entry.get("deaths", 0))
-		var is_player: bool = combatant_name == local_name
+		target_box.add_child(_make_scoreboard_row_panel(i + 1, entry, local_name, Color(0.0, 0.0, 0.0, 0.0)))
 
-		var row_panel := PanelContainer.new()
-		row_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var bg := Color(0.10, 0.26, 0.40, 0.85) if is_player else Color(0.08, 0.12, 0.18, 0.55)
-		var border := Color(0.35, 0.82, 1.0, 0.85) if is_player else Color(0.18, 0.26, 0.36, 0.35)
-		row_panel.add_theme_stylebox_override("panel", _make_panel_style(bg, border, 4, 8, 5))
 
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 8)
-		row_panel.add_child(row)
+func _make_tdm_team_section_header(team_title: String, team_score: int, accent: Color) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg: Color = Color(accent.r * 0.20, accent.g * 0.20, accent.b * 0.20, 0.85)
+	var border: Color = Color(accent.r, accent.g, accent.b, 0.85)
+	panel.add_theme_stylebox_override("panel", _make_panel_style(bg, border, 4, 10, 4))
 
-		var text_color := Color(0.55, 0.96, 1.0) if is_player else Color(0.88, 0.92, 0.98)
-		row.add_child(_make_col_label("#%d" % (i + 1), 64, HORIZONTAL_ALIGNMENT_CENTER, text_color, 15))
-		var name_lbl := _make_col_label(combatant_name, 220, HORIZONTAL_ALIGNMENT_LEFT, text_color, 15)
-		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(name_lbl)
-		row.add_child(_make_col_label(str(kills), 80, HORIZONTAL_ALIGNMENT_RIGHT, text_color, 15))
-		row.add_child(_make_col_label(str(deaths), 80, HORIZONTAL_ALIGNMENT_RIGHT, text_color, 15))
+	var hbox := HBoxContainer.new()
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(hbox)
 
-		target_box.add_child(row_panel)
+	var left_lbl := Label.new()
+	left_lbl.text = team_title
+	left_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_apply_display_font(left_lbl)
+	left_lbl.add_theme_font_size_override("font_size", 14)
+	left_lbl.add_theme_color_override("font_color", accent)
+	hbox.add_child(left_lbl)
+
+	var right_lbl := Label.new()
+	right_lbl.text = "TEAM SCORE: %d" % team_score
+	right_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	right_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_apply_mono_font(right_lbl)
+	right_lbl.add_theme_font_size_override("font_size", 13)
+	right_lbl.add_theme_color_override("font_color", accent)
+	hbox.add_child(right_lbl)
+	return panel
+
+
+func _make_scoreboard_row_panel(rank: int, entry: Dictionary, local_name: String, team_accent: Color) -> PanelContainer:
+	var combatant_name: String = String(entry.get("name", "UNKNOWN"))
+	var kills: int = int(entry.get("kills", 0))
+	var deaths: int = int(entry.get("deaths", 0))
+	var is_player: bool = combatant_name == local_name
+
+	var row_panel := PanelContainer.new()
+	row_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg: Color
+	var border: Color
+	if is_player:
+		bg = Color(0.10, 0.26, 0.40, 0.85)
+		border = Color(0.35, 0.82, 1.0, 0.85)
+	elif team_accent.a > 0.0:
+		bg = Color(team_accent.r * 0.08 + 0.05, team_accent.g * 0.08 + 0.06, team_accent.b * 0.08 + 0.09, 0.60)
+		border = Color(team_accent.r, team_accent.g, team_accent.b, 0.28)
+	else:
+		bg = Color(0.08, 0.12, 0.18, 0.55)
+		border = Color(0.18, 0.26, 0.36, 0.35)
+	row_panel.add_theme_stylebox_override("panel", _make_panel_style(bg, border, 4, 8, 4))
+
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
+	row_panel.add_child(row)
+
+	var text_color: Color = Color(0.55, 0.96, 1.0) if is_player else Color(0.88, 0.92, 0.98)
+	row.add_child(_make_col_label("#%d" % rank, 64, HORIZONTAL_ALIGNMENT_CENTER, text_color, 14))
+	var name_lbl := _make_col_label(combatant_name, 220, HORIZONTAL_ALIGNMENT_LEFT, text_color, 14)
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_lbl)
+	row.add_child(_make_col_label(str(kills), 80, HORIZONTAL_ALIGNMENT_RIGHT, text_color, 14))
+	row.add_child(_make_col_label(str(deaths), 80, HORIZONTAL_ALIGNMENT_RIGHT, text_color, 14))
+	return row_panel
 
 
 func _make_col_label(
@@ -1308,9 +1563,19 @@ func _make_tactical_button(label_text: String, base_color: Color) -> Button:
 
 
 func _on_scoreboard_updated() -> void:
-	var mm := get_node_or_null("/root/MatchManager")
+	var mm: Node = get_node_or_null("/root/MatchManager")
 	if mm != null:
-		update_match_progress(mm.get_player_kills(), mm.KILL_LIMIT)
+		var limit: int = _get_match_kill_limit(mm)
+		update_match_progress(mm.get_player_kills(), limit)
+		if _is_tdm():
+			var res_score: int = _get_team_score("resistance")
+			var bio_score: int = _get_team_score("biomech")
+			if _tdm_res_score_label != null:
+				_tdm_res_score_label.text = str(res_score)
+			if _tdm_bio_score_label != null:
+				_tdm_bio_score_label.text = str(bio_score)
+			if _tdm_subtitle_label != null:
+				_tdm_subtitle_label.text = "FIRST TO %d" % limit
 	if _scoreboard_panel != null and _scoreboard_panel.visible:
 		_refresh_scoreboard_rows(_scoreboard_rows_box)
 
@@ -1337,17 +1602,18 @@ func _on_main_menu_pressed() -> void:
 
 
 func update_match_timer(time_left: float) -> void:
-	if _match_timer_label == null:
-		return
 	var clamped: int = int(ceil(maxf(0.0, time_left)))
 	var mins: int = clamped / 60
 	var secs: int = clamped % 60
-	_match_timer_label.text = "%02d:%02d" % [mins, secs]
-	var urgent := time_left <= 60.0
-	_match_timer_label.add_theme_color_override(
-		"font_color",
-		Color(1.0, 0.42, 0.32) if urgent else Color(0.88, 0.95, 1.0)
-	)
+	var formatted: String = "%02d:%02d" % [mins, secs]
+	var urgent: bool = time_left <= 60.0
+	var timer_col: Color = Color(1.0, 0.42, 0.32) if urgent else Color(0.88, 0.95, 1.0)
+	if _match_timer_label != null:
+		_match_timer_label.text = formatted
+		_match_timer_label.add_theme_color_override("font_color", timer_col)
+	if _tdm_timer_label != null:
+		_tdm_timer_label.text = formatted
+		_tdm_timer_label.add_theme_color_override("font_color", timer_col)
 
 
 func update_match_progress(kills: int, kill_limit: int) -> void:
@@ -1386,12 +1652,36 @@ func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[
 	if _scoreboard_panel != null:
 		_scoreboard_panel.visible = false
 
-	_end_title_label.text = "VICTORY" if player_won else "DEFEAT"
-	_end_title_label.add_theme_color_override(
-		"font_color",
-		Color(0.25, 0.95, 0.78) if player_won else Color(1.0, 0.24, 0.28)
-	)
-	_end_winner_label.text = "MATCH WINNER: %s" % winner_name
+	if _is_tdm():
+		var res_score: int = _get_team_score("resistance", scoreboard)
+		var bio_score: int = _get_team_score("biomech", scoreboard)
+		var win_key: String = winner_name.strip_edges().to_lower()
+		var headline: String
+		var headline_color: Color
+		if win_key.contains("draw") or (win_key == "" and res_score == bio_score):
+			headline = "MATCH DRAW"
+			headline_color = BRAND_AMBER
+		elif win_key.contains("resistance") or (not win_key.contains("biomech") and res_score > bio_score):
+			headline = "RESISTANCE VICTORY"
+			headline_color = TEAM_BLUE
+		elif win_key.contains("biomech") or bio_score > res_score:
+			headline = "BIOMECH VICTORY"
+			headline_color = TEAM_RED
+		else:
+			headline = "MATCH DRAW"
+			headline_color = BRAND_AMBER
+
+		_end_title_label.text = headline
+		_end_title_label.add_theme_color_override("font_color", headline_color)
+		var outcome_tag: String = "DRAW" if headline == "MATCH DRAW" else ("VICTORY" if player_won else "DEFEAT")
+		_end_winner_label.text = "RESISTANCE %d  —  %d BIOMECH  |  %s" % [res_score, bio_score, outcome_tag]
+	else:
+		_end_title_label.text = "VICTORY" if player_won else "DEFEAT"
+		_end_title_label.add_theme_color_override(
+			"font_color",
+			Color(0.25, 0.95, 0.78) if player_won else Color(1.0, 0.24, 0.28)
+		)
+		_end_winner_label.text = "MATCH WINNER: %s" % winner_name
 	_refresh_scoreboard_rows(_end_rows_box, scoreboard)
 	if _play_again_btn != null:
 		_play_again_btn.visible = not _is_multiplayer()

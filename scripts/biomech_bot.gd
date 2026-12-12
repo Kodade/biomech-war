@@ -29,6 +29,8 @@ const FxManagerScript := preload("res://scripts/fx_manager.gd")
 enum State { PATROL, CHASE, ATTACK, STUNNED }
 
 @export var bot_name: String = "T-800 UNIT"
+## Team ID for Team Deathmatch ("resistance" or "biomech"). Empty string = FFA mode.
+@export var team_id: String = ""
 ## Legacy fallback patrol: walk between spawn point and spawn + this offset.
 ## Only used when patrol_waypoints is empty.
 @export var patrol_offset: Vector3 = Vector3(8, 0, 0)
@@ -71,6 +73,7 @@ const CORPSE_TIME: float = 1.6    # how long the collapsed body stays visible
 const BOT_SYNC_INTERVAL: float = 1.0 / 15.0  # ~15 Hz state sync from host to clients
 
 const PLASMA_COLOR := Color(1.0, 0.08, 0.06)
+const RESISTANCE_PLASMA_COLOR := Color(0.25, 0.78, 1.0)
 
 static var _spawn_counter: int = 0  # used to alternate Man / Woman bots
 
@@ -130,6 +133,38 @@ func is_dead() -> bool:
 	return _dead
 
 
+func get_team_id() -> String:
+	return team_id
+
+
+func _get_plasma_color() -> Color:
+	return RESISTANCE_PLASMA_COLOR if team_id == "resistance" else PLASMA_COLOR
+
+
+func _is_friendly_fire() -> bool:
+	var raw_ff: Variant = GameConfig.get("friendly_fire")
+	if raw_ff is bool:
+		return bool(raw_ff)
+	return false
+
+
+func _get_node_team(node: Node) -> String:
+	if node == null or not is_instance_valid(node):
+		return ""
+	if node.has_method("get_team_id"):
+		return String(node.call("get_team_id"))
+	if "team_id" in node:
+		return String(node.get("team_id"))
+	return ""
+
+
+func _is_same_team(other: Node) -> bool:
+	if team_id == "" or other == null:
+		return false
+	var other_team: String = _get_node_team(other)
+	return other_team != "" and other_team == team_id
+
+
 func _ready() -> void:
 	add_to_group("damageable")
 	add_to_group("biomech_bot")
@@ -147,9 +182,12 @@ func _ready() -> void:
 	_sight_timer = randf_range(0.0, SIGHT_INTERVAL)
 
 	# Shared MatchManager contract: register this bot as a combatant (scoreboard).
-	var mm := get_node_or_null("/root/MatchManager")
+	var mm: Node = get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("register_combatant"):
-		mm.register_combatant(bot_name)
+		if mm.has_method("get_team_score"):
+			mm.call("register_combatant", bot_name, team_id)
+		else:
+			mm.call("register_combatant", bot_name)
 
 
 func _build_bot_nodes() -> void:
@@ -162,11 +200,12 @@ func _build_bot_nodes() -> void:
 	_body_shape.position = Vector3(0, 0.9, 0)
 	add_child(_body_shape)
 
-	# Articulated Terminator-style visual rig (visual only, no collision).
+	# Articulated visual rig (Human Resistance in TDM for Resistance allies; Biomech otherwise).
 	rig = CharacterRigScript.new()
 	rig.name = "CharacterRig"
 	add_child(rig)
-	rig.setup(gender, "Biomech Infiltrator")
+	var bot_skin: String = "Human Resistance" if team_id == "resistance" else "Biomech Infiltrator"
+	rig.setup(gender, bot_skin)
 
 	# Dedicated headshot Area3D (2x damage, bypasses vest armor).
 	# Must stay a DIRECT child of the bot: weapon_manager calls get_parent().apply_damage().
@@ -325,24 +364,31 @@ func _update_senses(delta: float) -> void:
 		_memory_timer = MEMORY_TIME
 
 
-## Returns the nearest living player node, or null if none are alive/visible.
+## Returns the nearest living enemy target, or null if none are alive/visible.
+## In TDM (team_id != ""), scans ALL living "damageable" nodes (players & bots)
+## on the opposing team. In FFA (team_id == ""), preserves player-only targeting.
 func _find_live_player() -> Node3D:
 	var best: Node3D = null
 	var best_dist: float = INF
-	for node in get_tree().get_nodes_in_group("player"):
-		if not (node is Node3D):
+	var group_name: String = "damageable" if team_id != "" else "player"
+	for node in get_tree().get_nodes_in_group(group_name):
+		if node == self or not (node is Node3D):
 			continue
-		var p: Node3D = node as Node3D
-		if not is_instance_valid(p) or not p.is_inside_tree():
+		var target_node: Node3D = node as Node3D
+		if not is_instance_valid(target_node) or not target_node.is_inside_tree():
 			continue
-		if not p.visible:
+		if not target_node.visible:
 			continue
-		if p.has_method("is_dead") and p.is_dead():
+		if target_node.has_method("is_dead") and bool(target_node.call("is_dead")):
 			continue
-		var d: float = global_position.distance_to(p.global_position)
+		if "_dead" in target_node and bool(target_node.get("_dead")):
+			continue
+		if team_id != "" and _is_same_team(target_node):
+			continue
+		var d: float = global_position.distance_to(target_node.global_position)
 		if d < best_dist:
 			best_dist = d
-			best = p
+			best = target_node
 	return best
 
 
@@ -540,18 +586,29 @@ func _fire_plasma_shot() -> void:
 	query.collide_with_areas = false
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 
-	var end_point := muzzle + dir * max_dist
+	var end_point: Vector3 = muzzle + dir * max_dist
 	if not hit.is_empty():
-		end_point = hit["position"]
+		end_point = hit["position"] as Vector3
 		var collider: Object = hit.get("collider")
-		var hit_player := collider == _player
-		if hit_player and _player.has_method("apply_damage"):
-			# Re-check the player is still alive right before dealing damage.
-			if not (_player.has_method("is_dead") and _player.is_dead()):
-				_player.apply_damage(SHOT_DAMAGE, false, false, self)
+		var hit_target: bool = false
+		if collider is Node3D:
+			var hit_node: Node3D = collider as Node3D
+			if hit_node == _player:
+				hit_target = true
+			elif team_id != "" and hit_node.is_in_group("damageable") and not _is_same_team(hit_node):
+				hit_target = true
+			if hit_target and hit_node.has_method("apply_damage"):
+				# Re-check target is still alive right before dealing damage.
+				var target_dead: bool = (
+					(hit_node.has_method("is_dead") and bool(hit_node.call("is_dead")))
+					or ("_dead" in hit_node and bool(hit_node.get("_dead")))
+				)
+				if not target_dead:
+					hit_node.apply_damage(SHOT_DAMAGE, false, false, self)
 		var scene := get_tree().current_scene
 		if scene != null:
-			FxManagerScript.spawn_impact_sparks(scene, end_point, hit.get("normal", Vector3.UP), hit_player)
+			var hit_normal: Vector3 = hit.get("normal", Vector3.UP) as Vector3
+			FxManagerScript.spawn_impact_sparks(scene, end_point, hit_normal, hit_target)
 
 	_spawn_plasma_tracer(muzzle, end_point)
 	if _is_multiplayer() and _is_host():
@@ -583,11 +640,12 @@ func _get_muzzle_position() -> Vector3:
 	return global_position + Vector3.UP * 1.35 - b.z * 0.55 + b.x * 0.22
 
 
-## Glowing crimson plasma beam + tiny muzzle flash light, both auto-freed.
+## Glowing team-colored plasma beam + tiny muzzle flash light, both auto-freed.
 func _spawn_plasma_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
 		return
+	var bolt_color: Color = _get_plasma_color()
 	var dist := from_pos.distance_to(to_pos)
 	if dist > 0.2:
 		var beam := MeshInstance3D.new()
@@ -596,9 +654,9 @@ func _spawn_plasma_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 		beam.mesh = box
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = PLASMA_COLOR
+		mat.albedo_color = bolt_color
 		mat.emission_enabled = true
-		mat.emission = PLASMA_COLOR
+		mat.emission = bolt_color
 		mat.emission_energy_multiplier = 6.0
 		beam.material_override = mat
 		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -609,7 +667,7 @@ func _spawn_plasma_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 		get_tree().create_timer(0.07).timeout.connect(beam.queue_free)
 
 	var flash := OmniLight3D.new()
-	flash.light_color = PLASMA_COLOR
+	flash.light_color = bolt_color
 	flash.light_energy = 2.5
 	flash.omni_range = 3.0
 	scene.add_child(flash)
@@ -652,13 +710,22 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	if _dead:
 		return
 
+	# Friendly-fire guard in TDM: ignore damage from teammates unless friendly fire is enabled.
+	if team_id != "" and not _is_friendly_fire() and attacker != null and attacker != self:
+		if _is_same_team(attacker):
+			return
+
 	var attacker_name: String = "YOU"
 	var weapon_name: String = "AR-15"
 	if attacker != null:
 		if "display_name" in attacker and String(attacker.get("display_name")) != "":
 			attacker_name = String(attacker.get("display_name"))
+		elif "bot_name" in attacker and String(attacker.get("bot_name")) != "":
+			attacker_name = String(attacker.get("bot_name"))
 		if "_last_attack_weapon" in attacker and String(attacker.get("_last_attack_weapon")) != "":
 			weapon_name = String(attacker.get("_last_attack_weapon"))
+		elif attacker.is_in_group("biomech_bot"):
+			weapon_name = "Plasma Burst"
 	if is_explosive and weapon_name == "AR-15":
 		weapon_name = "EXPLOSIVE"
 
@@ -690,6 +757,9 @@ func _find_player_by_name(target_name: String) -> Node3D:
 	for node in get_tree().get_nodes_in_group("player"):
 		if node is Node3D and "display_name" in node and String(node.get("display_name")) == target_name:
 			return node as Node3D
+	for node in get_tree().get_nodes_in_group("biomech_bot"):
+		if node is Node3D and "bot_name" in node and String(node.get("bot_name")) == target_name:
+			return node as Node3D
 	return null
 
 
@@ -703,6 +773,9 @@ func _apply_local_bot_damage(
 ) -> void:
 	if _dead:
 		return
+	if team_id != "" and not _is_friendly_fire() and attacker != null and attacker != self:
+		if _is_same_team(attacker):
+			return
 
 	var dmg: float = amount * (2.0 if is_headshot else 1.0)
 	if not is_headshot and armor > 0.0:
@@ -719,9 +792,13 @@ func _apply_local_bot_damage(
 		return
 
 	# Getting shot reveals the shooter: hunt them down (unless dazed).
-	if attacker != null and is_instance_valid(attacker) and attacker.is_in_group("player"):
-		last_known_player_pos = attacker.global_position
-		_memory_timer = MEMORY_TIME
+	if attacker != null and is_instance_valid(attacker) and attacker != self:
+		var can_aggro: bool = attacker.is_in_group("player")
+		if team_id != "":
+			can_aggro = attacker.is_in_group("damageable") and not _is_same_team(attacker)
+		if can_aggro:
+			last_known_player_pos = attacker.global_position
+			_memory_timer = MEMORY_TIME
 
 
 func apply_flashbang(origin: Vector3, intensity: float) -> void:
@@ -771,8 +848,14 @@ func _die(
 			if mm != null:
 				mm.record_kill(killer, bot_name, used_weapon, was_headshot)
 	else:
-		if attacker and attacker.has_method("notify_kill"):
+		if attacker != null and attacker.has_method("notify_kill"):
 			attacker.notify_kill(bot_name)
+		elif attacker != null and attacker.is_in_group("biomech_bot"):
+			var mm: Node = get_node_or_null("/root/MatchManager")
+			if mm != null and mm.has_method("record_kill"):
+				var killer_bot: String = attacker_name if attacker_name != "" else String(attacker.get("bot_name"))
+				var used_weapon: String = weapon_name if weapon_name != "" else "Plasma Burst"
+				mm.record_kill(killer_bot, bot_name, used_weapon, was_headshot)
 
 	_schedule_hide_corpse()
 	var respawn_timer := Timer.new()
