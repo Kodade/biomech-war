@@ -20,6 +20,12 @@ extends Control
 ## a version badge, an UPDATE AVAILABLE banner fed by scripts/update_checker.gd, CAREER STATS
 ## and every selection persisted through the ProfileManager autoload (user://profile.cfg),
 ## a CONTINUE LAST DEPLOY shortcut, and a SETTINGS modal (sensitivity / volume / FOV / fullscreen).
+##
+## v0.1.7: GAME MODE selector (Free-For-All / Team Deathmatch), a TEAM selector (Resistance /
+## Biomech) and a FRIENDLY FIRE checkbox shown while Team Deathmatch is selected. In a lobby
+## the host controls mode + friendly fire (synced live by NetworkManager); every player picks
+## their own team, and the roster shows coloured [RES] / [BIO] tags. Mode + team are saved
+## to user://profile.cfg. Teams are cosmetic sides only: hitbox, HP and speed never change.
 
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const PlayerScript := preload("res://scripts/player.gd")  # read speed constants for the summary
@@ -54,6 +60,9 @@ const SKIN_INFO := {
 	"Human Resistance": "Matte tactical jacket, olive Kevlar vest plates, warm amber visor.",
 	"Biomech Infiltrator": "Chrome/titanium endoskeleton, battle-damaged synthetic plating, crimson optics + power core.",
 }
+## v0.1.7: _mode_btn item index -> GameConfig mode ID; _team_btn item index -> team ID.
+const MODE_IDS: Array[String] = ["ffa", "tdm"]
+const TEAM_IDS: Array[String] = ["resistance", "biomech"]
 ## Lobby status-line colours.
 const STATUS_INFO := Color(0.6, 0.68, 0.76)
 const STATUS_OK := Color(0.45, 0.95, 0.6)
@@ -66,6 +75,11 @@ var _primary_btn: OptionButton
 var _map_btn: OptionButton
 var _map_summary_label: Label
 var _deploy_btn: Button
+# v0.1.7 game mode / team widgets
+var _mode_btn: OptionButton
+var _team_label: Label
+var _team_btn: OptionButton
+var _ff_check: CheckBox
 
 # Operator Profile panel widgets
 var _preview_rig: CharacterRigScript
@@ -282,6 +296,29 @@ func _build_menu() -> void:
 	_map_summary_label.add_theme_color_override("font_color", COLOR_MUTED)
 	vbox.add_child(_map_summary_label)
 
+	# v0.1.7: Game Mode (host-controlled in a lobby) + Team / Friendly Fire (TDM only).
+	var mode_label := Label.new()
+	mode_label.text = "Game Mode:"
+	vbox.add_child(mode_label)
+
+	_mode_btn = OptionButton.new()
+	_mode_btn.add_item("Free-For-All (25 Kills)")
+	_mode_btn.add_item("Team Deathmatch (35 Kills)")
+	vbox.add_child(_mode_btn)
+
+	_team_label = Label.new()
+	_team_label.text = "Team (Cosmetic Side - Equal Hitbox & Speed):"
+	vbox.add_child(_team_label)
+
+	_team_btn = OptionButton.new()
+	_team_btn.add_item("Resistance (Blue)")
+	_team_btn.add_item("Biomech (Crimson)")
+	vbox.add_child(_team_btn)
+
+	_ff_check = CheckBox.new()
+	_ff_check.text = "Friendly Fire"
+	vbox.add_child(_ff_check)
+
 	vbox.add_child(HSeparator.new())
 
 	_deploy_btn = Button.new()
@@ -316,6 +353,9 @@ func _build_menu() -> void:
 	_skin_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
 	_primary_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
 	_map_btn.item_selected.connect(_on_map_selected)
+	_mode_btn.item_selected.connect(_on_mode_selected)
+	_team_btn.item_selected.connect(_on_team_selected)
+	_ff_check.toggled.connect(_on_friendly_fire_toggled)
 
 	row.add_child(_build_profile_panel())
 	row.add_child(_build_multiplayer_panel())
@@ -503,6 +543,7 @@ func _load_selections_from_config() -> void:
 	_primary_btn.select(maxi(0, PRIMARY_IDS.find(GameConfig.starting_primary)))
 	_select_map_dropdown_by_id(GameConfig.selected_map_id)
 	_refresh_map_info()
+	_refresh_mode_widgets()
 	# Values below were restored from user://profile.cfg by ProfileManager at startup.
 	_callsign_edit.text = GameConfig.player_name
 	_matchmaker_edit.text = GameConfig.room_server_url
@@ -532,7 +573,7 @@ func _refresh_map_info() -> void:
 	if _map_summary_label != null:
 		_map_summary_label.text = "%s — %s" % [map_subtitle, map_summary]
 	if _deploy_btn != null:
-		_deploy_btn.text = "DEPLOY: %s (SOLO)" % map_name.to_upper()
+		_deploy_btn.text = "DEPLOY: %s (%s)" % [map_name.to_upper(), "SOLO TDM" if GameConfig.is_tdm() else "SOLO"]
 
 
 func _on_map_selected(index: int) -> void:
@@ -544,6 +585,58 @@ func _on_map_selected(index: int) -> void:
 	_refresh_map_info()
 	_refresh_lobby()
 	_save_profile_now()
+
+
+## v0.1.7: Free-For-All / Team Deathmatch. NetworkManager ignores this on lobby clients.
+func _on_mode_selected(index: int) -> void:
+	if index < 0 or index >= MODE_IDS.size():
+		return
+	NetworkManager.set_game_mode(MODE_IDS[index])
+	_refresh_map_info()
+	_refresh_lobby()
+	_save_profile_now()
+
+
+## v0.1.7: our Team Deathmatch side. In a lobby the host updates our roster tag for everyone.
+func _on_team_selected(index: int) -> void:
+	if index < 0 or index >= TEAM_IDS.size():
+		return
+	NetworkManager.set_local_team(TEAM_IDS[index])
+	_refresh_lobby()
+	_save_profile_now()
+
+
+## v0.1.7: friendly fire (optional in solo TDM, host-only in a multiplayer lobby).
+func _on_friendly_fire_toggled(pressed: bool) -> void:
+	NetworkManager.set_friendly_fire(pressed)
+	_refresh_lobby()
+
+
+## v0.1.7: sync the mode / team / friendly-fire widgets with GameConfig (which a lobby host
+## may have just changed) and lock what this player is not allowed to edit.
+func _refresh_mode_widgets() -> void:
+	if _mode_btn == null:
+		return
+	var in_lobby: bool = NetworkManager.is_multiplayer_active()
+	var is_client: bool = in_lobby and not NetworkManager.is_host()
+	var tdm: bool = GameConfig.is_tdm()
+
+	var mode_index: int = maxi(0, MODE_IDS.find(GameConfig.game_mode))
+	if _mode_btn.selected != mode_index:
+		_mode_btn.select(mode_index)
+	_mode_btn.disabled = is_client
+
+	var team_index: int = maxi(0, TEAM_IDS.find(GameConfig.player_team))
+	if _team_btn.selected != team_index:
+		_team_btn.select(team_index)
+	_team_label.visible = tdm
+	_team_btn.visible = tdm
+	_team_btn.disabled = not tdm
+	_team_btn.add_theme_color_override("font_color", GameConfig.get_team_color(GameConfig.player_team))
+
+	_ff_check.visible = tdm
+	_ff_check.disabled = is_client or not tdm
+	_ff_check.set_pressed_no_signal(GameConfig.friendly_fire)
 
 
 func _on_loadout_changed() -> void:
@@ -925,6 +1018,7 @@ func _refresh_lobby() -> void:
 		_map_btn.disabled = in_lobby and not is_host
 		_select_map_dropdown_by_id(GameConfig.selected_map_id)
 	_refresh_map_info()
+	_refresh_mode_widgets()
 
 	var room_code: String = GameConfig.active_room_code
 	_room_banner.visible = in_lobby and is_host and room_code != ""
@@ -935,8 +1029,11 @@ func _refresh_lobby() -> void:
 
 	var count: int = NetworkManager.players.size()
 	var map_name: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
-	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s" % [
-		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else "", map_name]
+	var mode_name: String = "TEAM DEATHMATCH (35)" if GameConfig.is_tdm() else "FREE-FOR-ALL (25)"
+	if GameConfig.is_tdm() and GameConfig.friendly_fire:
+		mode_name += "  -  FRIENDLY FIRE"
+	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s\nMODE: %s" % [
+		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else "", map_name, mode_name]
 	_start_btn.disabled = count < 1
 
 	for child in _roster_list.get_children():
@@ -960,16 +1057,32 @@ func _refresh_lobby() -> void:
 			tag += "  [HOST]"
 		if peer_id == my_id:
 			tag += "  (YOU)"
-		var row := Label.new()
-		row.text = "%s%s\n    %s  |  %s  |  %s" % [
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		_roster_list.add_child(row)
+
+		# v0.1.7: coloured [RES] / [BIO] team tag in Team Deathmatch.
+		if GameConfig.is_tdm():
+			var team_id: String = NetworkManager.get_player_team(peer_id)
+			var team_tag := Label.new()
+			team_tag.text = "[BIO]" if team_id == GameConfig.TEAM_BIOMECH else "[RES]"
+			team_tag.add_theme_font_size_override("font_size", 15)
+			team_tag.add_theme_color_override("font_color", GameConfig.get_team_color(team_id))
+			if _mono_font != null:
+				team_tag.add_theme_font_override("font", _mono_font)
+			row.add_child(team_tag)
+
+		var info := Label.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.text = "%s%s\n    %s  |  %s  |  %s" % [
 			NetworkManager.get_player_display_name(peer_id), tag,
 			str(entry.get("gender", "Man")), str(entry.get("skin", "Human Resistance")),
 			str(entry.get("primary", "AR-15"))]
-		row.add_theme_font_size_override("font_size", 15)
+		info.add_theme_font_size_override("font_size", 15)
 		var is_biomech: bool = str(entry.get("skin", "")) == "Biomech Infiltrator"
-		row.add_theme_color_override("font_color",
+		info.add_theme_color_override("font_color",
 			Color(1.0, 0.55, 0.5) if is_biomech else Color(0.95, 0.85, 0.6))
-		_roster_list.add_child(row)
+		row.add_child(info)
 
 
 # ===========================================================================

@@ -10,7 +10,8 @@ extends Node
 ##   Linux:   ~/.local/share/godot/app_userdata/BioMech War/
 ##
 ## The file has three sections:
-##   [operator]  callsign, gender, skin, starting_primary, selected_map, matchmaker_url
+##   [operator]  callsign, gender, skin, starting_primary, selected_map, matchmaker_url,
+##               game_mode, player_team (v0.1.7)
 ##   [settings]  mouse_sensitivity, master_volume, base_fov, fullscreen
 ##   [career]    total_kills, total_deaths, matches_played, matches_won, last_map_id
 ##
@@ -34,6 +35,9 @@ const FOV_MAX: float = 105.0
 const VALID_GENDERS: Array[String] = ["Man", "Woman"]
 const VALID_SKINS: Array[String] = ["Human Resistance", "Biomech Infiltrator"]
 const VALID_PRIMARIES: Array[String] = ["AR-15", "MP5", "M870", "M24"]
+## v0.1.7: allowed game modes / teams (same strings as GameConfig.MODE_* / TEAM_*).
+const VALID_MODES: Array[String] = ["ffa", "tdm"]
+const VALID_TEAMS: Array[String] = ["resistance", "biomech"]
 const DEFAULT_MATCHMAKER_URL: String = "https://biomechwar.kodade.com"
 
 # Lifetime career stats (saved under [career]).
@@ -80,6 +84,14 @@ func load_profile() -> void:
 	var url: String = str(cfg.get_value("operator", "matchmaker_url", GameConfig.room_server_url)).strip_edges()
 	GameConfig.room_server_url = url if url != "" else DEFAULT_MATCHMAKER_URL
 
+	# v0.1.7: game mode + team. Unknown values (hand-edited file, older build) are ignored.
+	var mode: String = str(cfg.get_value("operator", "game_mode", GameConfig.game_mode))
+	if VALID_MODES.has(mode):
+		GameConfig.game_mode = mode
+	var team: String = str(cfg.get_value("operator", "player_team", GameConfig.player_team))
+	if VALID_TEAMS.has(team):
+		GameConfig.player_team = team
+
 	# --- [settings] ---
 	var sens: float = float(cfg.get_value("settings", "mouse_sensitivity", GameConfig.mouse_sensitivity))
 	GameConfig.mouse_sensitivity = clampf(sens, SENSITIVITY_MIN, SENSITIVITY_MAX)
@@ -107,6 +119,8 @@ func save_profile() -> void:
 	cfg.set_value("operator", "starting_primary", GameConfig.starting_primary)
 	cfg.set_value("operator", "selected_map", GameConfig.selected_map_id)
 	cfg.set_value("operator", "matchmaker_url", GameConfig.room_server_url)
+	cfg.set_value("operator", "game_mode", GameConfig.game_mode)
+	cfg.set_value("operator", "player_team", GameConfig.player_team)
 
 	cfg.set_value("settings", "mouse_sensitivity", GameConfig.mouse_sensitivity)
 	cfg.set_value("settings", "master_volume", GameConfig.master_volume)
