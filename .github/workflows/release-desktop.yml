@@ -1,0 +1,92 @@
+name: Build & Release Desktop Apps
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing release tag to attach builds to (e.g. v0.1.2)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_TAG: "4.7.2-stable"
+
+jobs:
+  export-desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Godot binary and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/bin/godot
+            ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable
+          key: godot-${{ env.GODOT_TAG }}-linux-x86_64
+
+      - name: Install Godot ${{ env.GODOT_TAG }} & Export Templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/bin ~/.local/share/godot/export_templates /tmp/godot-dl
+          curl -fSL -o /tmp/godot-dl/godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          unzip -o /tmp/godot-dl/godot.zip -d /tmp/godot-dl
+          mv "/tmp/godot-dl/Godot_v${GODOT_TAG}_linux.x86_64" ~/.local/bin/godot
+          chmod +x ~/.local/bin/godot
+
+          curl -fSL -o /tmp/godot-dl/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_export_templates.tpz"
+          unzip -o /tmp/godot-dl/templates.tpz -d /tmp/godot-dl/tpl
+          mv /tmp/godot-dl/tpl/templates "~/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          rm -rf /tmp/godot-dl
+
+      - name: Import project resources
+        run: |
+          ~/.local/bin/godot --headless --import --path .
+
+      - name: Export macOS, Windows, and Linux builds
+        run: |
+          mkdir -p builds/macos builds/windows builds/linux dist
+
+          ~/.local/bin/godot --headless --path . --export-release "macOS" builds/macos/BioMechWar-macOS.zip
+          cp builds/macos/BioMechWar-macOS.zip dist/BioMechWar-macOS.zip
+
+          ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" builds/windows/BioMechWar.exe
+          (cd builds/windows && zip -r ../../dist/BioMechWar-Windows.zip .)
+
+          ~/.local/bin/godot --headless --path . --export-release "Linux" builds/linux/BioMechWar.x86_64
+          chmod +x builds/linux/BioMechWar.x86_64
+          tar -czf dist/BioMechWar-Linux.tar.gz -C builds/linux .
+
+          ls -lh dist/
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: biomech-war-desktop-builds
+          path: dist/*
+
+      - name: Attach desktop builds to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "BioMech War $TAG" --generate-notes
+          fi
