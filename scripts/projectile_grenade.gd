@@ -1,6 +1,8 @@
 extends RigidBody3D
 ## Physical throwable for Frag Grenade (splash damage) and Flashbang (blind/stun).
 
+const FxManagerScript := preload("res://scripts/fx_manager.gd")
+
 var is_flashbang: bool = false
 var fuse_time: float = 2.5
 var blast_radius: float = 5.5
@@ -46,18 +48,22 @@ func _build_visuals() -> void:
 func _detonate() -> void:
 	var origin := global_position
 
-	# Visual flash/blast
-	var fx := OmniLight3D.new()
-	fx.light_color = Color(0.95, 0.98, 1.0) if is_flashbang else Color(1.0, 0.45, 0.1)
-	fx.light_energy = 12.0 if is_flashbang else 8.0
-	fx.omni_range = 18.0
-	get_tree().current_scene.add_child(fx)
-	fx.global_position = origin
-	get_tree().create_timer(0.2).timeout.connect(fx.queue_free)
-
 	if is_flashbang:
+		# Bright blinding light burst for flashbang
+		var fx := OmniLight3D.new()
+		fx.light_color = Color(0.95, 0.98, 1.0)
+		fx.light_energy = 12.0
+		fx.omni_range = 18.0
+		get_tree().current_scene.add_child(fx)
+		fx.global_position = origin
+		get_tree().create_timer(0.2).timeout.connect(fx.queue_free)
 		_apply_flashbang(origin)
 	else:
+		# Layered frag explosion FX + optional audio
+		FxManagerScript.spawn_explosion_fx(get_tree().current_scene, origin, blast_radius)
+		var am := get_node_or_null("/root/AudioManager")
+		if am != null:
+			am.play_explosion(origin)
 		_apply_frag(origin)
 
 	queue_free()
@@ -71,6 +77,8 @@ func _apply_frag(origin: Vector3) -> void:
 		if dist <= blast_radius:
 			var falloff := 1.0 - (dist / blast_radius) * 0.75
 			if target.has_method("apply_damage"):
+				if thrower and thrower.has_method("set_last_attack_context"):
+					thrower.set_last_attack_context("FRAG GRENADE", false)
 				target.apply_damage(max_damage * falloff, false, true, thrower)
 
 

@@ -1,6 +1,8 @@
 extends Area3D
 ## Physical RPG rocket projectile with glowing exhaust and radial splash damage.
 
+const FxManagerScript := preload("res://scripts/fx_manager.gd")
+
 var direction: Vector3 = Vector3.FORWARD
 var speed: float = 36.0
 var direct_damage: float = 125.0
@@ -8,6 +10,7 @@ var splash_damage: float = 95.0
 var blast_radius: float = 6.0
 var shooter: Node3D = null
 var _lifetime: float = 5.0
+var _exploded: bool = false
 
 
 func _ready() -> void:
@@ -59,23 +62,17 @@ func _on_impact(body: Node3D) -> void:
 
 
 func _explode(direct_hit: Node3D) -> void:
+	if _exploded:
+		return
+	_exploded = true
+
 	var origin := global_position
 
-	# Spawn brief visual explosion sphere
-	var fx := MeshInstance3D.new()
-	var s := SphereMesh.new()
-	s.radius = 1.6
-	fx.mesh = s
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.55, 0.15, 0.85)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.4, 0.05)
-	mat.emission_energy_multiplier = 4.5
-	fx.material_override = mat
-	get_tree().current_scene.add_child(fx)
-	fx.global_position = origin
-	get_tree().create_timer(0.18).timeout.connect(fx.queue_free)
+	# Layered explosion FX (shockwave, flash light, spark burst) + optional audio
+	FxManagerScript.spawn_explosion_fx(get_tree().current_scene, origin, blast_radius)
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null:
+		am.play_explosion(origin)
 
 	# Radial splash damage to bots and players
 	for target in get_tree().get_nodes_in_group("damageable"):
@@ -86,6 +83,8 @@ func _explode(direct_hit: Node3D) -> void:
 			var falloff := 1.0 - (dist / blast_radius) * 0.7
 			var dmg := direct_damage if target == direct_hit else splash_damage * falloff
 			if target.has_method("apply_damage"):
+				if shooter and shooter.has_method("set_last_attack_context"):
+					shooter.set_last_attack_context("RPG-7", false)
 				target.apply_damage(dmg, false, true, shooter)
 
 	queue_free()
