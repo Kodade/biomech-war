@@ -9,7 +9,7 @@ extends Node
 
 ## Game version shown in the menu badge and compared against GitHub releases by
 ## scripts/update_checker.gd. Keep in sync with export_presets.cfg.
-const APP_VERSION: String = "0.1.6"
+const APP_VERSION: String = "0.1.7"
 
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
@@ -33,9 +33,47 @@ var fullscreen: bool = false                  # Window mode on desktop builds
 var kills: int = 0
 var deaths: int = 0
 
+# v0.1.7 game modes + teams.
+#   Free-For-All ("ffa"): everyone for themselves, first to MatchManager.KILL_LIMIT wins.
+#   Team Deathmatch ("tdm"): Resistance vs. Biomech, first team to TDM_KILL_LIMIT wins.
+# Fair PvP reminder: a team is only a side + a colour. Hitbox, HP and speed are identical
+# for both teams (exactly like Man/Woman and the two skins).
+const MODE_FFA: String = "ffa"
+const MODE_TDM: String = "tdm"
+const TEAM_NONE: String = ""
+const TEAM_RESISTANCE: String = "resistance"
+const TEAM_BIOMECH: String = "biomech"
+
+var game_mode: String = MODE_FFA              # MODE_FFA or MODE_TDM (synced from the host in multiplayer)
+var player_team: String = TEAM_RESISTANCE     # Our side in Team Deathmatch (ignored in FFA)
+var friendly_fire: bool = false               # TDM: may teammates damage each other?
+
 
 func _ready() -> void:
 	_ensure_input_actions()
+
+
+## True while the current / upcoming match is Team Deathmatch.
+func is_tdm() -> bool:
+	return game_mode == MODE_TDM
+
+
+## "RESISTANCE" / "BIOMECH" for HUD banners and the winner screen; "SOLO" for no team.
+func get_team_display_name(team_id: String) -> String:
+	if team_id == TEAM_RESISTANCE:
+		return "RESISTANCE"
+	if team_id == TEAM_BIOMECH:
+		return "BIOMECH"
+	return "SOLO"
+
+
+## Team colour used by the lobby roster, HUD and nameplates.
+func get_team_color(team_id: String) -> Color:
+	if team_id == TEAM_RESISTANCE:
+		return Color(0.28, 0.76, 1.0)    # ice blue
+	if team_id == TEAM_BIOMECH:
+		return Color(1.0, 0.165, 0.122)  # crimson
+	return Color(0.9, 0.93, 0.97)        # neutral off-white
 
 
 func _ensure_input_actions() -> void:

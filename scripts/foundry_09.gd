@@ -736,31 +736,127 @@ func _spawn_bots() -> void:
 			Vector3(0, 0, -10), Vector3(-7.5, 0, 0), Vector3(0, 0, 10), Vector3(7.5, 0, 0),
 		]],
 	]
+	var is_tdm: bool = _is_tdm()
+	var tdm_assignments: Array[Dictionary] = []
+	if is_tdm:
+		tdm_assignments = _build_tdm_bot_assignments(bot_spawns.size())
 	for idx in range(bot_spawns.size()):
 		var info: Array = bot_spawns[idx]
 		var bot := BotScene.instantiate()
 		# Deterministic node name & host authority so RPCs match across host and clients.
 		bot.name = "Bot_%d" % idx
 		bot.set_multiplayer_authority(1)
-		bot.bot_name = String(info[0])
+		if is_tdm and idx < tdm_assignments.size():
+			var assign_entry: Dictionary = tdm_assignments[idx]
+			bot.team_id = String(assign_entry.get("team", "biomech"))
+			bot.bot_name = String(assign_entry.get("name", String(info[0])))
+		else:
+			bot.team_id = ""
+			bot.bot_name = String(info[0])
 		bot.position = info[1] as Vector3
 		var waypoints: Array[Vector3] = []
 		waypoints.assign(info[2])
 		bot.patrol_waypoints = waypoints
 		add_child(bot)
+		_register_combatant_safe(bot.bot_name, bot.team_id)
+
+
+func _is_tdm() -> bool:
+	return GameConfig.has_method("is_tdm") and bool(GameConfig.call("is_tdm"))
+
+
+func _get_local_player_team() -> String:
+	var raw_team: Variant = GameConfig.get("player_team")
+	if raw_team is String and String(raw_team) != "":
+		return String(raw_team)
+	return "resistance"
+
+
+func _register_combatant_safe(combatant_name: String, team_id: String) -> void:
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("register_combatant"):
+		if mm.has_method("get_team_score"):
+			mm.call("register_combatant", combatant_name, team_id)
+		else:
+			mm.call("register_combatant", combatant_name)
+
+
+func _build_tdm_bot_assignments(total_bots: int) -> Array[Dictionary]:
+	var res_humans: int = 0
+	var bio_humans: int = 0
+	var prefer_enemy_team: String = "biomech"
+	if _is_multiplayer():
+		var nm: Node = get_node_or_null("/root/NetworkManager")
+		if nm != null:
+			var players_dict: Dictionary = nm.players
+			var peer_ids: Array[int] = []
+			for raw_id in players_dict.keys():
+				peer_ids.append(int(raw_id))
+			peer_ids.sort()
+			for i: int in range(peer_ids.size()):
+				var pid: int = peer_ids[i]
+				var p_team: String = "resistance" if i % 2 == 0 else "biomech"
+				if nm.has_method("get_player_team"):
+					var raw_t: Variant = nm.call("get_player_team", pid)
+					if raw_t is String and String(raw_t) != "":
+						p_team = String(raw_t)
+				if p_team == "biomech":
+					bio_humans += 1
+				else:
+					res_humans += 1
+	else:
+		var local_team: String = _get_local_player_team()
+		if local_team == "biomech":
+			bio_humans = 1
+			prefer_enemy_team = "resistance"
+		else:
+			res_humans = 1
+			prefer_enemy_team = "biomech"
+
+	var res_names: Array[String] = ["RES-01", "RES-02", "RES-03", "RES-04", "RES-05"]
+	var bio_names: Array[String] = ["T-800 ALPHA", "T-800 BRAVO", "T-800 CHARLIE", "T-800 DELTA", "T-800 ECHO"]
+	var res_total: int = res_humans
+	var bio_total: int = bio_humans
+	var res_idx: int = 0
+	var bio_idx: int = 0
+	var assignments: Array[Dictionary] = []
+
+	for _i: int in range(total_bots):
+		var chosen_team: String
+		if res_total < bio_total:
+			chosen_team = "resistance"
+		elif bio_total < res_total:
+			chosen_team = "biomech"
+		else:
+			chosen_team = prefer_enemy_team
+
+		var chosen_name: String
+		if chosen_team == "resistance":
+			chosen_name = res_names[res_idx % res_names.size()]
+			res_idx += 1
+			res_total += 1
+		else:
+			chosen_name = bio_names[bio_idx % bio_names.size()]
+			bio_idx += 1
+			bio_total += 1
+		assignments.append({"team": chosen_team, "name": chosen_name})
+
+	return assignments
 
 
 func _spawn_player() -> void:
+	var is_tdm: bool = _is_tdm()
 	if not _is_multiplayer():
 		# Solo mode: one local player at the north loading bay.
 		var player := PlayerScene.instantiate()
+		player.team_id = _get_local_player_team() if is_tdm else ""
 		player.position = _player_spawn_points[0]
 		add_child(player)
+		_register_combatant_safe("YOU", player.team_id)
 		return
 
 	# Multiplayer mode: deterministically spawn one PlayerScene per connected peer.
 	var nm := get_node_or_null("/root/NetworkManager")
-	var mm := get_node_or_null("/root/MatchManager")
 	if nm == null:
 		return
 
@@ -782,9 +878,17 @@ func _spawn_player() -> void:
 			player.display_name = String(info.get("name", "Player %d" % pid))
 		player.remote_gender = String(info.get("gender", "Man"))
 		player.remote_skin = String(info.get("skin", "Human Resistance"))
+		if is_tdm:
+			var p_team: String = "resistance" if idx % 2 == 0 else "biomech"
+			if nm.has_method("get_player_team"):
+				var raw_t: Variant = nm.call("get_player_team", pid)
+				if raw_t is String and String(raw_t) != "":
+					p_team = String(raw_t)
+			player.team_id = p_team
+		else:
+			player.team_id = ""
 		player.set_multiplayer_authority(pid)
 		player.position = _player_spawn_points[idx % _player_spawn_points.size()]
 		add_child(player)
 
-		if mm != null and mm.has_method("register_combatant"):
-			mm.register_combatant(player.display_name)
+		_register_combatant_safe(player.display_name, player.team_id)

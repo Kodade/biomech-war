@@ -43,9 +43,15 @@ const MENU_SCENE: String = "res://scenes/main.tscn"
 ## Callsigns are trimmed and capped so a huge name can't break the HUD / scoreboard.
 const MAX_NAME_LENGTH: int = 16
 
-## peer_id (int) -> { "name": String, "gender": String, "skin": String, "primary": String }
+## peer_id (int) -> { "name": String, "gender": String, "skin": String, "primary": String,
+##                    "team": String }   ("team" = "resistance" / "biomech", v0.1.7)
 ## Kept in sync on every peer by the server.
 var players: Dictionary = {}
+
+## v0.1.7: lobby game mode + friendly fire, decided by the host and synced to every client
+## together with the roster. Mirrored into GameConfig.game_mode / GameConfig.friendly_fire.
+var game_mode: String = GameConfig.MODE_FFA
+var friendly_fire: bool = false
 
 ## Human-readable reason for the most recent unexpected disconnect. The main menu reads
 ## this on _ready() so it can explain why the player was kicked back to the menu.
@@ -136,6 +142,9 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 	# stays out of the roster (and therefore gets no avatar in Sector 7 Ruins).
 	if not is_dedicated_server:
 		players[1] = _build_local_profile()
+	# The host's menu choices become the lobby's mode / friendly-fire settings.
+	game_mode = GameConfig.game_mode
+	friendly_fire = GameConfig.friendly_fire
 	player_list_changed.emit()
 	return OK
 
@@ -221,9 +230,9 @@ func start_multiplayer_match() -> void:
 	if enet != null:
 		enet.refuse_new_connections = true
 	var target_scene: String = MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
-	# Make sure everyone has the final roster + bot + map settings before the scene loads.
-	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
-	_rpc_load_arena.rpc(target_scene)
+	# Make sure everyone has the final roster + bot + map + mode settings before the scene loads.
+	_broadcast_roster()
+	_rpc_load_arena.rpc(target_scene, game_mode, friendly_fire)
 
 
 ## Re-send our profile after the player edits Callsign / Man-Woman / Skin / Primary
@@ -234,7 +243,7 @@ func update_local_profile() -> void:
 	var profile: Dictionary = _build_local_profile()
 	if multiplayer.is_server():
 		players[1] = profile
-		_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
+		_broadcast_roster()
 	elif multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_rpc_register_player.rpc_id(1, profile)
 
@@ -243,7 +252,7 @@ func update_local_profile() -> void:
 func set_include_bots(enabled: bool) -> void:
 	GameConfig.include_bots_in_mp = enabled
 	if is_multiplayer_active() and multiplayer.is_server():
-		_rpc_sync_roster.rpc(players, enabled, GameConfig.selected_map_id)
+		_broadcast_roster()
 
 
 ## Select the arena map by registry ID; if hosting in multiplayer, sync live to all clients.
@@ -252,7 +261,64 @@ func set_selected_map(map_id: String) -> void:
 		return
 	GameConfig.selected_map_id = map_id
 	if is_multiplayer_active() and multiplayer.is_server():
-		_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
+		_broadcast_roster()
+
+
+## v0.1.7: choose Free-For-All ("ffa") or Team Deathmatch ("tdm"). Offline this just stores
+## the choice; the host syncs it live to every client. Clients cannot change the mode.
+func set_game_mode(mode_id: String) -> void:
+	if mode_id != GameConfig.MODE_FFA and mode_id != GameConfig.MODE_TDM:
+		return
+	if is_multiplayer_active() and not multiplayer.is_server():
+		return
+	GameConfig.game_mode = mode_id
+	game_mode = mode_id
+	_broadcast_roster()
+
+
+## v0.1.7: host-only friendly-fire toggle (Team Deathmatch). Offline it just stores the choice.
+func set_friendly_fire(enabled: bool) -> void:
+	if is_multiplayer_active() and not multiplayer.is_server():
+		return
+	GameConfig.friendly_fire = enabled
+	friendly_fire = enabled
+	_broadcast_roster()
+
+
+## v0.1.7: pick our Team Deathmatch side ("resistance" / "biomech"). In a lobby the server
+## updates our roster entry and broadcasts it, so every window shows the new team tag.
+func set_local_team(team_id: String) -> void:
+	if not _is_valid_team(team_id):
+		return
+	GameConfig.player_team = team_id
+	if not is_multiplayer_active():
+		return
+	if multiplayer.is_server():
+		if players.has(1):
+			players[1]["team"] = team_id
+			_broadcast_roster()
+	elif multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_rpc_request_team.rpc_id(1, team_id)
+
+
+## v0.1.7: a peer's team ("resistance" / "biomech"), or "" if unknown. In solo, the local
+## player's team is GameConfig.player_team.
+func get_player_team(peer_id: int) -> String:
+	if players.has(peer_id):
+		var entry: Dictionary = players[peer_id]
+		var team: String = str(entry.get("team", GameConfig.TEAM_NONE))
+		return team if _is_valid_team(team) else GameConfig.TEAM_NONE
+	if not is_multiplayer_active():
+		return GameConfig.player_team
+	return GameConfig.TEAM_NONE
+
+
+## Server only: send the roster + every lobby setting to all peers (and apply it locally).
+## Safe to call offline or on a client (does nothing).
+func _broadcast_roster() -> void:
+	if not is_multiplayer_active() or not multiplayer.is_server():
+		return
+	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id, game_mode, friendly_fire)
 
 
 # ---------------------------------------------------------------------------
@@ -267,28 +333,59 @@ func _rpc_register_player(profile: Dictionary) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 0:
 		return
-	players[sender_id] = _sanitize_profile(profile, sender_id)
-	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
+	var is_new_peer: bool = not players.has(sender_id)
+	var clean: Dictionary = _sanitize_profile(profile, sender_id)
+	if is_new_peer and game_mode == GameConfig.MODE_TDM:
+		# Auto-balance: a peer joining a Team Deathmatch lobby goes to the smaller team.
+		clean["team"] = _pick_balanced_team()
+	elif not is_new_peer:
+		# Profile edits (callsign, skin, ...) keep the team the server already holds;
+		# team changes go through set_local_team() -> _rpc_request_team().
+		var existing: Dictionary = players[sender_id]
+		clean["team"] = str(existing.get("team", clean["team"]))
+	players[sender_id] = clean
+	_broadcast_roster()
 	_maybe_auto_start_dedicated()
+
+
+## Client -> Server: "put me on this team". Only the server acts.
+@rpc("any_peer", "reliable")
+func _rpc_request_team(team_id: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 0 or not players.has(sender_id) or not _is_valid_team(team_id):
+		return
+	players[sender_id]["team"] = team_id
+	_broadcast_roster()
 
 
 ## Server -> Everyone (including the server itself via call_local): authoritative roster + settings.
 @rpc("authority", "call_local", "reliable")
-func _rpc_sync_roster(roster: Dictionary, include_bots: bool, map_id: String = "sector7_ruins") -> void:
+func _rpc_sync_roster(
+	roster: Dictionary,
+	include_bots: bool,
+	map_id: String = "sector7_ruins",
+	mode_id: String = "ffa",
+	ff_enabled: bool = false
+) -> void:
 	players = roster.duplicate(true)
 	GameConfig.include_bots_in_mp = include_bots
 	if MapRegistryScript.is_valid_map(map_id):
 		GameConfig.selected_map_id = map_id
 	else:
 		GameConfig.selected_map_id = MapRegistryScript.DEFAULT_MAP_ID
+	_apply_mode_settings(mode_id, ff_enabled)
 	player_list_changed.emit()
 
 
 ## Server -> Everyone: load the selected arena. call_local makes the host load it too.
 @rpc("authority", "call_local", "reliable")
-func _rpc_load_arena(scene_path: String = "") -> void:
+func _rpc_load_arena(scene_path: String = "", mode_id: String = "ffa", ff_enabled: bool = false) -> void:
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
+	# v0.1.7: lock in the final mode / friendly fire / our team before the arena reads them.
+	_apply_mode_settings(mode_id, ff_enabled)
 	var target_scene: String = scene_path if scene_path != "" else MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
 	# Deferred so we don't swap scenes in the middle of processing network packets.
 	get_tree().call_deferred("change_scene_to_file", target_scene)
@@ -308,7 +405,7 @@ func _on_peer_disconnected(id: int) -> void:
 	if not multiplayer.is_server():
 		return
 	if players.erase(id):
-		_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id)
+		_broadcast_roster()
 
 
 ## Client only: the handshake with the host completed.
@@ -387,6 +484,7 @@ func _on_room_error(message: String) -> void:
 #   --address <IP>         Address friends should connect to (implies room registration).
 #   --start-players <N>    Auto-start the match once N players have joined (default: never).
 #   --map <ID>             Arena map ID to host (default: sector7_ruins; see map_registry.gd).
+#   --mode <ffa|tdm>       Game mode: Free-For-All (default) or Team Deathmatch.
 
 func _parse_dedicated_server_args() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -430,6 +528,14 @@ func _parse_dedicated_server_args() -> void:
 					push_warning("[BioMech War] Ignoring unknown --map '%s'; valid IDs: %s. Using '%s'." % [
 						value, ", ".join(MapRegistryScript.get_all_ids()), GameConfig.selected_map_id])
 				i += 1
+			"--mode":
+				var mode_arg: String = value.to_lower()
+				if mode_arg == GameConfig.MODE_FFA or mode_arg == GameConfig.MODE_TDM:
+					GameConfig.game_mode = mode_arg
+				else:
+					push_warning("[BioMech War] Ignoring unknown --mode '%s'; use ffa or tdm. Using '%s'." % [
+						value, GameConfig.game_mode])
+				i += 1
 		i += 1
 
 	GameConfig.player_name = "DEDICATED SERVER"
@@ -447,6 +553,8 @@ func _parse_dedicated_server_args() -> void:
 	print("[BioMech War] Dedicated server hosting on UDP port %d (max %d players)." % [port, MAX_PLAYERS])
 	print("[BioMech War] Arena map: %s (%s)" % [
 		MapRegistryScript.get_display_name(GameConfig.selected_map_id), GameConfig.selected_map_id])
+	print("[BioMech War] Game mode: %s" % (
+		"Team Deathmatch (Resistance vs. Biomech)" if GameConfig.is_tdm() else "Free-For-All"))
 	print("[BioMech War] LAN address: %s:%d" % [get_local_lan_address(), port])
 	if register_room:
 		print("[BioMech War] Registering room code with %s ..." % GameConfig.room_server_url)
@@ -486,6 +594,9 @@ func _reset_peer() -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	players.clear()
+	# Back offline: the lobby settings follow this machine's own menu choices again.
+	game_mode = GameConfig.game_mode
+	friendly_fire = GameConfig.friendly_fire
 
 
 ## Snapshot of this machine's choices from GameConfig.
@@ -495,7 +606,40 @@ func _build_local_profile() -> Dictionary:
 		"gender": GameConfig.character_gender,
 		"skin": GameConfig.character_skin,
 		"primary": GameConfig.starting_primary,
+		"team": GameConfig.player_team if _is_valid_team(GameConfig.player_team) else GameConfig.TEAM_RESISTANCE,
 	}
+
+
+## v0.1.7: copy the host's mode / friendly fire into GameConfig and adopt the team the server
+## holds for us (it may have auto-balanced us onto the other side).
+func _apply_mode_settings(mode_id: String, ff_enabled: bool) -> void:
+	var mode: String = mode_id if mode_id == GameConfig.MODE_TDM else GameConfig.MODE_FFA
+	game_mode = mode
+	friendly_fire = ff_enabled
+	GameConfig.game_mode = mode
+	GameConfig.friendly_fire = ff_enabled
+	var my_id: int = multiplayer.get_unique_id()
+	if players.has(my_id):
+		var my_team: String = get_player_team(my_id)
+		if my_team != "":
+			GameConfig.player_team = my_team
+
+
+func _is_valid_team(team_id: String) -> bool:
+	return team_id == GameConfig.TEAM_RESISTANCE or team_id == GameConfig.TEAM_BIOMECH
+
+
+## Server-side auto-balance: the team with fewer human players (ties -> Resistance).
+func _pick_balanced_team() -> String:
+	var resistance_count: int = 0
+	var biomech_count: int = 0
+	for raw_id in players.keys():
+		var team: String = get_player_team(int(raw_id))
+		if team == GameConfig.TEAM_BIOMECH:
+			biomech_count += 1
+		elif team == GameConfig.TEAM_RESISTANCE:
+			resistance_count += 1
+	return GameConfig.TEAM_BIOMECH if biomech_count < resistance_count else GameConfig.TEAM_RESISTANCE
 
 
 ## Server-side guard: never trust raw client data. Only known cosmetic/loadout values are
@@ -510,11 +654,15 @@ func _sanitize_profile(profile: Dictionary, peer_id: int) -> Dictionary:
 	var primary: String = str(profile.get("primary", "AR-15"))
 	if primary not in ["AR-15", "MP5", "M870", "M24"]:
 		primary = "AR-15"
+	var team: String = str(profile.get("team", GameConfig.TEAM_RESISTANCE))
+	if not _is_valid_team(team):
+		team = GameConfig.TEAM_RESISTANCE
 	return {
 		"name": _clean_name(str(profile.get("name", "")), peer_id),
 		"gender": gender,
 		"skin": skin,
 		"primary": primary,
+		"team": team,
 	}
 
 

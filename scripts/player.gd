@@ -24,11 +24,13 @@ const REMOTE_HEAD_HEIGHT: float = 1.62
 ## sleeves are authored relative to this so they ride along with ADS / recoil / reload.
 const FP_HIP_POS: Vector3 = Vector3(0.26, -0.22, -0.45)
 
-# Multiplayer identity (configured by sector7_ruins.gd before add_child)
+# Multiplayer identity (configured by arena map script before add_child)
 var peer_id: int = 1
 var display_name: String = "YOU"
 var remote_gender: String = "Man"
 var remote_skin: String = "Human Resistance"
+## Team ID for Team Deathmatch ("resistance" or "biomech"). Empty string = FFA mode.
+var team_id: String = ""
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var hp: float = 100.0
@@ -81,6 +83,50 @@ func is_dead() -> bool:
 	return _dead
 
 
+func get_team_id() -> String:
+	return team_id
+
+
+func _is_tdm() -> bool:
+	return GameConfig.has_method("is_tdm") and bool(GameConfig.call("is_tdm"))
+
+
+func _is_friendly_fire() -> bool:
+	var raw_ff: Variant = GameConfig.get("friendly_fire")
+	if raw_ff is bool:
+		return bool(raw_ff)
+	return false
+
+
+func _get_node_team(node: Node) -> String:
+	if node == null or not is_instance_valid(node):
+		return ""
+	if node.has_method("get_team_id"):
+		return String(node.call("get_team_id"))
+	if "team_id" in node:
+		return String(node.get("team_id"))
+	return ""
+
+
+func _resolve_team_id() -> void:
+	if not _is_tdm():
+		team_id = ""
+		return
+	if _is_multiplayer():
+		var nm: Node = get_node_or_null("/root/NetworkManager")
+		if nm != null and nm.has_method("get_player_team"):
+			var raw_net_team: Variant = nm.call("get_player_team", peer_id)
+			if raw_net_team is String and String(raw_net_team) != "":
+				team_id = String(raw_net_team)
+				return
+	if is_local_authority() and team_id == "":
+		var raw_cfg_team: Variant = GameConfig.get("player_team")
+		if raw_cfg_team is String and String(raw_cfg_team) != "":
+			team_id = String(raw_cfg_team)
+		else:
+			team_id = "resistance"
+
+
 func is_flashlight_on() -> bool:
 	return _flashlight_on
 
@@ -120,6 +166,7 @@ func _ready() -> void:
 	_net_target_pos = global_position
 	_net_target_yaw = rotation.y
 	_spawn_protect_timer = SPAWN_PROTECT_DURATION
+	_resolve_team_id()
 
 	if is_local_authority():
 		_build_player_nodes()
@@ -141,7 +188,10 @@ func _connect_match_manager() -> void:
 		return
 	if not mm.is_match_active():
 		mm.start_match()
-	mm.register_combatant(display_name)
+	if mm.has_method("get_team_score"):
+		mm.call("register_combatant", display_name, team_id)
+	else:
+		mm.call("register_combatant", display_name)
 	if not mm.match_ended.is_connected(_on_match_ended):
 		mm.match_ended.connect(_on_match_ended)
 
@@ -185,7 +235,12 @@ func _build_remote_nodes() -> void:
 	_name_label.font_size = 36
 	_name_label.pixel_size = 0.005
 	_name_label.outline_size = 8
-	_name_label.modulate = Color(0.85, 0.95, 1.0)
+	if team_id == "resistance":
+		_name_label.modulate = Color(0.278, 0.761, 1.0)  # #47C2FF Resistance blue
+	elif team_id == "biomech":
+		_name_label.modulate = Color(1.0, 0.165, 0.122)  # #FF2A1F Biomech crimson
+	else:
+		_name_label.modulate = Color(0.85, 0.95, 1.0)
 	add_child(_name_label)
 
 
@@ -552,6 +607,12 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	if _dead or _match_ended:
 		return
 
+	# Friendly-fire guard in TDM: ignore damage from teammates unless friendly fire is enabled.
+	if team_id != "" and not _is_friendly_fire() and attacker != null and attacker != self:
+		var attacker_team: String = _get_node_team(attacker)
+		if attacker_team != "" and attacker_team == team_id:
+			return
+
 	var attacker_name: String = "BIOMECH"
 	var weapon_name: String = "ELIMINATION"
 	if attacker != null:
@@ -562,7 +623,7 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 		if "_last_attack_weapon" in attacker and String(attacker.get("_last_attack_weapon")) != "":
 			weapon_name = String(attacker.get("_last_attack_weapon"))
 		elif attacker.is_in_group("biomech_bot"):
-			weapon_name = "PLASMA"
+			weapon_name = "Plasma Burst"
 	if is_explosive and weapon_name == "ELIMINATION":
 		weapon_name = "EXPLOSIVE"
 
@@ -662,9 +723,9 @@ func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = 
 			mm.record_kill(killer_name, display_name, weapon_name, is_headshot)
 	else:
 		if hud != null:
-			hud.add_kill_feed_entry(killer_name, "ELIMINATION", "YOU", is_headshot)
+			hud.add_kill_feed_entry(killer_name, weapon_name, "YOU", is_headshot)
 		if mm != null:
-			mm.record_kill(killer_name, "YOU")
+			mm.record_kill(killer_name, "YOU", weapon_name, is_headshot)
 
 
 func _respawn() -> void:
@@ -714,6 +775,10 @@ func _pick_respawn_position() -> Vector3:
 			continue
 		if "_dead" in node and bool(node.get("_dead")):
 			continue
+		if team_id != "":
+			var other_team: String = _get_node_team(node as Node)
+			if other_team == team_id:
+				continue
 		enemy_positions.append((node as Node3D).global_position)
 
 	if enemy_positions.is_empty():
