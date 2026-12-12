@@ -1,0 +1,56 @@
+extends Node
+## Global match & character configuration (Autoload: GameConfig).
+## Also registers all InputMap actions programmatically so controls work
+## cleanly across any Godot 4.x version.
+
+var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
+var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
+var starting_primary: String = "AR-15"        # "AR-15" or "MP5"
+
+var kills: int = 0
+var deaths: int = 0
+
+
+func _ready() -> void:
+	_register_inputs()
+
+
+func _register_inputs() -> void:
+	_add_key_action("move_forward", [KEY_W, KEY_UP])
+	_add_key_action("move_back", [KEY_S, KEY_DOWN])
+	_add_key_action("move_left", [KEY_A, KEY_LEFT])
+	_add_key_action("move_right", [KEY_D, KEY_RIGHT])
+	_add_key_action("sprint", [KEY_SHIFT])
+	_add_key_action("crouch", [KEY_CTRL, KEY_C])
+	_add_key_action("jump", [KEY_SPACE])
+	_add_key_action("reload", [KEY_R])
+	_add_key_action("quick_frag", [KEY_G])
+	_add_key_action("quick_flash", [KEY_Q])
+	_add_key_action("slot_1", [KEY_1])
+	_add_key_action("slot_2", [KEY_2])
+	_add_key_action("slot_3", [KEY_3])
+	_add_key_action("slot_4", [KEY_4])
+	_add_key_action("slot_5", [KEY_5])
+	_add_key_action("slot_6", [KEY_6])
+
+	_add_mouse_action("fire", MOUSE_BUTTON_LEFT)
+	_add_mouse_action("ads", MOUSE_BUTTON_RIGHT)
+
+
+func _add_key_action(action_name: String, keys: Array[Key]) -> void:
+	if not InputMap.has_action(action_name):
+		InputMap.add_action(action_name)
+	for key in keys:
+		var ev := InputEventKey.new()
+		ev.keycode = key
+		if not InputMap.action_has_event(action_name, ev):
+			InputMap.action_add_event(action_name, ev)
+
+
+func _add_mouse_action(action_name: String, button: MouseButton) -> void:
+	if not InputMap.has_action(action_name):
+		InputMap.add_action(action_name)
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	if not InputMap.action_has_event(action_name, ev):
+		InputMap.action_add_event(action_name, ev)

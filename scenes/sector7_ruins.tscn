@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/sector7_ruins.gd" id="1_sector7"]
+
+[node name="Sector7Ruins" type="Node3D"]
+script = ExtResource("1_sector7")

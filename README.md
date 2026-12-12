@@ -1,0 +1,59 @@
+# BioMech War
+
+A gritty, Terminator-inspired biomechanical first-person shooter built in **Godot 4** as a hands-on project to learn game development and AI-assisted coding.
+
+## Quick Start
+
+### 1. Install Godot 4.3+
+- **Arch / Omarchy Linux:** `sudo pacman -S godot` (or download the official binary from [godotengine.org](https://godotengine.org/download))
+- **macOS:** `brew install --cask godot`
+- **Windows:** `winget install GodotEngine.GodotEngine` or download from [godotengine.org](https://godotengine.org/download)
+
+### 2. Open and Play
+1. Launch **Godot 4**.
+2. Click **Import** and select `project.godot` in this folder.
+3. Press **F5** (or click the Play button in the top-right) to drop into **Sector 7 Ruins**.
+
+## Controls (Milestone 1 Starter)
+
+| Action | Input |
+| :--- | :--- |
+| Move | `W` `A` `S` `D` |
+| Sprint | `Shift` |
+| Crouch | `Ctrl` or `C` |
+| Jump | `Space` |
+| Aim Down Sights (ADS) | `Right Click` |
+| Fire / Throw | `Left Click` |
+| Reload | `R` |
+| Switch Weapons | `1` AR-15 · `2` MP5 · `3` 1911 .45 · `4` RPG · `5` Frag · `6` Flashbang |
+| Quick Throw Frag / Flash | `G` (Frag) · `Q` (Flashbang) |
+| Release Mouse / Pause | `Esc` |
+
+## Project Structure
+
+```text
+biomech-war/
+├── AGENTS.md              # Short instructions for AI coding assistants
+├── docs/
+│   ├── DESIGN.md          # Complete Game Design Document
+│   └── ROADMAP.md         # Milestone-by-milestone AI-teaching playbook
+├── project.godot          # Godot 4 project configuration & input map
+├── scenes/
+│   ├── main.tscn          # Start menu (Man/Woman + Skin + Loadout) & Arena loader
+│   ├── sector7_ruins.tscn # First arena map (2029 Future-War Night)
+│   ├── player.tscn        # First-person controller, camera, weapons, HUD
+│   └── biomech_bot.tscn   # Patrol / target dummy Biomech enemy
+└── scripts/
+    ├── main.gd
+    ├── player.gd
+    ├── weapon_manager.gd
+    ├── projectile_rocket.gd
+    ├── projectile_grenade.gd
+    ├── pickup.gd
+    ├── biomech_bot.gd
+    └── hud.gd
+```
+
+## Where to Go Next
+
+Read [docs/DESIGN.md](docs/DESIGN.md) for the full design spec, then walk through [docs/ROADMAP.md](docs/ROADMAP.md) milestone by milestone with your AI coding assistant.
