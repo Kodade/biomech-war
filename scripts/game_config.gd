@@ -2,6 +2,14 @@ extends Node
 ## Global match & character configuration (Autoload: GameConfig).
 ## Also registers all InputMap actions programmatically so controls work
 ## cleanly across any Godot 4.x version.
+##
+## v0.1.6: operator choices, settings and career stats are persisted to user://profile.cfg
+## by the ProfileManager autoload (scripts/profile_manager.gd), which loads them into the
+## variables below on startup.
+
+## Game version shown in the menu badge and compared against GitHub releases by
+## scripts/update_checker.gd. Keep in sync with export_presets.cfg.
+const APP_VERSION: String = "0.1.6"
 
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
@@ -16,15 +24,21 @@ var include_bots_in_mp: bool = true           # Host choice: fill multiplayer ma
 var room_server_url: String = "https://biomechwar.kodade.com"  # Default public room-code server URL
 var active_room_code: String = ""             # Room code we are currently hosting (e.g. "S7-4829"); "" = none
 
+# v0.1.6 player settings (edited in the Start Menu SETTINGS panel, saved by ProfileManager).
+var mouse_sensitivity: float = 0.0022         # Radians of camera turn per pixel of mouse motion
+var master_volume: float = 1.0                # 0.0 (muted) .. 1.0 (full) — applied to the Master bus
+var base_fov: float = 78.0                    # Hip-fire camera field of view in degrees
+var fullscreen: bool = false                  # Window mode on desktop builds
+
 var kills: int = 0
 var deaths: int = 0
 
 
 func _ready() -> void:
-	_register_inputs()
+	_ensure_input_actions()
 
 
-func _register_inputs() -> void:
+func _ensure_input_actions() -> void:
 	_add_key_action("move_forward", [KEY_W, KEY_UP])
 	_add_key_action("move_back", [KEY_S, KEY_DOWN])
 	_add_key_action("move_left", [KEY_A, KEY_LEFT])
@@ -48,6 +62,8 @@ func _register_inputs() -> void:
 	_add_key_action("slot_0", [KEY_0])
 	_add_key_action("quick_smoke", [KEY_F])
 	_add_key_action("scoreboard", [KEY_TAB])
+	# v0.1.6: weapon-mounted flashlight toggle.
+	_add_key_action("toggle_flashlight", [KEY_L])
 
 	_add_mouse_action("fire", MOUSE_BUTTON_LEFT)
 	_add_mouse_action("ads", MOUSE_BUTTON_RIGHT)
