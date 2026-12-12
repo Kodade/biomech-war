@@ -13,6 +13,7 @@ config/features=PackedStringArray("4.3", "Forward Plus")
 [autoload]
 
 GameConfig="*res://scripts/game_config.gd"
+AudioManager="*res://scripts/audio_manager.gd"
 
 [display]
 
