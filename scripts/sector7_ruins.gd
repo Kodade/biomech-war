@@ -52,7 +52,7 @@ func _ready() -> void:
 	_build_arena_geometry()
 	_build_wreckage_props()
 	_build_warning_lights()
-	# Start the match before spawning bots so their register_combatant() calls persist on the scoreboard.
+	# Start the match before spawning bots/players so their register_combatant() calls persist on the scoreboard.
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("start_match"):
 		mm.start_match()
@@ -60,6 +60,47 @@ func _ready() -> void:
 	_spawn_pickups()
 	_spawn_bots()
 	_spawn_player()
+	_connect_network_signals()
+
+
+func _exit_tree() -> void:
+	if multiplayer != null and multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
+		multiplayer.peer_disconnected.disconnect(_on_peer_disconnected)
+	var nm := get_node_or_null("/root/NetworkManager")
+	if nm != null and nm.has_signal("server_disconnected"):
+		if nm.is_connected("server_disconnected", _on_server_disconnected):
+			nm.disconnect("server_disconnected", _on_server_disconnected)
+
+
+func _is_multiplayer() -> bool:
+	var nm := get_node_or_null("/root/NetworkManager")
+	return nm != null and nm.has_method("is_multiplayer_active") and nm.is_multiplayer_active()
+
+
+func _connect_network_signals() -> void:
+	if not _is_multiplayer():
+		return
+	if multiplayer != null and not multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
+		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	var nm := get_node_or_null("/root/NetworkManager")
+	if nm != null and nm.has_signal("server_disconnected"):
+		if not nm.is_connected("server_disconnected", _on_server_disconnected):
+			nm.connect("server_disconnected", _on_server_disconnected)
+
+
+func _on_peer_disconnected(id: int) -> void:
+	var remote_player := get_node_or_null("Player_%d" % id)
+	if remote_player != null:
+		remote_player.queue_free()
+
+
+func _on_server_disconnected() -> void:
+	var mm := get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("stop_match"):
+		mm.stop_match()
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 
 ## Public API for player.gd: safe respawn positions around Sector 7 Ruins.
@@ -400,19 +441,26 @@ func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Materia
 
 
 func _spawn_pickups() -> void:
-	# Contested RPG on top center of the Broken Overpass
-	_add_pickup(Vector3(0, 4.5, 0), PickupScript.PickupType.RPG)
-	# Bulletproof Vests in West & East courtyard flanks
-	_add_pickup(Vector3(-16, 0.1, 14), PickupScript.PickupType.VEST)
-	_add_pickup(Vector3(16, 0.1, -14), PickupScript.PickupType.VEST)
-	# Ammo & Tactical resupply crates
-	_add_pickup(Vector3(0, 0.1, 19), PickupScript.PickupType.AMMO)
-	_add_pickup(Vector3(0, 0.1, -19), PickupScript.PickupType.AMMO)
-	_add_pickup(Vector3(0, 0.1, 0), PickupScript.PickupType.AMMO)
+	# Deterministic pickup names ("Pickup_0" .. "Pickup_5") so RPCs match across host & clients.
+	var pickup_defs: Array = [
+		# Contested RPG on top center of the Broken Overpass
+		[Vector3(0, 4.5, 0), PickupScript.PickupType.RPG],
+		# Bulletproof Vests in West & East courtyard flanks
+		[Vector3(-16, 0.1, 14), PickupScript.PickupType.VEST],
+		[Vector3(16, 0.1, -14), PickupScript.PickupType.VEST],
+		# Ammo & Tactical resupply crates
+		[Vector3(0, 0.1, 19), PickupScript.PickupType.AMMO],
+		[Vector3(0, 0.1, -19), PickupScript.PickupType.AMMO],
+		[Vector3(0, 0.1, 0), PickupScript.PickupType.AMMO],
+	]
+	for idx in range(pickup_defs.size()):
+		var entry: Array = pickup_defs[idx]
+		_add_pickup(entry[0] as Vector3, int(entry[1]), idx)
 
 
-func _add_pickup(pos: Vector3, p_type: int) -> void:
+func _add_pickup(pos: Vector3, p_type: int, idx: int) -> void:
 	var p := Area3D.new()
+	p.name = "Pickup_%d" % idx
 	p.set_script(PickupScript)
 	p.pickup_type = p_type
 	p.position = pos
@@ -420,6 +468,13 @@ func _add_pickup(pos: Vector3, p_type: int) -> void:
 
 
 func _spawn_bots() -> void:
+	# In multiplayer, only spawn Biomech AI bots if include_bots_in_mp is enabled.
+	if _is_multiplayer():
+		var raw_include: Variant = GameConfig.get("include_bots_in_mp")
+		var include_bots: bool = bool(raw_include) if raw_include != null else false
+		if not include_bots:
+			return
+
 	# Each entry: [name, spawn position, patrol waypoints (world space)].
 	# Routes are hand-checked to stay clear of cover walls, pillars and wreckage
 	# (bots also skip a waypoint automatically if they get stuck).
@@ -446,10 +501,14 @@ func _spawn_bots() -> void:
 			Vector3(0, 0, 10), Vector3(0, 0, 5), Vector3(6, 0, 0), Vector3(0, 0, -5),
 		]],
 	]
-	for info in bot_spawns:
+	for idx in range(bot_spawns.size()):
+		var info: Array = bot_spawns[idx]
 		var bot := BotScene.instantiate()
-		bot.bot_name = info[0]
-		bot.position = info[1]
+		# Deterministic node name & host authority so RPCs match across host and clients.
+		bot.name = "Bot_%d" % idx
+		bot.set_multiplayer_authority(1)
+		bot.bot_name = String(info[0])
+		bot.position = info[1] as Vector3
 		var waypoints: Array[Vector3] = []
 		waypoints.assign(info[2])
 		bot.patrol_waypoints = waypoints
@@ -457,6 +516,40 @@ func _spawn_bots() -> void:
 
 
 func _spawn_player() -> void:
-	var player := PlayerScene.instantiate()
-	player.position = Vector3(0, 0.5, 22)
-	add_child(player)
+	if not _is_multiplayer():
+		# Solo mode: identical to v0.1.0
+		var player := PlayerScene.instantiate()
+		player.position = Vector3(0, 0.5, 22)
+		add_child(player)
+		return
+
+	# Multiplayer mode: deterministically spawn one PlayerScene per connected peer.
+	var nm := get_node_or_null("/root/NetworkManager")
+	var mm := get_node_or_null("/root/MatchManager")
+	if nm == null:
+		return
+
+	var players_dict: Dictionary = nm.players
+	var peer_ids: Array[int] = []
+	for raw_id in players_dict.keys():
+		peer_ids.append(int(raw_id))
+	peer_ids.sort()
+
+	for idx in range(peer_ids.size()):
+		var pid: int = peer_ids[idx]
+		var info: Dictionary = players_dict[pid] if players_dict.has(pid) else {}
+		var player := PlayerScene.instantiate()
+		player.name = "Player_%d" % pid
+		player.peer_id = pid
+		if nm.has_method("get_player_display_name"):
+			player.display_name = String(nm.get_player_display_name(pid))
+		else:
+			player.display_name = String(info.get("name", "Player %d" % pid))
+		player.remote_gender = String(info.get("gender", "Man"))
+		player.remote_skin = String(info.get("skin", "Human Resistance"))
+		player.set_multiplayer_authority(pid)
+		player.position = _player_spawn_points[idx % _player_spawn_points.size()]
+		add_child(player)
+
+		if mm != null and mm.has_method("register_combatant"):
+			mm.register_combatant(player.display_name)

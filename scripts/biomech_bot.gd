@@ -68,6 +68,7 @@ const STUN_TIME: float = 3.0
 const HEAD_HEIGHT: float = 1.62   # default head-hitbox centre (matches the rig's head)
 const RESPAWN_DELAY: float = 5.0
 const CORPSE_TIME: float = 1.6    # how long the collapsed body stays visible
+const BOT_SYNC_INTERVAL: float = 1.0 / 15.0  # ~15 Hz state sync from host to clients
 
 const PLASMA_COLOR := Color(1.0, 0.08, 0.06)
 
@@ -100,16 +101,41 @@ var _strafe_timer: float = 0.0
 
 var _dead: bool = false
 
+# Multiplayer sync & client interpolation state (Milestone 5B)
+var _net_sync_timer: float = 0.0
+var _net_target_pos: Vector3 = Vector3.ZERO
+var _net_target_yaw: float = 0.0
+var _net_move_speed: float = 0.0
+var _net_stunned: bool = false
+
 var rig: CharacterRigScript  # typed via preload so it works before the class cache exists
 var _body_shape: CollisionShape3D
 var _head_area: Area3D
 var _head_shape: CollisionShape3D
 
 
+func _is_multiplayer() -> bool:
+	var nm := get_node_or_null("/root/NetworkManager")
+	return nm != null and nm.has_method("is_multiplayer_active") and nm.is_multiplayer_active()
+
+
+func _is_host() -> bool:
+	var nm := get_node_or_null("/root/NetworkManager")
+	if nm != null and nm.has_method("is_host"):
+		return nm.is_host()
+	return true
+
+
+func is_dead() -> bool:
+	return _dead
+
+
 func _ready() -> void:
 	add_to_group("damageable")
 	add_to_group("biomech_bot")
 	_start_pos = global_position
+	_net_target_pos = global_position
+	_net_target_yaw = rotation.y
 	if gender == "":
 		gender = "Man" if _spawn_counter % 2 == 0 else "Woman"
 		_spawn_counter += 1
@@ -175,14 +201,28 @@ func _build_route() -> void:
 # =========================================================================
 
 func _physics_process(delta: float) -> void:
+	# Multiplayer clients interpolate synced state from the Host rather than running AI locally.
+	if _is_multiplayer() and not _is_host():
+		if not _dead:
+			var blend: float = clampf(delta * 15.0, 0.0, 1.0)
+			if global_position.distance_to(_net_target_pos) > 8.0:
+				global_position = _net_target_pos
+			else:
+				global_position = global_position.lerp(_net_target_pos, blend)
+			rotation.y = lerp_angle(rotation.y, _net_target_yaw, blend)
+			rig.update_locomotion(delta, _net_move_speed, _net_stunned)
+			_sync_head_hitbox()
+		return
+
 	if _dead:
+		_tick_host_sync(delta, 0.0)
 		return
 
 	# Gravity keeps bots grounded on ramps, the overpass deck, and after respawn.
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
 	else:
-		velocity.y = min(velocity.y, 0.0)
+		velocity.y = minf(velocity.y, 0.0)
 
 	# Match over? Freeze in place (still fall / animate idle) and stop firing.
 	if not _match_running():
@@ -192,6 +232,7 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		rig.update_locomotion(delta, 0.0, state == State.STUNNED)
 		_sync_head_hitbox()
+		_tick_host_sync(delta, 0.0)
 		return
 
 	_update_senses(delta)
@@ -212,9 +253,48 @@ func _physics_process(delta: float) -> void:
 	velocity.z = desired.z
 	move_and_slide()
 
-	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
 	rig.update_locomotion(delta, horiz_speed, state == State.STUNNED)
 	_sync_head_hitbox()
+	_tick_host_sync(delta, horiz_speed)
+
+
+func _tick_host_sync(delta: float, horiz_speed: float) -> void:
+	if not _is_multiplayer() or not _is_host():
+		return
+	_net_sync_timer += delta
+	if _net_sync_timer >= BOT_SYNC_INTERVAL:
+		_net_sync_timer = 0.0
+		_rpc_sync_bot.rpc(global_position, rotation.y, horiz_speed, state == State.STUNNED, _dead)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_sync_bot(pos: Vector3, yaw: float, speed: float, stunned: bool, dead_state: bool) -> void:
+	if _is_host():
+		return
+	_net_target_pos = pos
+	_net_target_yaw = yaw
+	_net_move_speed = speed
+	_net_stunned = stunned
+
+	if dead_state and not _dead:
+		_dead = true
+		_body_shape.set_deferred("disabled", true)
+		_head_shape.set_deferred("disabled", true)
+		rig.play_death_collapse()
+		get_tree().create_timer(CORPSE_TIME).timeout.connect(func():
+			if is_instance_valid(self) and _dead:
+				visible = false
+		)
+	elif not dead_state and _dead:
+		_dead = false
+		global_position = pos
+		rotation.y = yaw
+		rig.reset_pose()
+		_head_area.position = Vector3(0, HEAD_HEIGHT, 0)
+		_body_shape.set_deferred("disabled", false)
+		_head_shape.set_deferred("disabled", false)
+		visible = true
 
 
 ## Returns false only when a MatchManager exists AND says the match has ended.
@@ -248,16 +328,25 @@ func _update_senses(delta: float) -> void:
 		_memory_timer = MEMORY_TIME
 
 
-## Returns the player node, or null if there is none / it is dead / hidden.
+## Returns the nearest living player node, or null if none are alive/visible.
 func _find_live_player() -> Node3D:
-	var p := get_tree().get_first_node_in_group("player") as Node3D
-	if p == null or not is_instance_valid(p) or not p.is_inside_tree():
-		return null
-	if not p.visible:
-		return null
-	if p.has_method("is_dead") and p.is_dead():
-		return null
-	return p
+	var best: Node3D = null
+	var best_dist: float = INF
+	for node in get_tree().get_nodes_in_group("player"):
+		if not (node is Node3D):
+			continue
+		var p: Node3D = node as Node3D
+		if not is_instance_valid(p) or not p.is_inside_tree():
+			continue
+		if not p.visible:
+			continue
+		if p.has_method("is_dead") and p.is_dead():
+			continue
+		var d: float = global_position.distance_to(p.global_position)
+		if d < best_dist:
+			best_dist = d
+			best = p
+	return best
 
 
 func _distance_to_player() -> float:
@@ -468,10 +557,17 @@ func _fire_plasma_shot() -> void:
 			FxManagerScript.spawn_impact_sparks(scene, end_point, hit.get("normal", Vector3.UP), hit_player)
 
 	_spawn_plasma_tracer(muzzle, end_point)
+	if _is_multiplayer() and _is_host():
+		_rpc_spawn_plasma_tracer.rpc(muzzle, end_point)
 
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null and am.has_method("play_gunshot"):
 		am.play_gunshot("MP5")
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_spawn_plasma_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
+	_spawn_plasma_tracer(from_pos, to_pos)
 
 
 ## Rotates `dir` by a random angle (up to max_angle radians) around a random axis
@@ -559,10 +655,62 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	if _dead:
 		return
 
-	var dmg := amount * (2.0 if is_headshot else 1.0)
+	var attacker_name: String = "YOU"
+	var weapon_name: String = "AR-15"
+	if attacker != null:
+		if "display_name" in attacker and String(attacker.get("display_name")) != "":
+			attacker_name = String(attacker.get("display_name"))
+		if "_last_attack_weapon" in attacker and String(attacker.get("_last_attack_weapon")) != "":
+			weapon_name = String(attacker.get("_last_attack_weapon"))
+	if is_explosive and weapon_name == "AR-15":
+		weapon_name = "EXPLOSIVE"
+
+	# In multiplayer, clients forward bot damage to the Host (peer_id = 1) so
+	# bot HP, aggro, death, and kill reporting remain host-authoritative.
+	if _is_multiplayer() and not _is_host():
+		rig.flash_damage(is_headshot)
+		rpc_bot_damage.rpc_id(1, amount, is_headshot, is_explosive, attacker_name, weapon_name)
+		return
+
+	_apply_local_bot_damage(amount, is_headshot, is_explosive, attacker, attacker_name, weapon_name)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func rpc_bot_damage(
+	amount: float,
+	is_headshot: bool,
+	is_explosive: bool,
+	attacker_name: String,
+	weapon_name: String
+) -> void:
+	if _is_multiplayer() and not _is_host():
+		return
+	var attacker_node: Node3D = _find_player_by_name(attacker_name)
+	_apply_local_bot_damage(amount, is_headshot, is_explosive, attacker_node, attacker_name, weapon_name)
+
+
+func _find_player_by_name(target_name: String) -> Node3D:
+	for node in get_tree().get_nodes_in_group("player"):
+		if node is Node3D and "display_name" in node and String(node.get("display_name")) == target_name:
+			return node as Node3D
+	return null
+
+
+func _apply_local_bot_damage(
+	amount: float,
+	is_headshot: bool,
+	is_explosive: bool,
+	attacker: Node3D,
+	attacker_name: String,
+	weapon_name: String
+) -> void:
+	if _dead:
+		return
+
+	var dmg: float = amount * (2.0 if is_headshot else 1.0)
 	if not is_headshot and armor > 0.0:
-		var absorb_ratio := 0.40 if is_explosive else 0.65
-		var absorbed: float = min(armor, dmg * absorb_ratio)
+		var absorb_ratio: float = 0.40 if is_explosive else 0.65
+		var absorbed: float = minf(armor, dmg * absorb_ratio)
 		armor -= absorbed
 		dmg -= absorbed
 
@@ -570,7 +718,7 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	rig.flash_damage(is_headshot)
 
 	if hp <= 0.0:
-		_die(attacker)
+		_die(attacker, attacker_name, weapon_name, is_headshot)
 		return
 
 	# Getting shot reveals the shooter: hunt them down (unless dazed).
@@ -579,7 +727,22 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 		_memory_timer = MEMORY_TIME
 
 
-func apply_flashbang(_origin: Vector3, _intensity: float) -> void:
+func apply_flashbang(origin: Vector3, intensity: float) -> void:
+	if _dead:
+		return
+	if _is_multiplayer() and not _is_host():
+		rig.flash_color(Color(0.6, 0.85, 1.0), 0.4)
+		_rpc_bot_flashbang.rpc_id(1, origin, intensity)
+		return
+	_stun_timer = STUN_TIME
+	_set_state(State.STUNNED)
+	rig.flash_color(Color(0.6, 0.85, 1.0), 0.4)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_bot_flashbang(_origin: Vector3, _intensity: float) -> void:
+	if _is_multiplayer() and not _is_host():
+		return
 	if _dead:
 		return
 	_stun_timer = STUN_TIME
@@ -587,7 +750,12 @@ func apply_flashbang(_origin: Vector3, _intensity: float) -> void:
 	rig.flash_color(Color(0.6, 0.85, 1.0), 0.4)
 
 
-func _die(attacker: Node3D) -> void:
+func _die(
+	attacker: Node3D,
+	attacker_name: String = "",
+	weapon_name: String = "",
+	was_headshot: bool = false
+) -> void:
 	_dead = true
 	_stun_timer = 0.0
 	_burst_shots_left = 0
@@ -596,8 +764,18 @@ func _die(attacker: Node3D) -> void:
 	_body_shape.set_deferred("disabled", true)
 	_head_shape.set_deferred("disabled", true)
 	rig.play_death_collapse()
-	if attacker and attacker.has_method("notify_kill"):
-		attacker.notify_kill(bot_name)
+
+	if _is_multiplayer():
+		if _is_host():
+			_rpc_sync_bot.rpc(global_position, rotation.y, 0.0, false, true)
+			var killer: String = attacker_name if attacker_name != "" else "PLAYER"
+			var used_weapon: String = weapon_name if weapon_name != "" else "ELIMINATION"
+			var mm := get_node_or_null("/root/MatchManager")
+			if mm != null:
+				mm.record_kill(killer, bot_name, used_weapon, was_headshot)
+	else:
+		if attacker and attacker.has_method("notify_kill"):
+			attacker.notify_kill(bot_name)
 
 	get_tree().create_timer(CORPSE_TIME).timeout.connect(func():
 		if is_instance_valid(self) and _dead:
@@ -628,3 +806,5 @@ func _respawn() -> void:
 	_head_shape.set_deferred("disabled", false)
 	_dead = false
 	visible = true
+	if _is_multiplayer() and _is_host():
+		_rpc_sync_bot.rpc(global_position, rotation.y, 0.0, false, false)

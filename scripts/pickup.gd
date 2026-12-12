@@ -10,6 +10,19 @@ enum PickupType { RPG, VEST, AMMO }
 var _active: bool = true
 var _mesh: MeshInstance3D
 var _light: OmniLight3D
+var _respawn_gen: int = 0
+
+
+func _is_multiplayer() -> bool:
+	var nm := get_node_or_null("/root/NetworkManager")
+	return nm != null and nm.has_method("is_multiplayer_active") and nm.is_multiplayer_active()
+
+
+func _is_host() -> bool:
+	var nm := get_node_or_null("/root/NetworkManager")
+	if nm != null and nm.has_method("is_host"):
+		return nm.is_host()
+	return true
 
 
 func _ready() -> void:
@@ -70,10 +83,35 @@ func _on_body_entered(body: Node3D) -> void:
 		return
 	if not body.has_method("collect_pickup"):
 		return
+	# In multiplayer, only the locally-controlled player triggers collection for themselves.
+	if body.has_method("is_local_authority") and not body.is_local_authority():
+		return
 	var type_key: String = ["rpg", "vest", "ammo"][pickup_type]
 	if body.collect_pickup(type_key):
-		_set_active(false)
-		get_tree().create_timer(respawn_time).timeout.connect(func(): _set_active(true))
+		if _is_multiplayer():
+			_rpc_set_active.rpc(false)
+		else:
+			_set_active(false)
+			get_tree().create_timer(respawn_time).timeout.connect(func():
+				if is_instance_valid(self):
+					_set_active(true)
+			)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_set_active(state: bool) -> void:
+	_set_active(state)
+	# Host owns the authoritative respawn timer so pickups still respawn if a client disconnects.
+	if not state and _is_multiplayer() and _is_host():
+		_respawn_gen += 1
+		var gen: int = _respawn_gen
+		get_tree().create_timer(respawn_time).timeout.connect(func():
+			if is_instance_valid(self) and not _active and _respawn_gen == gen:
+				if _is_multiplayer():
+					_rpc_set_active.rpc(true)
+				else:
+					_set_active(true)
+		)
 
 
 func _set_active(state: bool) -> void:

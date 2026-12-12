@@ -355,29 +355,36 @@ func _fire_hitscan(damage: float, weapon_name: String) -> void:
 			is_metal = true
 			var parent_node: Node = (collider as Area3D).get_parent()
 			if parent_node and parent_node.has_method("apply_damage"):
+				var target_alive: bool = not (parent_node.has_method("is_dead") and parent_node.is_dead())
 				if owner_player and owner_player.has_method("set_last_attack_context"):
 					owner_player.set_last_attack_context(weapon_name, true)
 				parent_node.apply_damage(damage, true, false, owner_player)
-				hit_confirmed.emit(true)
-				if am != null:
-					am.play_hitmarker(true)
+				if target_alive:
+					hit_confirmed.emit(true)
+					if am != null:
+						am.play_hitmarker(true)
 		elif collider.has_method("apply_damage"):
 			is_metal = true
+			var target_alive: bool = not (collider.has_method("is_dead") and collider.is_dead())
 			if owner_player and owner_player.has_method("set_last_attack_context"):
 				owner_player.set_last_attack_context(weapon_name, false)
 			collider.apply_damage(damage, false, false, owner_player)
-			hit_confirmed.emit(false)
-			if am != null:
-				am.play_hitmarker(false)
+			if target_alive:
+				hit_confirmed.emit(false)
+				if am != null:
+					am.play_hitmarker(false)
 
 		# Spawn glowing metal sparks on bots/targets or concrete dust puffs on world geometry
 		FxManagerScript.spawn_impact_sparks(get_tree().current_scene, end_point, hit_normal, is_metal)
 
-	_spawn_tracer(_get_muzzle_world_position(), end_point)
+	var muzzle_pos: Vector3 = _get_muzzle_world_position()
+	_spawn_tracer(muzzle_pos, end_point)
+	if owner_player != null and owner_player.has_method("broadcast_tracer"):
+		owner_player.broadcast_tracer(muzzle_pos, end_point)
 
 
 func _spawn_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
-	var dist := from_pos.distance_to(to_pos)
+	var dist: float = from_pos.distance_to(to_pos)
 	if dist < 0.2:
 		return
 	var beam := MeshInstance3D.new()
@@ -392,7 +399,8 @@ func _spawn_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 	beam.material_override = mat
 	get_tree().current_scene.add_child(beam)
 	beam.global_position = from_pos.lerp(to_pos, 0.5)
-	beam.look_at(to_pos, Vector3.UP)
+	if absf(from_pos.direction_to(to_pos).dot(Vector3.UP)) < 0.99:
+		beam.look_at(to_pos, Vector3.UP)
 	get_tree().create_timer(0.045).timeout.connect(beam.queue_free)
 
 

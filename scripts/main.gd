@@ -6,6 +6,10 @@ extends Control
 ## Milestone 3B: a live "Operator Profile" panel beside the menu shows a rotating 3D
 ## CharacterRig preview plus a summary (skin accent colour, starting kit, and a
 ## reminder that hitbox / speed / HP are identical) that updates on every toggle.
+##
+## Milestone 5A: a third "MULTIPLAYER (LAN / LOCALHOST)" column lets players HOST or JOIN
+## a match over ENet (see scripts/network_manager.gd). Once in a lobby it shows a live
+## roster, a host-only START MATCH button, and LEAVE LOBBY.
 
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const PlayerScript := preload("res://scripts/player.gd")  # read speed constants for the summary
@@ -19,6 +23,10 @@ const SKIN_INFO := {
 	"Human Resistance": "Matte tactical jacket, olive Kevlar vest plates, warm amber visor.",
 	"Biomech Infiltrator": "Chrome/titanium endoskeleton, battle-damaged synthetic plating, crimson optics + power core.",
 }
+## Lobby status-line colours.
+const STATUS_INFO := Color(0.6, 0.68, 0.76)
+const STATUS_OK := Color(0.45, 0.95, 0.6)
+const STATUS_ERROR := Color(1.0, 0.4, 0.35)
 
 var _gender_btn: OptionButton
 var _skin_btn: OptionButton
@@ -32,11 +40,41 @@ var _accent_label: Label
 var _skin_desc: Label
 var _kit_label: Label
 
+# Multiplayer lobby widgets
+var _callsign_edit: LineEdit
+var _ip_edit: LineEdit
+var _port_edit: LineEdit
+var _bots_check: CheckBox
+var _host_btn: Button
+var _join_btn: Button
+var _setup_box: VBoxContainer   # callsign / IP / port / host+join (shown when offline)
+var _lobby_box: VBoxContainer   # roster + start / leave (shown when hosting or connected)
+var _lobby_header: Label
+var _roster_list: VBoxContainer
+var _start_btn: Button
+var _waiting_label: Label
+var _leave_btn: Button
+var _status_label: Label
+
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_build_menu()
+	_load_selections_from_config()
 	_refresh_summary()
+
+	# Live lobby updates from the NetworkManager autoload. These connections are removed
+	# automatically when this menu is freed (e.g. when the match scene loads).
+	NetworkManager.player_list_changed.connect(_refresh_lobby)
+	NetworkManager.connection_succeeded.connect(_on_connection_succeeded)
+	NetworkManager.connection_failed.connect(_on_connection_failed)
+	NetworkManager.server_disconnected.connect(_on_server_disconnected)
+
+	# Explain why we landed back here if the host dropped us mid-match.
+	if NetworkManager.last_disconnect_reason != "":
+		_set_status(NetworkManager.last_disconnect_reason, STATUS_ERROR)
+		NetworkManager.last_disconnect_reason = ""
+	_refresh_lobby()
 
 
 func _process(delta: float) -> void:
@@ -60,16 +98,16 @@ func _build_menu() -> void:
 
 	# Menu (left) + live Operator Profile (right), side by side.
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
+	row.add_theme_constant_override("separation", 16)
 	center.add_child(row)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(460, 420)
+	panel.custom_minimum_size = Vector2(400, 460)
 	row.add_child(panel)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
 	margin.add_theme_constant_override("margin_top", 24)
 	margin.add_theme_constant_override("margin_bottom", 24)
 	panel.add_child(margin)
@@ -132,25 +170,19 @@ func _build_menu() -> void:
 	deploy_btn.pressed.connect(_on_deploy_pressed)
 	vbox.add_child(deploy_btn)
 
-	var mp_note := Label.new()
-	mp_note.text = "Multiplayer Host/Join unlocks in Milestone 5 (see docs/ROADMAP.md)"
-	mp_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mp_note.add_theme_font_size_override("font_size", 11)
-	mp_note.add_theme_color_override("font_color", Color(0.6, 0.68, 0.76))
-	vbox.add_child(mp_note)
-
-	# Live summary refresh whenever any selector changes.
-	_gender_btn.item_selected.connect(func(_i: int): _refresh_summary())
-	_skin_btn.item_selected.connect(func(_i: int): _refresh_summary())
-	_primary_btn.item_selected.connect(func(_i: int): _refresh_summary())
+	# Live summary refresh whenever any selector changes (also re-sends our lobby profile).
+	_gender_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
+	_skin_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
+	_primary_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
 
 	row.add_child(_build_profile_panel())
+	row.add_child(_build_multiplayer_panel())
 
 
 ## Right-hand "Operator Profile" card: 3D rig preview + live loadout summary.
 func _build_profile_panel() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(360, 420)
+	panel.custom_minimum_size = Vector2(340, 460)
 
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
@@ -170,7 +202,7 @@ func _build_profile_panel() -> PanelContainer:
 	# --- 3D turntable preview in its own isolated world ---
 	var view_box := SubViewportContainer.new()
 	view_box.stretch = true
-	view_box.custom_minimum_size = Vector2(320, 200)
+	view_box.custom_minimum_size = Vector2(300, 200)
 	vbox.add_child(view_box)
 
 	var viewport := SubViewport.new()
@@ -266,10 +298,316 @@ func _refresh_summary() -> void:
 	_kit_label.text = "STARTING KIT\n  %s\n  1911 .45 Pistol  -  38 dmg  |  8 rnd\n  Frag Grenade  +  Flashbang" % KIT_INFO[primary]
 
 
-func _on_deploy_pressed() -> void:
+## Copies the menu selections into GameConfig (read by player.gd and NetworkManager).
+func _apply_selections_to_config() -> void:
 	GameConfig.character_gender = _gender_btn.get_item_text(_gender_btn.selected)
 	GameConfig.character_skin = _skin_btn.get_item_text(_skin_btn.selected)
 	GameConfig.starting_primary = "MP5" if _primary_btn.selected == 1 else "AR-15"
+	var callsign: String = _callsign_edit.text.strip_edges()
+	GameConfig.player_name = callsign if callsign != "" else "OPERATOR"
+
+
+## Restores the selectors from GameConfig so returning to the menu keeps your choices.
+func _load_selections_from_config() -> void:
+	_gender_btn.select(1 if GameConfig.character_gender == "Woman" else 0)
+	_skin_btn.select(1 if GameConfig.character_skin == "Biomech Infiltrator" else 0)
+	_primary_btn.select(1 if GameConfig.starting_primary == "MP5" else 0)
+	_callsign_edit.text = GameConfig.player_name
+	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
+
+
+func _on_loadout_changed() -> void:
+	_refresh_summary()
+	_apply_selections_to_config()
+	# In a lobby, everyone's roster should show our new Man/Woman / Skin / Primary.
+	NetworkManager.update_local_profile()
+
+
+func _on_deploy_pressed() -> void:
+	# Solo always runs offline: drop any lobby we were sitting in first.
+	NetworkManager.disconnect_game()
+	_apply_selections_to_config()
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
 	get_tree().change_scene_to_file("res://scenes/sector7_ruins.tscn")
+
+
+# ===========================================================================
+# MULTIPLAYER (LAN / LOCALHOST) panel  —  Milestone 5A
+# ===========================================================================
+
+## Right-most column: Host / Join setup, then the live Lobby Roster once connected.
+func _build_multiplayer_panel() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(380, 460)
+
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 18)
+	panel.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var header := Label.new()
+	header.text = "MULTIPLAYER (LAN / LOCALHOST)"
+	header.add_theme_font_size_override("font_size", 13)
+	header.add_theme_color_override("font_color", Color(0.6, 0.68, 0.76))
+	vbox.add_child(header)
+
+	# --- Setup view (offline): callsign, address, Host / Join ---
+	_setup_box = VBoxContainer.new()
+	_setup_box.add_theme_constant_override("separation", 8)
+	vbox.add_child(_setup_box)
+
+	var name_label := Label.new()
+	name_label.text = "Player Callsign:"
+	_setup_box.add_child(name_label)
+
+	_callsign_edit = LineEdit.new()
+	_callsign_edit.text = "OPERATOR"
+	_callsign_edit.placeholder_text = "OPERATOR"
+	_callsign_edit.max_length = NetworkManager.MAX_NAME_LENGTH
+	_setup_box.add_child(_callsign_edit)
+
+	var addr_label := Label.new()
+	addr_label.text = "Join Address (IP : Port):"
+	_setup_box.add_child(addr_label)
+
+	var addr_row := HBoxContainer.new()
+	addr_row.add_theme_constant_override("separation", 6)
+	_setup_box.add_child(addr_row)
+
+	_ip_edit = LineEdit.new()
+	_ip_edit.text = "127.0.0.1"
+	_ip_edit.placeholder_text = "127.0.0.1"
+	_ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	addr_row.add_child(_ip_edit)
+
+	_port_edit = LineEdit.new()
+	_port_edit.text = str(NetworkManager.DEFAULT_PORT)
+	_port_edit.placeholder_text = str(NetworkManager.DEFAULT_PORT)
+	_port_edit.custom_minimum_size = Vector2(80, 0)
+	addr_row.add_child(_port_edit)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	_setup_box.add_child(btn_row)
+
+	_host_btn = Button.new()
+	_host_btn.text = "HOST MATCH"
+	_host_btn.custom_minimum_size = Vector2(0, 40)
+	_host_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_host_btn.pressed.connect(_on_host_pressed)
+	btn_row.add_child(_host_btn)
+
+	_join_btn = Button.new()
+	_join_btn.text = "JOIN MATCH"
+	_join_btn.custom_minimum_size = Vector2(0, 40)
+	_join_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_join_btn.pressed.connect(_on_join_pressed)
+	btn_row.add_child(_join_btn)
+
+	var hint := Label.new()
+	hint.text = "Host uses the Port field. Same PC: join 127.0.0.1.\nLAN: join the host's local IP (e.g. 192.168.x.x)."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.5, 0.56, 0.64))
+	_setup_box.add_child(hint)
+
+	# Bots toggle lives outside both views: editable offline and by the host in the lobby.
+	_bots_check = CheckBox.new()
+	_bots_check.text = "Include Biomech AI Bots"
+	_bots_check.button_pressed = GameConfig.include_bots_in_mp
+	_bots_check.toggled.connect(_on_bots_toggled)
+	vbox.add_child(_bots_check)
+
+	# --- Lobby view (hosting or connected) ---
+	_lobby_box = VBoxContainer.new()
+	_lobby_box.add_theme_constant_override("separation", 8)
+	vbox.add_child(_lobby_box)
+
+	_lobby_header = Label.new()
+	_lobby_header.add_theme_font_size_override("font_size", 15)
+	_lobby_header.add_theme_color_override("font_color", Color(0.85, 0.93, 1.0))
+	_lobby_box.add_child(_lobby_header)
+
+	var roster_panel := PanelContainer.new()
+	roster_panel.custom_minimum_size = Vector2(0, 170)
+	_lobby_box.add_child(roster_panel)
+
+	var roster_scroll := ScrollContainer.new()
+	roster_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	roster_panel.add_child(roster_scroll)
+
+	_roster_list = VBoxContainer.new()
+	_roster_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_roster_list.add_theme_constant_override("separation", 4)
+	roster_scroll.add_child(_roster_list)
+
+	_start_btn = Button.new()
+	_start_btn.text = "START MATCH"
+	_start_btn.custom_minimum_size = Vector2(0, 44)
+	_start_btn.pressed.connect(_on_start_pressed)
+	_lobby_box.add_child(_start_btn)
+
+	_waiting_label = Label.new()
+	_waiting_label.text = "Waiting for Host to start..."
+	_waiting_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_waiting_label.add_theme_color_override("font_color", Color(0.85, 0.75, 0.4))
+	_lobby_box.add_child(_waiting_label)
+
+	_leave_btn = Button.new()
+	_leave_btn.text = "LEAVE LOBBY"
+	_leave_btn.pressed.connect(_on_leave_pressed)
+	_lobby_box.add_child(_leave_btn)
+
+	# --- Status / error line (always visible) ---
+	_status_label = Label.new()
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_label.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(_status_label)
+	_set_status("Offline. Host a match or join one by IP.", STATUS_INFO)
+
+	return panel
+
+
+## Returns the port typed in the Port field, or -1 if it isn't a valid 1-65535 number.
+func _read_port() -> int:
+	var text: String = _port_edit.text.strip_edges()
+	if not text.is_valid_int():
+		return -1
+	var port: int = text.to_int()
+	if port < 1 or port > 65535:
+		return -1
+	return port
+
+
+func _on_host_pressed() -> void:
+	var port: int = _read_port()
+	if port < 0:
+		_set_status("Invalid port. Enter a number from 1 to 65535 (default 7777).", STATUS_ERROR)
+		return
+	_apply_selections_to_config()
+	var err: Error = NetworkManager.host_game(port)
+	if err == ERR_CANT_CREATE or err == ERR_ALREADY_IN_USE:
+		_set_status("Could not host: port %d is already in use (is another window already hosting?)." % port, STATUS_ERROR)
+	elif err != OK:
+		_set_status("Could not host on port %d: %s" % [port, error_string(err)], STATUS_ERROR)
+	else:
+		_set_status("Hosting on port %d. Friends join your IP on this port." % port, STATUS_OK)
+	_refresh_lobby()
+
+
+func _on_join_pressed() -> void:
+	var port: int = _read_port()
+	if port < 0:
+		_set_status("Invalid port. Enter a number from 1 to 65535 (default 7777).", STATUS_ERROR)
+		return
+	var address: String = _ip_edit.text.strip_edges()
+	if address.is_empty():
+		_set_status("Enter the host's IP address (127.0.0.1 for the same PC).", STATUS_ERROR)
+		return
+	_apply_selections_to_config()
+	var err: Error = NetworkManager.join_game(address, port)
+	if err != OK:
+		_set_status("Could not start connection to %s:%d: %s" % [address, port, error_string(err)], STATUS_ERROR)
+	else:
+		_set_status("Connecting to %s:%d ..." % [address, port], STATUS_INFO)
+	_refresh_lobby()
+
+
+func _on_start_pressed() -> void:
+	if not NetworkManager.is_host():
+		return
+	_apply_selections_to_config()
+	NetworkManager.start_multiplayer_match()
+
+
+func _on_leave_pressed() -> void:
+	NetworkManager.disconnect_game()
+	_set_status("Left the lobby. You are offline.", STATUS_INFO)
+	_refresh_lobby()
+
+
+func _on_bots_toggled(pressed: bool) -> void:
+	# Host in a lobby broadcasts the change; offline it just stores the preference.
+	NetworkManager.set_include_bots(pressed)
+
+
+func _on_connection_succeeded() -> void:
+	_set_status("Connected! Waiting in lobby.", STATUS_OK)
+	_refresh_lobby()
+
+
+func _on_connection_failed(reason: String) -> void:
+	_set_status("Connection failed: %s" % reason, STATUS_ERROR)
+	_refresh_lobby()
+
+
+func _on_server_disconnected() -> void:
+	_set_status(NetworkManager.last_disconnect_reason, STATUS_ERROR)
+	NetworkManager.last_disconnect_reason = ""
+	_refresh_lobby()
+
+
+func _set_status(message: String, color: Color) -> void:
+	_status_label.text = message
+	_status_label.add_theme_color_override("font_color", color)
+
+
+## Rebuilds the multiplayer panel from NetworkManager state: setup vs lobby view,
+## the roster rows, and which buttons the local player may use.
+func _refresh_lobby() -> void:
+	if _lobby_box == null:
+		return
+	var in_lobby: bool = NetworkManager.is_multiplayer_active()
+	var is_host: bool = in_lobby and NetworkManager.is_host()
+
+	_setup_box.visible = not in_lobby
+	_lobby_box.visible = in_lobby
+	_start_btn.visible = is_host
+	_waiting_label.visible = in_lobby and not is_host
+	_bots_check.disabled = in_lobby and not is_host
+	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
+
+	if not in_lobby:
+		return
+
+	var count: int = NetworkManager.players.size()
+	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s" % [
+		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else ""]
+	_start_btn.disabled = count < 1
+
+	for child in _roster_list.get_children():
+		child.queue_free()
+
+	if count == 0:
+		var pending := Label.new()
+		pending.text = "Connecting to host..."
+		pending.add_theme_color_override("font_color", STATUS_INFO)
+		_roster_list.add_child(pending)
+		return
+
+	var my_id: int = multiplayer.get_unique_id()
+	var ids: Array = NetworkManager.players.keys()
+	ids.sort()  # host (id 1) first, then clients in join order-ish
+	for raw_id in ids:
+		var peer_id: int = int(raw_id)
+		var entry: Dictionary = NetworkManager.players[peer_id]
+		var tag: String = ""
+		if peer_id == 1:
+			tag += "  [HOST]"
+		if peer_id == my_id:
+			tag += "  (YOU)"
+		var row := Label.new()
+		row.text = "%s%s\n    %s  |  %s  |  %s" % [
+			NetworkManager.get_player_display_name(peer_id), tag,
+			str(entry.get("gender", "Man")), str(entry.get("skin", "Human Resistance")),
+			str(entry.get("primary", "AR-15"))]
+		row.add_theme_font_size_override("font_size", 12)
+		var is_biomech: bool = str(entry.get("skin", "")) == "Biomech Infiltrator"
+		row.add_theme_color_override("font_color",
+			Color(1.0, 0.55, 0.5) if is_biomech else Color(0.95, 0.85, 0.6))
+		_roster_list.add_child(row)
