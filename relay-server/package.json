@@ -1,0 +1,15 @@
+{
+  "name": "biomech-war-relay-server",
+  "version": "0.1.2",
+  "description": "Zero-dependency HTTP room-code matchmaker server (S7-XXXX) for BioMech War",
+  "main": "server.js",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node server.js --self-test"
+  },
+  "dependencies": {}
+}

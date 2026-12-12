@@ -1,0 +1,33 @@
+# Fly.io configuration for the BioMech War Room-Code Matchmaker Server
+# Deploy from inside relay-server/:
+#   fly launch --no-deploy   # picks a unique app name
+#   fly deploy
+
+app = 'biomech-war-rooms'
+primary_region = 'iad'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[env]
+  PORT = '8787'
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['app']
+
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '5s'
+    method = 'GET'
+    path = '/health'
+
+[[vm]]
+  memory = '256mb'
+  cpu_kind = 'shared'
+  cpus = 1
