@@ -85,6 +85,14 @@ var _scoreboard_diff_pill: PanelContainer = null
 var _scoreboard_diff_label: Label = null
 var _career_recorded: bool = false
 
+# v0.2.0 multiplayer NET status pill & mid-match disconnect banner
+var _net_status_pill: PanelContainer = null
+var _net_status_dot: Panel = null
+var _net_status_label: Label = null
+var _disconnect_banner: PanelContainer = null
+var _disconnect_label: Label = null
+var _host_disconnected: bool = false
+
 # Match-loop UI nodes
 var _ffa_match_bar: PanelContainer = null
 var _match_timer_label: Label
@@ -150,6 +158,7 @@ func _ready() -> void:
 	_load_brand_fonts()
 	_build_ui()
 	_connect_match_manager()
+	_connect_network_manager()
 
 
 func _exit_tree() -> void:
@@ -167,6 +176,14 @@ func _exit_tree() -> void:
 			mm.disconnect("wave_changed", _on_wave_changed)
 		if mm.has_signal("wave_banner") and mm.is_connected("wave_banner", _on_wave_banner):
 			mm.disconnect("wave_banner", _on_wave_banner)
+	var nm: Node = get_node_or_null("/root/NetworkManager")
+	if nm != null:
+		if nm.has_signal("player_list_changed") and nm.is_connected("player_list_changed", _refresh_net_status_pill):
+			nm.disconnect("player_list_changed", _refresh_net_status_pill)
+		if nm.has_signal("server_disconnected") and nm.is_connected("server_disconnected", _on_network_server_disconnected):
+			nm.disconnect("server_disconnected", _on_network_server_disconnected)
+		if nm.has_signal("connection_failed") and nm.is_connected("connection_failed", _on_network_connection_failed):
+			nm.disconnect("connection_failed", _on_network_connection_failed)
 
 
 func _load_brand_fonts() -> void:
@@ -366,6 +383,16 @@ func _infer_row_team(entry: Dictionary) -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# v0.2.0: if the host disconnected mid-match, ESC / Start returns cleanly to Main Menu.
+	if _host_disconnected:
+		if (
+			(event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_ESCAPE)
+			or (InputMap.has_action("pause_menu") and event.is_action_pressed("pause_menu"))
+			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_START)
+		):
+			get_viewport().set_input_as_handled()
+			_on_main_menu_pressed()
+			return
 	# Allow pressing Esc or Gamepad Start to close the Pause Menu while the scene tree is paused
 	if _pause_panel != null and _pause_panel.visible:
 		if (
@@ -596,13 +623,16 @@ func _build_ui() -> void:
 	# Brief ice-blue Spawn Shield pill
 	_build_spawn_shield_badge()
 
+	# v0.2.0: Top-right compact multiplayer NET status pill (shown only in MP matches)
+	_build_net_status_pill()
+
 	# Top-right live Kill Feed (last 4 kills, fades out after 5s)
 	kill_feed_box = VBoxContainer.new()
 	kill_feed_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	kill_feed_box.offset_left = -460
 	kill_feed_box.offset_right = -20
-	kill_feed_box.offset_top = 16
-	kill_feed_box.offset_bottom = 176
+	kill_feed_box.offset_top = 48 if _is_multiplayer() else 16
+	kill_feed_box.offset_bottom = 208 if _is_multiplayer() else 176
 	kill_feed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	kill_feed_box.add_theme_constant_override("separation", 4)
 	add_child(kill_feed_box)
@@ -727,6 +757,7 @@ func _build_ui() -> void:
 
 	# Milestone 4B overlays (ordered back-to-front)
 	_build_respawn_banner()
+	_build_disconnect_banner()
 	_build_scoreboard_overlay()
 	_build_pause_menu()
 	_build_end_of_match_screen()
@@ -1519,6 +1550,140 @@ func _build_respawn_banner() -> void:
 	_respawn_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.85))
 	_respawn_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_respawn_panel.add_child(_respawn_label)
+
+
+func _build_net_status_pill() -> void:
+	_net_status_pill = PanelContainer.new()
+	_net_status_pill.name = "NetStatusPill"
+	_net_status_pill.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_net_status_pill.offset_left = -240
+	_net_status_pill.offset_right = -20
+	_net_status_pill.offset_top = 12
+	_net_status_pill.offset_bottom = 38
+	_net_status_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_net_status_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_net_status_pill.visible = false
+	_net_status_pill.add_theme_stylebox_override(
+		"panel",
+		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.72), 12, 10, 4)
+	)
+	add_child(_net_status_pill)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 7)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_net_status_pill.add_child(row)
+
+	_net_status_dot = Panel.new()
+	_net_status_dot.custom_minimum_size = Vector2(8, 8)
+	_net_status_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_net_status_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_net_status_dot.add_theme_stylebox_override("panel", _make_net_dot_style(Color(0.28, 0.92, 0.56, 1.0)))
+	row.add_child(_net_status_dot)
+
+	_net_status_label = Label.new()
+	_net_status_label.text = "CONNECTED · CLIENT"
+	_net_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_apply_mono_font(_net_status_label)
+	_net_status_label.add_theme_font_size_override("font_size", 11)
+	_net_status_label.add_theme_color_override("font_color", Color(0.88, 0.96, 1.0))
+	_net_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_net_status_label)
+
+
+func _make_net_dot_style(dot_color: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = dot_color
+	sb.set_corner_radius_all(4)
+	return sb
+
+
+func _build_disconnect_banner() -> void:
+	_disconnect_banner = PanelContainer.new()
+	_disconnect_banner.name = "HostDisconnectBanner"
+	_disconnect_banner.set_anchors_preset(Control.PRESET_CENTER)
+	_disconnect_banner.offset_left = -360
+	_disconnect_banner.offset_right = 360
+	_disconnect_banner.offset_top = -120
+	_disconnect_banner.offset_bottom = -44
+	_disconnect_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_disconnect_banner.visible = false
+	_disconnect_banner.add_theme_stylebox_override(
+		"panel",
+		_make_panel_style(Color(0.14, 0.03, 0.04, 0.95), Color(BRAND_CRIMSON.r, BRAND_CRIMSON.g, BRAND_CRIMSON.b, 0.95), 8, 22, 14)
+	)
+	add_child(_disconnect_banner)
+
+	_disconnect_label = Label.new()
+	_disconnect_label.text = "HOST DISCONNECTED — PRESS ESC TO RETURN TO MENU"
+	_disconnect_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_disconnect_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_apply_display_font(_disconnect_label)
+	_disconnect_label.add_theme_font_size_override("font_size", 20)
+	_disconnect_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.88))
+	_disconnect_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_disconnect_banner.add_child(_disconnect_label)
+
+
+func _connect_network_manager() -> void:
+	var nm: Node = get_node_or_null("/root/NetworkManager")
+	if nm == null:
+		return
+	if nm.has_signal("player_list_changed") and not nm.is_connected("player_list_changed", _refresh_net_status_pill):
+		nm.connect("player_list_changed", _refresh_net_status_pill)
+	if nm.has_signal("server_disconnected") and not nm.is_connected("server_disconnected", _on_network_server_disconnected):
+		nm.connect("server_disconnected", _on_network_server_disconnected)
+	if nm.has_signal("connection_failed") and not nm.is_connected("connection_failed", _on_network_connection_failed):
+		nm.connect("connection_failed", _on_network_connection_failed)
+	_refresh_net_status_pill()
+
+
+func _refresh_net_status_pill() -> void:
+	if _net_status_pill == null or _net_status_label == null:
+		return
+	if _host_disconnected:
+		_net_status_pill.visible = true
+		_net_status_label.text = "DISCONNECTED"
+		if _net_status_dot != null:
+			_net_status_dot.add_theme_stylebox_override("panel", _make_net_dot_style(BRAND_CRIMSON))
+		return
+	var mp_active: bool = _is_multiplayer()
+	_net_status_pill.visible = mp_active
+	if kill_feed_box != null:
+		kill_feed_box.offset_top = 48 if mp_active else 16
+		kill_feed_box.offset_bottom = 208 if mp_active else 176
+	if not mp_active:
+		return
+	var nm: Node = get_node_or_null("/root/NetworkManager")
+	var is_host_peer: bool = nm != null and nm.has_method("is_host") and bool(nm.call("is_host"))
+	if is_host_peer:
+		var count: int = 1
+		if nm != null and "players" in nm:
+			var raw_players: Variant = nm.get("players")
+			if raw_players is Dictionary:
+				count = maxi(1, (raw_players as Dictionary).size())
+		_net_status_label.text = "HOST · %d PLAYERS" % count
+	else:
+		_net_status_label.text = "CONNECTED · CLIENT"
+	if _net_status_dot != null:
+		_net_status_dot.add_theme_stylebox_override("panel", _make_net_dot_style(Color(0.28, 0.92, 0.56, 1.0)))
+
+
+func _on_network_server_disconnected() -> void:
+	_show_host_disconnected_banner()
+
+
+func _on_network_connection_failed(_reason: String) -> void:
+	_show_host_disconnected_banner()
+
+
+func _show_host_disconnected_banner() -> void:
+	_host_disconnected = true
+	if _disconnect_banner != null:
+		_disconnect_banner.visible = true
+	_refresh_net_status_pill()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _build_scoreboard_overlay() -> void:

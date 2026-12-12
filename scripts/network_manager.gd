@@ -32,6 +32,10 @@ signal room_code_ready(code: String)
 ## Milestone 6: a room-code request failed (server offline, unknown code, ...).
 ## When hosting, the LAN match keeps running — only the code is missing.
 signal room_code_failed(reason: String)
+## v0.2.0: fired when UPnP NAT port mapping status changes (checking / internet ready / LAN only).
+signal upnp_status_changed(status_text: String, internet_ready: bool)
+## v0.2.0: fired when the public server browser list arrives from the matchmaker.
+signal public_servers_updated(servers: Array)
 
 ## Default ENet UDP port. Players must allow it through their firewall for LAN play.
 const DEFAULT_PORT: int = 7777
@@ -62,9 +66,22 @@ var last_disconnect_reason: String = ""
 
 const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
 const MapRegistryScript := preload("res://scripts/map_registry.gd")
+const UpnpHelperScript := preload("res://scripts/upnp_helper.gd")
 
 ## Milestone 6: HTTP helper that registers / looks up S7-XXXX room codes.
 var room_client: RoomCodeClientScript
+## v0.2.0: async UPnP NAT port-mapping helper.
+var upnp_helper: UpnpHelperScript
+
+## v0.2.0: public server browser + UPnP state.
+var is_public_room: bool = false
+var server_display_name: String = ""
+var upnp_external_ip: String = ""
+var upnp_internet_ready: bool = false
+var upnp_status_text: String = "LAN / DIRECT"
+var _hosted_port: int = DEFAULT_PORT
+var _advertised_address: String = ""
+var _heartbeat_timer: Timer = null
 
 ## True when this process was launched with `-- --dedicated-server` (headless host that
 ## does not play). A dedicated server never adds itself to `players`, so no avatar spawns.
@@ -99,6 +116,21 @@ func _ready() -> void:
 	room_client.room_created.connect(_on_room_created)
 	room_client.room_resolved.connect(_on_room_resolved)
 	room_client.room_error.connect(_on_room_error)
+	if room_client.has_signal("rooms_listed"):
+		room_client.connect("rooms_listed", _on_rooms_listed)
+
+	# v0.2.0: async UPnP helper + periodic room heartbeat timer (node-owned, no lambdas).
+	upnp_helper = UpnpHelperScript.new()
+	upnp_helper.name = "UpnpHelper"
+	add_child(upnp_helper)
+	upnp_helper.upnp_finished.connect(_on_upnp_finished)
+
+	_heartbeat_timer = Timer.new()
+	_heartbeat_timer.name = "RoomHeartbeatTimer"
+	_heartbeat_timer.wait_time = 25.0
+	_heartbeat_timer.one_shot = false
+	_heartbeat_timer.timeout.connect(_on_heartbeat_timeout)
+	add_child(_heartbeat_timer)
 
 	_parse_dedicated_server_args()
 
@@ -143,6 +175,7 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 		return err
 
 	multiplayer.multiplayer_peer = peer
+	_hosted_port = port
 	# The host is always peer id 1. A dedicated server hosts but does not play, so it
 	# stays out of the roster (and therefore gets no avatar in Sector 7 Ruins).
 	if not is_dedicated_server:
@@ -151,6 +184,20 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 	game_mode = GameConfig.game_mode
 	friendly_fire = GameConfig.friendly_fire
 	bot_difficulty = GameConfig.bot_difficulty
+
+	# v0.2.0: kick off async UPnP NAT port mapping on desktop hosts (skip on dedicated/headless).
+	upnp_external_ip = ""
+	upnp_internet_ready = false
+	if is_dedicated_server or DisplayServer.get_name() == "headless" or OS.has_feature("dedicated_server"):
+		upnp_internet_ready = not _advertised_address.is_empty()
+		upnp_status_text = "DEDICATED / PUBLIC IP" if upnp_internet_ready else "DEDICATED / DIRECT"
+		upnp_status_changed.emit(upnp_status_text, upnp_internet_ready)
+	else:
+		upnp_status_text = "CHECKING NAT (UPnP)..."
+		upnp_status_changed.emit(upnp_status_text, false)
+		if upnp_helper != null:
+			upnp_helper.map_port_async(port)
+
 	player_list_changed.emit()
 	return OK
 
@@ -161,16 +208,53 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 ## `advertised_address` is the IP friends should connect to; leave it "" to send this
 ## machine's LAN IP (a public room server may substitute the caller's public IP).
 func host_with_room_code(port: int = DEFAULT_PORT, advertised_address: String = "") -> Error:
+	_advertised_address = advertised_address.strip_edges()
 	var err: Error = host_game(port)
 	if err != OK:
 		return err
-	var address: String = advertised_address.strip_edges()
-	if address.is_empty():
-		address = get_local_lan_address()
+	var address: String = _get_best_advertised_address()
 	_room_request = RoomRequest.HOSTING
-	var host_name: String = "DEDICATED SERVER" if is_dedicated_server else _clean_name(GameConfig.player_name, 1)
-	room_client.create_room(GameConfig.room_server_url, host_name, address, port)
+	var host_name: String = _get_host_display_name()
+	_register_room_with_metadata(host_name, address, port)
 	return OK
+
+
+## v0.2.0: build the metadata dictionary sent to the matchmaker on room registration and heartbeat.
+func build_room_metadata() -> Dictionary:
+	var internet_ok: bool = upnp_internet_ready or (is_dedicated_server and not _advertised_address.is_empty())
+	return {
+		"host_name": _get_host_display_name(),
+		"map_id": GameConfig.selected_map_id,
+		"game_mode": game_mode,
+		"bot_difficulty": bot_difficulty,
+		"players": players.size(),
+		"max_players": MAX_PLAYERS,
+		"public": is_public_room,
+		"is_dedicated": is_dedicated_server,
+		"internet_ready": internet_ok,
+	}
+
+
+## v0.2.0: request the active public server list from the matchmaker (safe pre-Track-A merge).
+func fetch_public_servers() -> void:
+	if room_client == null or not room_client.has_method("list_public_rooms"):
+		public_servers_updated.emit([])
+		return
+	var info: Dictionary = _get_room_client_method_info("list_public_rooms")
+	var arg_list: Array = info.get("args", [])
+	if arg_list.size() >= 1:
+		room_client.call("list_public_rooms", GameConfig.room_server_url)
+	else:
+		room_client.call("list_public_rooms")
+
+
+## v0.2.0: push updated room metadata (public flag, player count, map, UPnP status) to the matchmaker.
+func refresh_room_listing() -> void:
+	if not is_multiplayer_active() or not multiplayer.is_server():
+		return
+	if GameConfig.active_room_code == "":
+		return
+	_send_room_heartbeat()
 
 
 ## Milestone 6: look up `code` on the room server, then join_game() the address it returns.
@@ -225,6 +309,11 @@ func join_game(address: String = "127.0.0.1", port: int = DEFAULT_PORT) -> Error
 func disconnect_game() -> void:
 	_reset_peer()
 	player_list_changed.emit()
+
+
+## Alias for disconnect_game() — cleanly leaves the match and unmaps any active UPnP port.
+func leave_game() -> void:
+	disconnect_game()
 
 
 ## Host-only: lock the lobby and send every peer into the selected arena map together.
@@ -355,6 +444,7 @@ func _broadcast_roster() -> void:
 	if not is_multiplayer_active() or not multiplayer.is_server():
 		return
 	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id, game_mode, friendly_fire, bot_difficulty)
+	refresh_room_listing()
 
 
 # ---------------------------------------------------------------------------
@@ -489,6 +579,8 @@ func _on_room_created(code: String, address: String, port: int) -> void:
 		return
 	_room_request = RoomRequest.NONE
 	GameConfig.active_room_code = code
+	if _heartbeat_timer != null:
+		_heartbeat_timer.start()
 	if is_dedicated_server:
 		print("[BioMech War] ROOM CODE: %s  (players connect to %s:%d)" % [code, address, port])
 	room_code_ready.emit(code)
@@ -514,6 +606,39 @@ func _on_room_error(message: String) -> void:
 	room_code_failed.emit(message)
 
 
+func _on_rooms_listed(rooms: Array) -> void:
+	public_servers_updated.emit(rooms)
+
+
+func _on_upnp_finished(success: bool, external_ip: String, status_message: String) -> void:
+	if not is_multiplayer_active() or not multiplayer.is_server():
+		return
+	if success:
+		upnp_external_ip = external_ip
+		upnp_internet_ready = true
+		upnp_status_text = "INTERNET READY (UPnP)"
+		print("[BioMech War] UPnP port %d/UDP mapped -> %s" % [_hosted_port, external_ip])
+	else:
+		upnp_external_ip = ""
+		upnp_internet_ready = false
+		upnp_status_text = "LAN ONLY (UPnP UNAVAILABLE)"
+		if status_message != "":
+			print("[BioMech War] UPnP unavailable: %s" % status_message)
+	upnp_status_changed.emit(upnp_status_text, upnp_internet_ready)
+
+	# Immediately refresh room registration / heartbeat with the updated external IP and metadata.
+	if GameConfig.active_room_code != "":
+		if room_client != null and room_client.has_method("heartbeat_room"):
+			_send_room_heartbeat()
+		elif upnp_internet_ready and upnp_external_ip != "":
+			_room_request = RoomRequest.HOSTING
+			_register_room_with_metadata(_get_host_display_name(), upnp_external_ip, _hosted_port)
+
+
+func _on_heartbeat_timeout() -> void:
+	refresh_room_listing()
+
+
 # ---------------------------------------------------------------------------
 # Milestone 6: Headless dedicated server
 # ---------------------------------------------------------------------------
@@ -533,6 +658,8 @@ func _on_room_error(message: String) -> void:
 #                          Co-op Wave Survival (v0.1.8).
 #   --difficulty <recruit|veteran|terminator>
 #                          Biomech bot difficulty preset (v0.1.9, default: veteran).
+#   --public               Advertise this dedicated server in the Public Server Browser (v0.2.0).
+#   --server-name <NAME>   Custom display name shown in the Public Server Browser (v0.2.0).
 
 func _parse_dedicated_server_args() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
@@ -565,6 +692,13 @@ func _parse_dedicated_server_args() -> void:
 					advertised = value
 					register_room = true
 				i += 1
+			"--public":
+				is_public_room = true
+				register_room = true
+			"--server-name":
+				if value != "":
+					server_display_name = value.strip_edges().left(32)
+				i += 1
 			"--start-players":
 				if value.is_valid_int():
 					_dedicated_start_players = clampi(value.to_int(), 0, MAX_PLAYERS)
@@ -596,7 +730,7 @@ func _parse_dedicated_server_args() -> void:
 				i += 1
 		i += 1
 
-	GameConfig.player_name = "DEDICATED SERVER"
+	GameConfig.player_name = server_display_name if server_display_name != "" else "DEDICATED SERVER"
 	var err: Error
 	if register_room:
 		err = host_with_room_code(port, advertised)
@@ -609,6 +743,10 @@ func _parse_dedicated_server_args() -> void:
 		return
 
 	print("[BioMech War] Dedicated server hosting on UDP port %d (max %d players)." % [port, MAX_PLAYERS])
+	if server_display_name != "":
+		print("[BioMech War] Server name: %s" % server_display_name)
+	if is_public_room:
+		print("[BioMech War] Public server browser: ENABLED")
 	print("[BioMech War] Arena map: %s (%s)" % [
 		MapRegistryScript.get_display_name(GameConfig.selected_map_id), GameConfig.selected_map_id])
 	var mode_desc: String = "Free-For-All"
@@ -650,8 +788,18 @@ func _reset_peer() -> void:
 	if was_host and GameConfig.active_room_code != "":
 		room_client.delete_room(GameConfig.room_server_url, GameConfig.active_room_code)
 	GameConfig.active_room_code = ""
+	if _heartbeat_timer != null:
+		_heartbeat_timer.stop()
 	if _room_request == RoomRequest.HOSTING:
 		_room_request = RoomRequest.NONE
+
+	# v0.2.0: remove any UPnP port mapping created while hosting.
+	if upnp_helper != null:
+		upnp_helper.unmap_port()
+	upnp_external_ip = ""
+	upnp_internet_ready = false
+	upnp_status_text = "LAN / DIRECT"
+	_advertised_address = ""
 
 	if is_multiplayer_active():
 		multiplayer.multiplayer_peer.close()
@@ -661,6 +809,99 @@ func _reset_peer() -> void:
 	game_mode = GameConfig.game_mode
 	friendly_fire = GameConfig.friendly_fire
 	bot_difficulty = GameConfig.bot_difficulty
+
+
+## v0.2.0: returns the display name advertised to the room server / public browser.
+func _get_host_display_name() -> String:
+	if server_display_name.strip_edges() != "":
+		return server_display_name.strip_edges()
+	if is_dedicated_server:
+		return "DEDICATED SERVER"
+	return _clean_name(GameConfig.player_name, 1)
+
+
+## v0.2.0: prefers explicit --address, then UPnP external IP, then local LAN IP.
+func _get_best_advertised_address() -> String:
+	if _advertised_address != "":
+		return _advertised_address
+	if upnp_external_ip != "":
+		return upnp_external_ip
+	return get_local_lan_address()
+
+
+## v0.2.0: inspect a RoomCodeClient method signature safely so calls work both before and
+## after Track A merges extended RoomCodeClient methods.
+func _get_room_client_method_info(method_name: String) -> Dictionary:
+	if room_client == null:
+		return {}
+	for raw_info in room_client.get_method_list():
+		if raw_info is Dictionary:
+			var info: Dictionary = raw_info as Dictionary
+			if str(info.get("name", "")) == method_name:
+				return info
+	return {}
+
+
+## v0.2.0: call RoomCodeClient.register_room or create_room with metadata when supported.
+func _register_room_with_metadata(host_name: String, address: String, port: int) -> void:
+	if room_client == null:
+		return
+	var metadata: Dictionary = build_room_metadata()
+	if room_client.has_method("register_room"):
+		var reg_info: Dictionary = _get_room_client_method_info("register_room")
+		var reg_args: Array = reg_info.get("args", [])
+		if reg_args.size() >= 5:
+			room_client.call("register_room", GameConfig.room_server_url, host_name, address, port, metadata)
+		elif reg_args.size() == 4:
+			room_client.call("register_room", GameConfig.room_server_url, host_name, address, port)
+		elif reg_args.size() == 3:
+			room_client.call("register_room", address, port, metadata)
+		return
+	var create_info: Dictionary = _get_room_client_method_info("create_room")
+	var create_args: Array = create_info.get("args", [])
+	if create_args.size() >= 5:
+		room_client.call("create_room", GameConfig.room_server_url, host_name, address, port, metadata)
+	else:
+		room_client.create_room(GameConfig.room_server_url, host_name, address, port)
+
+
+## v0.2.0: send a room heartbeat with updated metadata + external IP if RoomCodeClient supports it.
+func _send_room_heartbeat() -> void:
+	if room_client == null or GameConfig.active_room_code == "":
+		return
+	if not room_client.has_method("heartbeat_room"):
+		return
+	var metadata: Dictionary = build_room_metadata()
+	var best_addr: String = _get_best_advertised_address()
+	if upnp_external_ip != "":
+		metadata["address"] = upnp_external_ip
+	var hb_info: Dictionary = _get_room_client_method_info("heartbeat_room")
+	var hb_args: Array = hb_info.get("args", [])
+	var arg_count: int = hb_args.size()
+	if arg_count >= 5:
+		room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code, best_addr, _hosted_port, metadata)
+	elif arg_count == 4:
+		var arg2_name: String = ""
+		if hb_args[2] is Dictionary:
+			var arg2_dict: Dictionary = hb_args[2] as Dictionary
+			arg2_name = str(arg2_dict.get("name", ""))
+		if arg2_name.contains("addr") or arg2_name.contains("ip"):
+			room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code, best_addr, metadata)
+		else:
+			room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code, _hosted_port, metadata)
+	elif arg_count == 3:
+		room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code, metadata)
+	elif arg_count == 2:
+		var arg0_name: String = ""
+		if hb_args[0] is Dictionary:
+			var arg0_dict: Dictionary = hb_args[0] as Dictionary
+			arg0_name = str(arg0_dict.get("name", ""))
+		if arg0_name.contains("url") or arg0_name.contains("server"):
+			room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code)
+		else:
+			room_client.call("heartbeat_room", GameConfig.active_room_code, metadata)
+	elif arg_count == 1:
+		room_client.call("heartbeat_room", metadata)
 
 
 ## Snapshot of this machine's choices from GameConfig.
