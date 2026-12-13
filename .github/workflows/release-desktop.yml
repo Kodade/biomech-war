@@ -50,6 +50,43 @@ jobs:
           mv /tmp/godot-dl/tpl/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           rm -rf /tmp/godot-dl
 
+      - name: Stamp release version into export presets
+        # Keeps macOS (CFBundleShortVersionString / CFBundleVersion) and Windows
+        # (FileVersion / ProductVersion) metadata in step with the release tag:
+        # v0.3.2 -> 0.3.2 / 0.3.2.0. Pre-release suffixes (v0.3.2-rc1) are dropped
+        # because both platforms require purely numeric versions.
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ] && [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "No release tag; keeping the versions committed in export_presets.cfg."
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          NUMERIC="$(printf '%s' "$VERSION" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || true)"
+          if [ -z "$NUMERIC" ]; then
+            echo "::warning::Tag '$TAG' has no numeric version; keeping export_presets.cfg versions."
+            exit 0
+          fi
+          # Pad to exactly MAJOR.MINOR.PATCH, then add the Windows 4th field.
+          IFS=. read -r MAJ MIN PAT <<< "$NUMERIC"
+          SHORT="${MAJ}.${MIN:-0}.${PAT:-0}"
+          WIN="${SHORT}.0"
+          sed -i -E \
+            -e "s/^application\/short_version=\".*\"/application\/short_version=\"${SHORT}\"/" \
+            -e "s/^application\/version=\".*\"/application\/version=\"${SHORT}\"/" \
+            -e "s/^application\/file_version=\".*\"/application\/file_version=\"${WIN}\"/" \
+            -e "s/^application\/product_version=\".*\"/application\/product_version=\"${WIN}\"/" \
+            export_presets.cfg
+          echo "Stamped export_presets.cfg with version ${SHORT} (Windows ${WIN}) from tag ${TAG}:"
+          grep -nE '^application/(short_version|version|file_version|product_version)=' export_presets.cfg
+
       - name: Import project resources
         run: |
           ~/.local/bin/godot --headless --import --path .

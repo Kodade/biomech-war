@@ -149,8 +149,15 @@ var _browser_list: VBoxContainer
 var _browser_loading: bool = false
 var _browser_timeout_timer: Timer
 # v0.3.1: tracks active room-code lookup so late replies are ignored after cancel or solo deploy.
+# v0.3.2 (Finding #9): _room_lookup_gen is the NetworkManager lookup id of OUR latest
+# request; replies for any older, overlapping lookup are ignored.
 var _room_lookup_gen: int = 0
 var _room_lookup_active: bool = false
+# v0.3.2 (Finding #12): a solo action pressed while in a multiplayer lobby must be pressed
+# a second time (within SOLO_LEAVE_CONFIRM_MSEC) before we drop the lobby and its peers.
+const SOLO_LEAVE_CONFIRM_MSEC: int = 5000
+var _solo_leave_armed_action: String = ""
+var _solo_leave_armed_until_msec: int = 0
 
 # v0.1.6 Brand Kit fonts (null = use Godot's default font)
 var _heading_font: Font
@@ -218,6 +225,8 @@ func _ready() -> void:
 	NetworkManager.server_disconnected.connect(_on_server_disconnected)
 	NetworkManager.room_code_ready.connect(_on_room_code_ready)
 	NetworkManager.room_code_failed.connect(_on_room_code_failed)
+	if NetworkManager.has_signal("room_code_expired"):
+		NetworkManager.connect("room_code_expired", _on_room_code_expired)
 	NetworkManager.upnp_status_changed.connect(_on_upnp_status_changed)
 	NetworkManager.public_servers_updated.connect(_on_public_servers_updated)
 	if NetworkManager.has_signal("public_servers_failed"):
@@ -864,6 +873,8 @@ func _on_loadout_changed() -> void:
 ## v0.2.3: 1-click Quick Play — deploys immediately into Sector 7 Ruins solo
 ## with the player's saved/default loadout.
 func _on_quick_play_pressed() -> void:
+	if not _confirm_leave_lobby_for_solo("quick_play", "QUICK PLAY"):
+		return
 	NetworkManager.disconnect_game()
 	_apply_selections_to_config()
 	var default_map: String = MapRegistryScript.DEFAULT_MAP_ID
@@ -901,7 +912,9 @@ func _on_quick_customize_pressed() -> void:
 
 
 func _on_deploy_pressed() -> void:
-	# Solo always runs offline: drop any lobby we were sitting in first.
+	# Solo always runs offline: drop any lobby we were sitting in first (after confirming).
+	if not _confirm_leave_lobby_for_solo("deploy", "DEPLOY"):
+		return
 	NetworkManager.disconnect_game()
 	_apply_selections_to_config()
 	_deploy_solo(GameConfig.selected_map_id)
@@ -912,10 +925,43 @@ func _on_continue_pressed() -> void:
 	var map_id: String = ProfileManager.last_map_id
 	if not MapRegistryScript.is_valid_map(map_id):
 		return
+	if not _confirm_leave_lobby_for_solo("continue", "CONTINUE"):
+		return
 	NetworkManager.disconnect_game()
 	_apply_selections_to_config()
 	GameConfig.selected_map_id = map_id
 	_deploy_solo(map_id)
+
+
+## v0.3.2 (Finding #12): solo actions used to silently disconnect an active multiplayer
+## lobby (dropping every connected friend when hosting). Now the first press only explains
+## what will happen; pressing the same action again within a few seconds confirms it.
+## Returns true when it is OK to go offline and deploy solo.
+func _confirm_leave_lobby_for_solo(action_key: String, action_label: String) -> bool:
+	if not NetworkManager.is_multiplayer_active():
+		_solo_leave_armed_action = ""
+		return true
+	var now: int = Time.get_ticks_msec()
+	if _solo_leave_armed_action == action_key and now <= _solo_leave_armed_until_msec:
+		_solo_leave_armed_action = ""
+		var was_host: bool = NetworkManager.is_host()
+		print("[BioMech War] Leaving multiplayer lobby (%s) for a solo deploy." % ("host" if was_host else "client"))
+		return true
+	_solo_leave_armed_action = action_key
+	_solo_leave_armed_until_msec = now + SOLO_LEAVE_CONFIRM_MSEC
+	var others: int = maxi(0, NetworkManager.players.size() - 1)
+	var message: String
+	if NetworkManager.is_host():
+		message = "You are HOSTING a multiplayer lobby"
+		if others > 0:
+			message += " with %d other player%s" % [others, "" if others == 1 else "s"]
+		message += ". Press %s again within %d s to close the lobby and deploy solo, or press START MATCH to play together." % [
+			action_label, SOLO_LEAVE_CONFIRM_MSEC / 1000]
+	else:
+		message = "You are in a multiplayer lobby. Press %s again within %d s to leave it and deploy solo." % [
+			action_label, SOLO_LEAVE_CONFIRM_MSEC / 1000]
+	_set_status(message, STATUS_AMBER)
+	return false
 
 
 ## Shared solo launch: remember the map for CONTINUE LAST DEPLOY, save, load the arena.
@@ -1195,26 +1241,34 @@ func _on_host_pressed() -> void:
 
 
 func _begin_room_lookup(code: String) -> void:
-	_room_lookup_gen += 1
 	_room_lookup_active = true
 	if _join_code_btn != null:
 		_join_code_btn.disabled = true  # re-enabled when the lookup / connection resolves
-	NetworkManager.join_by_room_code(code)
+	# v0.3.2 (Finding #9): NetworkManager hands out a monotonically increasing lookup id;
+	# only the reply for this (latest) id may call join_game().
+	_room_lookup_gen = NetworkManager.join_by_room_code(code)
 
 
 func _cancel_pending_room_lookup() -> void:
-	_room_lookup_gen += 1
 	_room_lookup_active = false
 	if _join_code_btn != null:
 		_join_code_btn.disabled = false
-	# Clear NetworkManager's pending JOINING request so a late room_resolved reply
-	# cannot call join_game() after the player cancelled or deployed into a solo match.
-	if NetworkManager.get("_room_request") == NetworkManager.RoomRequest.JOINING:
-		NetworkManager.set("_room_request", NetworkManager.RoomRequest.NONE)
+	# Invalidate NetworkManager's pending lookup (bumps its lookup id) so a late
+	# room_resolved reply cannot call join_game() after the player cancelled or
+	# deployed into a solo match.
+	NetworkManager.cancel_room_lookup()
+	_room_lookup_gen = 0
 
 
 func _on_room_client_room_resolved(_code: String, _address: String, _port: int, _host_name: String) -> void:
 	if not _room_lookup_active:
+		return
+	# v0.3.2 (Finding #9): NetworkManager handles room_resolved first (it connected earlier).
+	# If our lookup is superseded, or still pending because this reply belonged to an
+	# older overlapping lookup, keep waiting for the right answer.
+	if _room_lookup_gen != NetworkManager.get_room_lookup_id():
+		return
+	if NetworkManager.is_room_lookup_pending(_room_lookup_gen):
 		return
 	_room_lookup_active = false
 
@@ -1248,6 +1302,17 @@ func _on_copy_code_pressed() -> void:
 func _on_room_code_ready(code: String) -> void:
 	_set_status("Room code %s is live. Friends press JOIN BY CODE (port %d must be reachable)." % [
 		code, _read_port()], STATUS_OK)
+	_refresh_lobby()
+
+
+## v0.3.2 (Finding #5): the room server forgot our code (heartbeat 404). NetworkManager
+## already cleared it, so hide the banner and say what happened; a fresh code (if any)
+## arrives through _on_room_code_ready / _on_room_code_failed.
+func _on_room_code_expired(old_code: String, reregistering: bool) -> void:
+	if reregistering:
+		_set_status("Room code %s expired on the room server. Requesting a fresh code — do not share the old one." % old_code, STATUS_AMBER)
+	else:
+		_set_status("Room code %s expired on the room server. Friends can still join by IP." % old_code, STATUS_AMBER)
 	_refresh_lobby()
 
 

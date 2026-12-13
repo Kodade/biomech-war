@@ -360,7 +360,18 @@ export default {
       if (code && !/^[A-Z0-9-]{3,16}$/.test(code)) {
         return json({ error: "Invalid custom room code (use 3-16 letters, digits, or hyphens)" }, 400);
       }
-      if (!code) {
+      if (code) {
+        // A requested custom code must never silently replace a live room: the
+        // existing host would keep heartbeating while joiners are routed to the
+        // newcomer. Refuse with 409 so the client can pick another code.
+        // (KV is eventually consistent, so this is a best-effort guard; the
+        // host_token check on heartbeat/delete still protects ownership.)
+        const existing = await env.ROOMS.get(code);
+        if (existing) {
+          return json({ error: "Room code already in use", code }, 409);
+        }
+      } else {
+        // Generated codes: retry on collision instead of overwriting.
         for (let tries = 0; tries < 8; tries++) {
           const candidate = generateCode();
           const existing = await env.ROOMS.get(candidate);
