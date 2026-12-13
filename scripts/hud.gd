@@ -6,6 +6,7 @@ extends CanvasLayer
 
 signal resume_requested()
 
+const ProjectileSmoke := preload("res://scripts/projectile_smoke.gd")
 const MapRegistryScript := preload("res://scripts/map_registry.gd")
 
 const CROSSHAIR_THICKNESS: float = 2.0
@@ -1088,6 +1089,7 @@ func _refresh_radar_scan(player: Node3D) -> void:
 		return
 
 	var player_pos: Vector3 = player.global_position
+	var cam := _get_player_camera(player)
 	var range_sq: float = RADAR_RANGE * RADAR_RANGE
 
 	# Nearby pickups (colorblind-distinct small square for ammo/RPG, plus-square for vest)
@@ -1125,6 +1127,8 @@ func _refresh_radar_scan(player: Node3D) -> void:
 		if delta_e.length_squared() > range_sq:
 			continue
 		var is_friendly: bool = _is_target_friendly(target_node)
+		if not is_friendly and _smoke_hides_enemy(cam, raw_target):
+			continue
 		_radar_combatant_blips.append({
 			"pos": target_pos,
 			"color": _get_friendliness_color(is_friendly),
@@ -1285,6 +1289,7 @@ func _build_world_indicators_overlay() -> void:
 ## friendliness colors (allies = ALLY_COLOR, enemies = ENEMY_COLOR), fixing faction-color
 ## inversion when playing as Biomech in TDM.
 func _sync_world_callsigns(local_player: Node3D) -> void:
+	var cam := _get_player_camera(local_player)
 	var tree: SceneTree = get_tree()
 	if tree == null:
 		return
@@ -1295,12 +1300,24 @@ func _sync_world_callsigns(local_player: Node3D) -> void:
 		var callsign_lbl: Node = target_node.get_node_or_null("CallsignLabel")
 		if callsign_lbl is Label3D:
 			var is_friendly: bool = _is_target_friendly(target_node)
-			(callsign_lbl as Label3D).modulate = _get_friendliness_color(is_friendly)
+			var label := callsign_lbl as Label3D
+			label.modulate = _get_friendliness_color(is_friendly)
+			var hidden := not is_friendly and _smoke_hides_enemy(cam, target_node)
+			label.visible = not hidden and not _is_combatant_dead(target_node)
+
+
+func _smoke_hides_enemy(cam: Camera3D, target: Node3D) -> bool:
+	if cam == null:
+		return false
+	var height := 1.65 if _is_boss_target(target) else 1.35
+	return ProjectileSmoke.blocks_segment(get_tree(), cam.global_position, target.global_position + Vector3.UP * height)
 
 
 ## Raycasts from the player camera to an enemy's upper body so enemy shape markers
 ## are only shown when the target is actually visible (no wallhacks).
 func _has_enemy_line_of_sight(cam: Camera3D, local_player: Node3D, target: Node3D) -> bool:
+	if _smoke_hides_enemy(cam, target):
+		return false
 	var world: World3D = cam.get_world_3d()
 	if world == null:
 		return false
