@@ -141,5 +141,28 @@ This roadmap is designed for **two people learning game dev + AI-assisted coding
 - [ ] **Gamepad / Controller Support:** Full dual-stick aiming, triggers for ADS/fire, bumpers for weapon switching/throws, and deadzone tuning (Xbox & PlayStation controllers).
 
 ### v0.2.0 — Zero-Config Internet Multiplayer (No Port Forwarding)
-- [ ] Evaluate & implement the best zero-router-config transport (**WebRTC NAT traversal** vs. **Public Dedicated Game Servers**).
-- [ ] Mobile / touch-controls exploration (iOS via TestFlight & Android `.apk`).
+- [x] Automatic UPnP NAT port mapping, Public Server Browser (`GET /rooms`), and dedicated server CLI (`--dedicated-server --public`).
+- [x] Automated macOS Developer ID + notarization + `.app` stapling and Windows Authenticode signing.
+
+### v0.2.1 – v0.3.1 — Multiplayer Reliability, Combat Feel & Tactical Bodycam Overhaul *(Shipped)*
+- [x] **v0.2.1:** Co-op wave bot replication & squad lives, host-authoritative combat/scoring/IDs, public-address & room host-token auth, dedicated 8p lifecycle, headshot hit-regions & pickup layers, 720p menu + 10 arena spawns.
+- [x] **v0.2.2:** Crouch hitbox/stance sync, controller bindings & analog feel, smart respawn scoring, replicated smoke + 3D spatial combat audio, enemy telegraphs + FFA/perception AI + wave pacing, player-relative team markers.
+- [x] **v0.2.3:** Pooled FX/lights, shotgun pellet batching, `ArenaSession` refactor, 15 Hz bounded radar, automated headless Godot regression suite + GitHub Actions CI, atomic Draft → Sign → Publish release workflow.
+- [x] **v0.3.0:** Tactical bodycam 3D visual overhaul (`pbr_materials.gd`, `bodycam_post.gdshader`, shadow-casting weapon flashlight, upgraded AR-15/hands, arena dressing, scorch decals) + redesigned `biomechwar.kodade.com`.
+- [x] **v0.3.1:** Complete amber-visor desktop/web/docs icon rollout (`icon.icns`, `icon.ico`, OG card) + all 19/19 `v0.2.3` audit fixes (spawn protection, host validation, spatial bot audio, cover-aware explosions/flashbangs, smoke-hidden markers, TDM scoreboard scroll, FFA ties, test profile isolation).
+
+---
+
+## Upcoming Release Plan (v0.4.0 → v0.5.0)
+
+### v0.4.0 — AAA CC0 3D Asset & Studio Foley Audio Overhaul *(Next)*
+- [ ] **Real CC0 `.glb` 3D Assets:** Replace box/cylinder primitives with open-licensed (CC0) high-detail tactical weapons (AR-15, MP5, 1911, M870, M24, RPG, Phase-40), articulated gloved hands, biomech/resistance character models, and ruined industrial arena props (barricades, shipping containers, burned-out vehicles, rubble, pipes, streetlamps).
+- [ ] **High-Res CC0 PBR Material Library:** Real tiled albedo/normal/roughness/AO maps (concrete, wet asphalt, rusted steel, industrial brick, gunmetal) replacing procedural noise where appropriate.
+- [ ] **Studio-Grade CC0 Foley & Weapon Audio:** Replace synthesized procedural clips with punchy CC0 `.ogg` weapon reports, mechanical reloads, brass shell clinks, metallic biomech footsteps, explosions, outdoor/indoor reverb buses, and a 2029 ambient battleground soundbed.
+- [ ] **Next-Gen Bodycam Polish:** Dynamic auto-exposure adaptation (dark interior → bright exterior), ejecting brass casings, lingering muzzle smoke, volumetric flashlight dust cone, and optional bodycam audio EQ filter.
+
+### v0.5.0 — Esports-Grade Server Authority & Competitive Netcode *(Planned)*
+- [ ] **True Server-Authoritative Movement & Client-Side Prediction:** Move authoritative character physics ticks to the host/dedicated server with client input buffering, local prediction, and smooth server-reconciliation rollback (eliminating client-trusted transforms).
+- [ ] **Lag-Compensated Hitscan & Projectile Rewind:** Maintain per-tick server hitbox history snapshots (~250ms ring buffer) so the host re-simulates and validates every shot against lag-compensated target poses (zero client-trusted damage claims).
+- [ ] **Competitive Dedicated Server Hardening:** Tick-rate tuning, packet-loss telemetry HUD, spectator/replay hooks, and WebRTC / relay transport exploration for strict symmetric-NAT networks.
+- [ ] **Mobile / Touch-Controls Exploration:** iOS (TestFlight) and Android (`.apk`) builds.
