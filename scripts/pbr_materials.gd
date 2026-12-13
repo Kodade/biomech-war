@@ -3,6 +3,13 @@ extends RefCounted
 ## glued to the mesh. Static scenery shares one continuous world-space projection.
 const VIEWMODEL_LAYER := 2
 
+const SCANS := {
+	"floor": "worn_asphalt",
+	"concrete": "cracked_concrete",
+	"rust": "rusty_corrugated_iron",
+	"grate": "metal_grate_rusty",
+}
+
 static var _maps := {}
 static var _materials := {}
 
@@ -27,16 +34,41 @@ static func surface(kind: String, tint: Color, metal: float, rough: float) -> St
 	if kind == "gunmetal":
 		mat.uv1_scale.y *= 6.0
 	if not _maps.has(kind):
-		_maps[kind] = _make_maps(kind)
+		_maps[kind] = _load_maps(kind)
 	var maps: Dictionary = _maps[kind]
 	mat.albedo_texture = maps.color
 	mat.normal_enabled = true
 	mat.normal_texture = maps.normal
 	mat.roughness_texture = maps.grime
+	# Scans already contain base color. Keep only a hint of the arena tint,
+	# and avoid treating measured roughness as ambient occlusion.
+	if maps.has("scan"):
+		mat.albedo_color = tint.lerp(Color.WHITE, 0.80)
+		mat.uv1_scale = Vector3.ONE * (2.0 if kind == "grate" else 0.5)
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if kind == "floor":
+			mat.roughness *= 0.68
+		return mat
 	mat.ao_enabled = true
 	mat.ao_texture = maps.grime
 	mat.ao_light_affect = 0.12
 	return mat
+
+
+## Load complete sets only. A missing channel falls back to procedural maps.
+static func _load_maps(kind: String) -> Dictionary:
+	if not OS.has_feature("pc") or not SCANS.has(kind):
+		return _make_maps(kind)
+	var maps := {"scan": true}
+	var channels := {"color": "diff", "normal": "nor_gl", "grime": "rough"}
+	for channel in channels:
+		var path := "res://assets/textures/%s_%s_1k.jpg" % [SCANS[kind], channels[channel]]
+		if not ResourceLoader.exists(path):
+			return _make_maps(kind)
+		maps[channel] = load(path) as Texture2D
+		if not maps[channel]:
+			return _make_maps(kind)
+	return maps
 
 
 static func _noise(seed_value: int, frequency: float, cellular := false) -> NoiseTexture2D:
@@ -100,12 +132,30 @@ static func _pattern_normal(kind: String) -> Texture2D:
 	return ImageTexture.create_from_image(height)
 
 
-static func grade(env: Environment, quality: String) -> void:
+static func grade(world: WorldEnvironment, quality: String) -> void:
+	var env := world.environment
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.0
 	env.tonemap_white = 5.0
 	env.ambient_light_energy *= 0.72
-	if RenderingServer.get_current_rendering_method() == "forward_plus" and quality != "low":
+	# Leave the near field clear and concentrate haze around distant lights.
+	env.fog_height = 1.4
+	env.fog_height_density = 0.018
+	if DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_method() != "forward_plus":
+		env.volumetric_fog_enabled = false
+		return
+	if quality != "low":
+		# Narrow metering range keeps bright beacons from blacking out the arena.
+		var camera := CameraAttributesPractical.new()
+		camera.auto_exposure_min_sensitivity = 40.0
+		camera.auto_exposure_max_sensitivity = 56.0
+		camera.auto_exposure_scale = 0.06
+		camera.auto_exposure_speed = 1.4
+		camera.auto_exposure_enabled = true
+		world.camera_attributes = camera
+		env.volumetric_fog_length = 56.0
+		env.volumetric_fog_detail_spread = 2.5
+		env.volumetric_fog_anisotropy = 0.42
 		env.ssao_enabled = true
 		env.ssao_radius = 0.85
 		env.ssao_intensity = 1.65

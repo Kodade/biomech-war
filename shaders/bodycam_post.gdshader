@@ -13,10 +13,12 @@ void fragment() {
 		texture(frame, uv - fringe).b);
 	float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
 	rgb = mix(vec3(luma), rgb, 0.72) * vec3(0.98, 1.02, 1.045);
-	rgb = (rgb - 0.32) * 1.09 + 0.32;
+	// Increase midtone separation without crushing the darkest silhouettes.
+	float contrast = smoothstep(0.02, 0.24, luma) * (1.0 - smoothstep(0.6, 1.0, luma));
+	rgb += (rgb - 0.30) * 0.15 * contrast;
 	rgb *= 1.0 - 0.25 * smoothstep(0.38, 1.95, radius);
 	vec2 pixel = floor(FRAGCOORD.xy) + floor(TIME * 30.0);
 	float grain = fract(52.982 * fract(dot(pixel, vec2(0.06711, 0.00584))));
-	rgb += (grain - 0.5) * 0.034 + sin(FRAGCOORD.y * 3.14159) * 0.004;
+	rgb += (grain - 0.5) * 0.024 + sin(FRAGCOORD.y * 3.14159) * 0.004;
 	COLOR = vec4(rgb, 1.0);
 }

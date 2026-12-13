@@ -113,7 +113,7 @@ func _build_atmosphere() -> void:
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.03, 0.055, 0.115)
-	sky_mat.sky_horizon_color = Color(0.095, 0.145, 0.245)
+	sky_mat.sky_horizon_color = Color(0.14, 0.205, 0.32)
 	sky_mat.ground_bottom_color = Color(0.025, 0.035, 0.06)
 	sky_mat.ground_horizon_color = Color(0.065, 0.10, 0.175)
 	sky.sky_material = sky_mat
@@ -148,9 +148,9 @@ func _build_atmosphere() -> void:
 		env.glow_bloom = 0.08
 		env.glow_hdr_threshold = 1.18
 
-	PBR.grade(env, quality)
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
+	PBR.grade(world_env, quality)
 	add_child(world_env)
 
 	# Cold blue 2029 moonlight
@@ -223,11 +223,18 @@ func _build_arena_geometry() -> void:
 		[Vector3(18, 2.0, 10), Vector3(2.2, 4.0, 2.2)],
 	]
 	for c in covers:
-		_add_block(c[0], c[1], _concrete_mat)
+		# Reuse the two opposing wall footprints for salvaged container panels.
+		var panel := _is_container(c[0].x, c[0].z)
+		_add_block(c[0], c[1], _scorched_metal_mat if panel else _concrete_mat)
+
+
+func _is_container(x: float, z: float) -> bool:
+	return (x == 12 and z == 13) or (x == -12 and z == -13)
 
 
 func _add_block(pos: Vector3, size: Vector3, mat: Material) -> void:
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "concrete" if mat in [_asphalt_mat, _concrete_mat] else "metal")
 	body.position = pos
 	var col := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
@@ -246,6 +253,7 @@ func _add_block(pos: Vector3, size: Vector3, mat: Material) -> void:
 
 func _add_ramp(pos: Vector3, size: Vector3, rot_deg: Vector3) -> void:
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "metal")
 	body.position = pos
 	body.rotation_degrees = rot_deg
 	var col := CollisionShape3D.new()
@@ -300,6 +308,12 @@ func _build_wreckage_props() -> void:
 	]
 	for r in rubble:
 		_add_prop_block(r[0], r[1], Vector3(randf_range(-8, 8), r[2], randf_range(-8, 8)), _rubble_mat)
+
+		# Small chips sit partly buried around each solid chunk.
+		for i in 3:
+			var angle: float = r[2] + i * 2.1
+			var chip := Vector3(cos(angle) * 0.57, 0.035, sin(angle) * 0.53)
+			_add_visual_box(Vector3(r[0].x, 0, r[0].z) + chip, Vector3(0.18, 0.10, 0.13), _rubble_mat, angle)
 
 
 ## One wreckage pile: a crushed machine chassis, torn armour plates, a fallen
@@ -484,6 +498,7 @@ func _add_landmark_sign(pos: Vector3, rot_deg: Vector3, text: String, color: Col
 ## Solid rotated box prop (StaticBody3D so bullets & players collide with it).
 func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Material, parent: Node3D = null) -> void:
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "rubble" if mat == _rubble_mat else "metal")
 	body.position = pos
 	body.rotation_degrees = rot_deg
 	var col := CollisionShape3D.new()
@@ -564,6 +579,14 @@ func _build_industrial_details() -> void:
 				_add_visual_box(Vector3(x + i * 0.4, 1.88, face + side * 0.025), Vector3(0.19, 0.29, 0.012), paint, -0.45)
 			for edge in [-1, 1]:
 				_add_visual_box(Vector3(x + edge * (width * 0.5 - 0.16), 1.05, face), Vector3(0.11, 1.5, 0.06), _dark_metal_mat)
+			if _is_container(x, z):
+				# Top rail, locking bars and latches on the paired cargo doors.
+				_add_visual_box(Vector3(x, 2.70, z), Vector3(width, 0.18, depth + 0.06), _dark_metal_mat)
+				for offset in [-1.95, -0.32, 0.32, 1.95]:
+					var lock := Vector3(x + offset, 1.48, face + side * 0.065)
+					_add_visual_box(lock, Vector3(0.055, 2.30, 0.065), _dark_metal_mat)
+					_add_visual_box(lock + Vector3(0.09, -0.6, 0), Vector3(0.26, 0.07, 0.10), paint)
+				continue
 			for rod in 3:
 				_add_visual_box(Vector3(x + 1.0 + rod * 0.23, 2.4 if x == 0 else 2.8, z), Vector3(0.032, 0.55 + rod * 0.18, 0.032), _scorched_metal_mat, 0.3 - rod * 0.24)
 

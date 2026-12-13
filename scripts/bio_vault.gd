@@ -141,7 +141,7 @@ func _physics_process(_delta: float) -> void:
 
 func _init_materials() -> void:
 	# Slightly lifted floor/wall/rack values so dark character silhouettes read crisply underground.
-	_floor_mat = PBR.surface("floor", Color(0.13, 0.15, 0.18).lightened(0.19), 0.18, 0.88)
+	_floor_mat = PBR.surface("concrete", Color(0.13, 0.15, 0.18).lightened(0.19), 0.18, 0.88)
 	_concrete_mat = PBR.surface("concrete", Color(0.22, 0.25, 0.29).lightened(0.19), 0.0, 0.90)
 	_steel_mat = PBR.surface("trim", Color(0.21, 0.24, 0.29).lightened(0.19), 0.78, 0.36)
 	_rack_mat = PBR.surface("grate", Color(0.11, 0.125, 0.155).lightened(0.19), 0.65, 0.42)
@@ -208,9 +208,9 @@ func _build_atmosphere() -> void:
 		env.glow_bloom = 0.08
 		env.glow_hdr_threshold = 1.18
 
-	PBR.grade(env, quality)
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
+	PBR.grade(world_env, quality)
 	add_child(world_env)
 
 	# Underground ceiling-bounce key light (shadowless so the bunker roof does not occlude the lab).
@@ -376,6 +376,7 @@ func _add_cryo_tube(base: Vector3, phase: float) -> void:
 	var tube_h: float = 3.0
 	# Solid collision for the whole tube (players and bullets stop at the glass).
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "metal")
 	body.position = base + Vector3(0, 1.85, 0)
 	var col := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
@@ -462,6 +463,14 @@ func _build_corridor_details() -> void:
 			pipe.rotation_degrees = Vector3(90, 0, 0)
 			pipe.position = Vector3(x, 3.2 + 0.35 * float(k), 0)
 			add_child(pipe)
+
+		# Suspended return vents and indicator lamps beside each pipe run.
+		for z in [-16, -6, 6, 16]:
+			var vent := Vector3(x - side * 0.85, CEILING_Y - 0.14, z)
+			_add_visual_box(vent, Vector3(1.18, 0.28, 2.4), _steel_mat)
+			_add_visual_box(vent + Vector3.DOWN * 0.15, Vector3(1, 0.04, 2.12), _rack_mat)
+			_add_visual_box(vent + Vector3(-side * 0.59, 0, 0), Vector3(0.04, 0.07, 0.48), _led_mat)
+			_add_visual_box(Vector3(x, 3.72, z), Vector3(0.45, 1.56, 0.10), _steel_mat)
 
 	# Supply crates in the hall corners (cover that stays off every bot route).
 	for p in [Vector3(-14, 0, 5), Vector3(14, 0, -5), Vector3(-14, 0, -5), Vector3(14, 0, 5)]:
@@ -575,6 +584,7 @@ func _add_block(pos: Vector3, size: Vector3, mat: Material) -> void:
 ## Solid (optionally rotated) box: StaticBody3D so bullets & players collide with it.
 func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Material) -> void:
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "concrete" if mat in [_floor_mat, _concrete_mat] else "metal")
 	body.position = pos
 	body.rotation_degrees = rot_deg
 	var col := CollisionShape3D.new()
