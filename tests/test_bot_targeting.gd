@@ -17,6 +17,8 @@ extends SceneTree
 ##     an upcoming-wave summary.
 ## Exits with code 0 on success, 1 on any failure.
 
+const PROFILE_PATH: String = "user://profile.cfg"
+
 var BotScript: GDScript
 var WaveDirectorScript: GDScript
 
@@ -24,6 +26,24 @@ var _failures: int = 0
 var _checks: int = 0
 var _world: Node3D
 var _gc: Node  # GameConfig autoload (looked up at runtime; -s scripts can't name autoloads)
+var _profile_backup: PackedByteArray = PackedByteArray()
+var _profile_existed: bool = false
+
+
+func _backup_profile() -> void:
+	_profile_existed = FileAccess.file_exists(PROFILE_PATH)
+	if _profile_existed:
+		_profile_backup = FileAccess.get_file_as_bytes(PROFILE_PATH)
+
+
+func _restore_profile() -> void:
+	if _profile_existed:
+		var f := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(_profile_backup)
+			f.close()
+	elif FileAccess.file_exists(PROFILE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROFILE_PATH))
 
 
 func _initialize() -> void:
@@ -112,6 +132,7 @@ func _clear_world() -> void:
 
 
 func _run() -> void:
+	_backup_profile()
 	_gc = root.get_node("GameConfig")
 	BotScript = load("res://scripts/biomech_bot.gd")
 	WaveDirectorScript = load("res://scripts/wave_director.gd")
@@ -271,6 +292,7 @@ func _run() -> void:
 	_check(wd.get_upcoming_wave_summary().is_empty(), "no preview after the final wave")
 	wd.free()
 
+	_restore_profile()
 	print("\n%d checks, %d failures" % [_checks, _failures])
 	print("RESULT: ", "PASS" if _failures == 0 else "FAIL")
 	quit(0 if _failures == 0 else 1)

@@ -18,11 +18,31 @@ extends SceneTree
 ##     distance, and steers away from a recent death position.
 ## Exits with code 0 on success, 1 on any failure.
 
+const PROFILE_PATH: String = "user://profile.cfg"
+
 var PlayerScript: GDScript
 var WeaponManagerScript: GDScript
 
 var _failures: int = 0
 var _checks: int = 0
+var _profile_backup: PackedByteArray = PackedByteArray()
+var _profile_existed: bool = false
+
+
+func _backup_profile() -> void:
+	_profile_existed = FileAccess.file_exists(PROFILE_PATH)
+	if _profile_existed:
+		_profile_backup = FileAccess.get_file_as_bytes(PROFILE_PATH)
+
+
+func _restore_profile() -> void:
+	if _profile_existed:
+		var f := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(_profile_backup)
+			f.close()
+	elif FileAccess.file_exists(PROFILE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROFILE_PATH))
 
 
 func _initialize() -> void:
@@ -63,6 +83,7 @@ func _has_event(action: String, klass: String) -> bool:
 
 
 func _run() -> void:
+	_backup_profile()
 	PlayerScript = load("res://scripts/player.gd")
 	WeaponManagerScript = load("res://scripts/weapon_manager.gd")
 	var gc: Node = root.get_node("GameConfig")
@@ -97,6 +118,7 @@ func _run() -> void:
 	var err: int = enet.create_server(41000 + randi() % 2000, 4)
 	if err != OK:
 		push_error("could not open ENet test server: %d" % err)
+		_restore_profile()
 		quit(1)
 		return
 	root.multiplayer.multiplayer_peer = enet
@@ -242,6 +264,7 @@ func _run() -> void:
 	_check(s_far > s_near, "a hidden spawn right next to an enemy is still worse than a far one")
 	PlayerScript.clear_recent_deaths()
 
+	_restore_profile()
 	print("\n%d checks, %d failures" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 

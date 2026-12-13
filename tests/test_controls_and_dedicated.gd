@@ -17,11 +17,30 @@ extends SceneTree
 
 const PUBLIC_ADDRESS: String = "203.0.113.77"  # TEST-NET-3 documentation address
 const MAX_PLAYERS: int = 8
+const PROFILE_PATH: String = "user://profile.cfg"
 
 var PlayerScript: GDScript
 
 var _failures: int = 0
 var _checks: int = 0
+var _profile_backup: PackedByteArray = PackedByteArray()
+var _profile_existed: bool = false
+
+
+func _backup_profile() -> void:
+	_profile_existed = FileAccess.file_exists(PROFILE_PATH)
+	if _profile_existed:
+		_profile_backup = FileAccess.get_file_as_bytes(PROFILE_PATH)
+
+
+func _restore_profile() -> void:
+	if _profile_existed:
+		var f := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(_profile_backup)
+			f.close()
+	elif FileAccess.file_exists(PROFILE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROFILE_PATH))
 
 
 func _initialize() -> void:
@@ -52,11 +71,13 @@ func _has_event(action: String, klass: String) -> bool:
 
 
 func _run() -> void:
+	_backup_profile()
 	PlayerScript = load("res://scripts/player.gd")
 	_test_grenade_bindings()
 	await _test_crouch_capsule()
 	await _test_dedicated_server()
 
+	_restore_profile()
 	print("\n%d checks, %d failures" % [_checks, _failures])
 	print("RESULT: ", "PASS" if _failures == 0 else "FAIL")
 	quit(0 if _failures == 0 else 1)

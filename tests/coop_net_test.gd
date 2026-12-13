@@ -21,6 +21,7 @@ extends Node
 ##    8.0  client checks the host respawned it, then quits; host quits at 9.0
 
 const ARENA_TIMEOUT: float = 20.0
+const PROFILE_PATH: String = "user://profile.cfg"
 
 var role: String = "host"
 var port: int = 24611
@@ -35,9 +36,33 @@ var _did_spoof: bool = false
 var _did_final: bool = false
 var _lives_at_damage: int = -1
 var _failures: int = 0
+var _profile_backup: PackedByteArray = PackedByteArray()
+var _profile_existed: bool = false
+
+
+func _backup_profile() -> void:
+	_profile_existed = FileAccess.file_exists(PROFILE_PATH)
+	if _profile_existed:
+		_profile_backup = FileAccess.get_file_as_bytes(PROFILE_PATH)
+
+
+func _restore_profile() -> void:
+	if _profile_existed:
+		var f := FileAccess.open(PROFILE_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(_profile_backup)
+			f.close()
+	elif FileAccess.file_exists(PROFILE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(PROFILE_PATH))
+
+
+func _quit_clean(exit_code: int) -> void:
+	_restore_profile()
+	get_tree().quit(exit_code)
 
 
 func _ready() -> void:
+	_backup_profile()
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--role="):
 			role = arg.substr(7)
@@ -90,7 +115,7 @@ func _process(delta: float) -> void:
 			NetworkManager.start_multiplayer_match()
 		elif _wait_time > ARENA_TIMEOUT:
 			_check("client_connected", false, "no client after %.0fs" % ARENA_TIMEOUT)
-			get_tree().quit(1)
+			_quit_clean(1)
 		return
 
 	var scene: Node = get_tree().current_scene
@@ -103,7 +128,7 @@ func _process(delta: float) -> void:
 			_log("arena loaded: %s" % scene.name)
 		elif _wait_time > ARENA_TIMEOUT * 2.0:
 			_check("arena_loaded", false, "timeout")
-			get_tree().quit(1)
+			_quit_clean(1)
 		return
 	_arena_time += delta
 
@@ -151,9 +176,9 @@ func _process(delta: float) -> void:
 		_did_respawn_check = true
 		var me_again: Node = _local_player(scene)
 		_check("client_respawned_by_host", me_again != null and not bool(me_again.call("is_dead")) and float(me_again.get("hp")) == 100.0, "still dead or wrong hp")
-		get_tree().quit(1 if _failures > 0 else 0)
+		_quit_clean(1 if _failures > 0 else 0)
 	if role == "host" and _arena_time >= 9.0:
-		get_tree().quit(1 if _failures > 0 else 0)
+		_quit_clean(1 if _failures > 0 else 0)
 
 
 func _process_solo(scene: Node, delta: float) -> void:
@@ -162,7 +187,7 @@ func _process_solo(scene: Node, delta: float) -> void:
 			_arena_time = 0.0
 		elif _wait_time > ARENA_TIMEOUT:
 			_check("solo_arena_loaded", false, "timeout")
-			get_tree().quit(1)
+			_quit_clean(1)
 		return
 	_arena_time += delta
 	var me: Node = get_tree().get_first_node_in_group("player")
@@ -187,7 +212,7 @@ func _process_solo(scene: Node, delta: float) -> void:
 	if not _did_respawn_check and _arena_time >= 7.0:
 		_did_respawn_check = true
 		_check("solo_respawned", me != null and not bool(me.call("is_dead")), "still dead")
-		get_tree().quit(1 if _failures > 0 else 0)
+		_quit_clean(1 if _failures > 0 else 0)
 
 
 func _final_report(scene: Node) -> void:
