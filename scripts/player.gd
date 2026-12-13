@@ -28,6 +28,81 @@ const NET_SYNC_INTERVAL: float = 0.05  # ~20 Hz transform sync in multiplayer
 const MAX_NET_HIT_DAMAGE: float = 130.0
 ## v0.2.1: minimum seconds between client vest-pickup reports the host will honour.
 const VEST_REPORT_COOLDOWN: float = 1.0
+## v0.3.1: a client may only report a vest the host granted it within this window
+## (pickup.gd tells the host-side proxy via host_note_pickup_grant()).
+const VEST_GRANT_WINDOW_MSEC: int = 5000
+
+# ---------------------------------------------------------------------------
+# v0.3.1 host-side hit validation (Astra review Finding #2). A client's damage request is
+# only applied when it is physically plausible from the HOST's view of the world:
+#   - the attacker is alive (with a short grace so trades and in-flight rockets still land),
+#   - the victim is within the claimed weapon's reach (plus lag slack),
+#   - the attacker is not sending hits faster than any real weapon can (token bucket),
+#   - for bullets / plasma, at least one ray from the attacker to the victim is clear of
+#     world geometry (explosive splash is allowed around corners, but still range-checked).
+# ---------------------------------------------------------------------------
+## Seconds after its death that an attacker's hits still count (simultaneous trades, rockets).
+const NET_HIT_DEAD_GRACE_MSEC: int = 300
+const NET_HIT_DEAD_GRACE_EXPLOSIVE_MSEC: int = 5500
+## Extra metres allowed on every range check for interpolation lag and capsule size.
+const NET_HIT_RANGE_SLACK: float = 12.0
+## Range used for weapons the host does not recognise (longest projectile flight + splash).
+const NET_HIT_DEFAULT_RANGE: float = 230.0
+## Furthest each weapon can reach (hitscan max range, or projectile speed x lifetime + splash).
+const NET_HIT_WEAPON_RANGE: Dictionary = {
+	"AR-15": 160.0,
+	"MP5": 160.0,
+	"1911 .45": 160.0,
+	"M24 SNIPER": 160.0,
+	"M870 SHOTGUN": 45.0,
+	"PHASE-40 PLASMA": 216.0,
+	"RPG-7": 190.0,
+	"FRAG GRENADE": 60.0,
+	"EXPLOSIVE": 190.0,
+}
+## Token bucket: an attacker may land a burst of NET_HIT_BURST hits (one full shotgun blast
+## on two targets) and NET_HIT_REFILL_PER_SEC hits per second sustained (MP5 = 14.2 rps).
+const NET_HIT_BURST: float = 18.0
+const NET_HIT_REFILL_PER_SEC: float = 22.0
+## Host-side line-of-sight probes: how far an attacker's reported position may be from the
+## host's copy before we stop using it as an extra (lag-compensating) ray origin.
+const NET_HIT_CLAIMED_POS_TOLERANCE: float = 3.0
+
+# ---------------------------------------------------------------------------
+# v0.3.1 host-side movement validation (Astra review Finding #9). Owners still drive their
+# own movement, but the host clamps each incoming transform to what the fair-PvP movement
+# rules allow and snaps the owner back if it strays too far.
+# ---------------------------------------------------------------------------
+## Fastest legitimate planar speed (sprint 9.2 m/s plus a little slack for slopes / pushes).
+const NET_MAX_PLANAR_SPEED: float = 10.5
+## Movement credit (metres) that absorbs packet jitter / bursts without raising the
+## sustained speed cap.
+const NET_MOVE_BURST: float = 3.0
+## Vertical allowance per second (jumps up, falls down) plus per-packet slack.
+const NET_MAX_VERTICAL_SPEED: float = 30.0
+const NET_VERTICAL_SLACK: float = 1.0
+## Longest gap between packets we credit movement for (bigger gaps are lag, not speed).
+const NET_MAX_SYNC_GAP: float = 1.0
+## Hard arena limits for any map (generous: every arena fits well inside them).
+const NET_ARENA_LIMIT_XZ: float = 200.0
+const NET_ARENA_MIN_Y: float = -60.0
+const NET_ARENA_MAX_Y: float = 80.0
+## Below this height a body is in fall-rescue territory, so a jump back up onto the map
+## (arena_session.rescue_fallen_bodies) is allowed.
+const NET_FALL_RESCUE_Y: float = -8.0
+## After a host-side respawn, packets far from the new spawn are stale (sent before the
+## owner teleported) and are ignored for up to this long.
+const NET_RESPAWN_TOLERANCE: float = 3.0
+const NET_RESPAWN_GRACE_MSEC: int = 1500
+## Snap the owner back when its claimed position is this far from the validated one.
+const NET_CORRECTION_THRESHOLD: float = 2.5
+const NET_CORRECTION_COOLDOWN_MSEC: int = 400
+
+## v0.3.1: flashbangs relayed from another peer must originate near both the thrower's
+## and the victim's operator (flash radius 16 m + throw distance + lag slack).
+const NET_FLASH_MAX_VICTIM_DIST: float = 20.0
+const NET_FLASH_MAX_THROWER_DIST: float = 60.0
+const NET_FLASH_COOLDOWN_MSEC: int = 600
 const REMOTE_HEAD_HEIGHT: float = 1.62
 ## Weapon viewmodel hip position (mirrors weapon_manager.gd _hip_pos). The first-person
 ## sleeves are authored relative to this so they ride along with ADS / recoil / reload.
@@ -123,6 +198,17 @@ var _net_target_yaw: float = 0.0
 var _net_target_pitch: float = 0.0
 var _net_move_speed: float = 0.0
 var _last_vest_report_msec: int = -100000
+## v0.3.1 host-side anti-cheat state (see the NET_* constants above).
+var _vest_grant_msec: int = -100000
+var _net_hit_tokens: float = NET_HIT_BURST
+var _net_hit_token_msec: int = -1
+var _died_at_msec: int = -100000
+var _net_last_sync_msec: int = -1
+var _net_move_credit: float = NET_MOVE_BURST
+var _net_respawn_anchor: Vector3 = Vector3.ZERO
+var _net_respawn_grace_until_msec: int = 0
+var _net_last_correction_msec: int = -100000
+var _last_flash_msec: Dictionary = {}  # sender peer id -> msec of last accepted flash
 ## v0.2.2: replicated crouch stance (local: our own; remote: last value the owner sent).
 var _crouched: bool = false
 var _net_crouched: bool = false
@@ -644,8 +730,11 @@ func _process_remote(delta: float) -> void:
 		global_position = global_position.lerp(_net_target_pos, blend)
 	rotation.y = lerp_angle(rotation.y, _net_target_yaw, blend)
 
-	# Mirror the owner's spawn-shield countdown so apply_damage() can report blocked hits.
-	if _spawn_protect_timer > 0.0 and not _dead:
+	# Clients mirror the owner's spawn-shield countdown so apply_damage() can predict
+	# blocked hits. v0.3.1 (Finding #1): the host already ticked its authoritative timer
+	# above, so it must NOT tick it again here: doing both halved every remote operator's
+	# spawn protection on the host (2.5 s -> 1.25 s).
+	if not _is_server_side() and _spawn_protect_timer > 0.0 and not _dead:
 		_spawn_protect_timer = maxf(0.0, _spawn_protect_timer - delta)
 
 	if _remote_rig != null and not _dead:
@@ -689,6 +778,9 @@ func _broadcast_state() -> void:
 func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, dead_state: bool, crouched: bool = false) -> void:
 	if is_local_authority():
 		return
+	# v0.3.1 (Finding #9): the host never trusts a client's transform outright.
+	if _is_multiplayer() and multiplayer.is_server():
+		pos = _host_validate_client_position(pos)
 	_net_target_pos = pos
 	_net_target_yaw = yaw
 	_net_target_pitch = pitch
@@ -707,6 +799,71 @@ func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, 
 	elif not dead_state and _dead:
 		global_position = pos
 		_set_remote_dead_visual(false)
+
+
+## v0.3.1 host only: clamps a client's reported position to what the movement rules allow
+## since its last packet (speed budget + vertical limit), keeps it inside the arena, ignores
+## stale packets right after a respawn, and allows the fall-rescue teleport. If the claim
+## was well off, the owner is snapped back to the validated position.
+func _host_validate_client_position(claimed: Vector3) -> Vector3:
+	var now: int = Time.get_ticks_msec()
+	var ref: Vector3 = _net_target_pos
+	# Dead operators stand still until the host respawns them.
+	if _dead:
+		return ref
+	var safe: Vector3 = Vector3(
+		clampf(claimed.x, -NET_ARENA_LIMIT_XZ, NET_ARENA_LIMIT_XZ),
+		clampf(claimed.y, NET_ARENA_MIN_Y, NET_ARENA_MAX_Y),
+		clampf(claimed.z, -NET_ARENA_LIMIT_XZ, NET_ARENA_LIMIT_XZ))
+	if not is_finite(claimed.x) or not is_finite(claimed.y) or not is_finite(claimed.z):
+		safe = ref
+
+	# Right after a host respawn: drop packets the owner sent before it teleported.
+	if now < _net_respawn_grace_until_msec:
+		if safe.distance_to(_net_respawn_anchor) > NET_RESPAWN_TOLERANCE:
+			return ref
+		_net_respawn_grace_until_msec = 0
+
+	var elapsed: float = NET_MAX_SYNC_GAP
+	if _net_last_sync_msec >= 0:
+		elapsed = clampf(float(now - _net_last_sync_msec) / 1000.0, NET_SYNC_INTERVAL * 0.5, NET_MAX_SYNC_GAP)
+	_net_last_sync_msec = now
+
+	# Fall rescue: a body below the map is put back on a spawn point by its owner.
+	if ref.y <= NET_FALL_RESCUE_Y and safe.y > NET_FALL_RESCUE_Y:
+		_net_move_credit = NET_MOVE_BURST
+		return safe
+
+	# Planar speed budget: credit refills at the max legal speed. The cap is a small burst
+	# (absorbs packet jitter) plus whatever could legally be covered since the last packet,
+	# so a lag spike is not mistaken for speed but saved-up credit cannot be banked.
+	var refill: float = NET_MAX_PLANAR_SPEED * elapsed
+	_net_move_credit = minf(NET_MOVE_BURST + refill, _net_move_credit + refill)
+	var planar: Vector2 = Vector2(safe.x - ref.x, safe.z - ref.z)
+	var planar_len: float = planar.length()
+	if planar_len > _net_move_credit:
+		planar = planar * (_net_move_credit / planar_len)
+		planar_len = _net_move_credit
+	_net_move_credit = maxf(0.0, _net_move_credit - planar_len)
+
+	var max_dy: float = NET_MAX_VERTICAL_SPEED * elapsed + NET_VERTICAL_SLACK
+	var dy: float = clampf(safe.y - ref.y, -max_dy, max_dy)
+	var validated: Vector3 = Vector3(ref.x + planar.x, ref.y + dy, ref.z + planar.y)
+
+	if validated.distance_to(claimed) > NET_CORRECTION_THRESHOLD \
+			and now - _net_last_correction_msec >= NET_CORRECTION_COOLDOWN_MSEC:
+		_net_last_correction_msec = now
+		_rpc_owner_correct_position.rpc_id(peer_id, validated)
+	return validated
+
+
+## Host -> owner: your reported position was implausible; snap back to `pos`.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_owner_correct_position(pos: Vector3) -> void:
+	if not _sent_by_host() or not is_local_authority() or _dead:
+		return
+	global_position = pos
+	velocity = Vector3.ZERO
 
 
 # ---------------------------------------------------------------------------
@@ -1144,12 +1301,97 @@ func rpc_take_damage(
 		return
 	if _dead or _match_ended or _attack_blocked_by_team_rules(attacker):
 		return
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("is_match_active") and not mm.is_match_active():
+		return
 	var safe_amount: float = clampf(amount, 0.0, MAX_NET_HIT_DAMAGE)
 	var safe_weapon: String = weapon_name.strip_edges().left(24)
 	if safe_weapon.is_empty():
 		safe_weapon = "ELIMINATION"
+	# v0.3.1 (Finding #2): reject hits that are impossible from the host's view of the world.
+	var reject_reason: String = _host_validate_net_hit(attacker, safe_weapon, is_explosive, attacker_pos, has_attacker_pos)
+	if reject_reason != "":
+		if mm != null and mm.has_method("note_rejected_net_hit"):
+			mm.call("note_rejected_net_hit", sender, reject_reason)
+		return
 	var attacker_name: String = String(attacker.get("display_name"))
 	_server_apply_damage(safe_amount, is_headshot, is_explosive, _attacker_entity_id(attacker), attacker_name, safe_weapon, attacker_pos, has_attacker_pos)
+
+
+## v0.3.1 host only: returns "" when a client's hit on this operator is plausible, or a short
+## reason ("dead_attacker", "range", "rate", "los") when it must be rejected.
+func _host_validate_net_hit(attacker: Node3D, weapon_name: String, is_explosive: bool,
+		claimed_pos: Vector3, has_claimed_pos: bool) -> String:
+	var now: int = Time.get_ticks_msec()
+	# 1. The attacker must be alive (or have died a moment ago: trades, rockets in flight).
+	if attacker.has_method("is_dead") and bool(attacker.call("is_dead")):
+		var died_at: int = int(attacker.get("_died_at_msec")) if "_died_at_msec" in attacker else -100000
+		var grace: int = NET_HIT_DEAD_GRACE_EXPLOSIVE_MSEC if is_explosive or weapon_name == "PHASE-40 PLASMA" \
+				else NET_HIT_DEAD_GRACE_MSEC
+		if now - died_at > grace:
+			return "dead_attacker"
+
+	# 2. The victim must be within the weapon's reach.
+	var max_range: float = float(NET_HIT_WEAPON_RANGE.get(weapon_name, NET_HIT_DEFAULT_RANGE))
+	if attacker.global_position.distance_to(global_position) > max_range + NET_HIT_RANGE_SLACK:
+		return "range"
+
+	# 3. Rate limit on the ATTACKER (shared across every victim it hits).
+	if attacker.has_method("_consume_net_hit_token") and not bool(attacker.call("_consume_net_hit_token", now)):
+		return "rate"
+
+	# 4. Bullets and plasma need a clear line from the attacker to some part of the victim.
+	if not is_explosive and not _host_has_line_of_sight(attacker, claimed_pos, has_claimed_pos):
+		return "los"
+	return ""
+
+
+## v0.3.1 host only: token-bucket rate limit for hits this operator deals over the network.
+func _consume_net_hit_token(now: int) -> bool:
+	if _net_hit_token_msec >= 0:
+		var dt: float = float(now - _net_hit_token_msec) / 1000.0
+		_net_hit_tokens = minf(NET_HIT_BURST, _net_hit_tokens + dt * NET_HIT_REFILL_PER_SEC)
+	_net_hit_token_msec = now
+	if _net_hit_tokens < 1.0:
+		return false
+	_net_hit_tokens -= 1.0
+	return true
+
+
+## v0.3.1 host only: true when at least one ray from the attacker's eye (host copy, or its
+## reported position if that is close to the host copy, to absorb interpolation lag) to
+## the victim's feet / chest / head is not blocked by world geometry. Characters never
+## count as cover here (they would have been hit instead).
+func _host_has_line_of_sight(attacker: Node3D, claimed_pos: Vector3, has_claimed_pos: bool) -> bool:
+	if not is_inside_tree():
+		return true
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return true
+	var exclude: Array[RID] = []
+	for group_name in ["player", "biomech_bot"]:
+		for node in get_tree().get_nodes_in_group(group_name):
+			if node is CollisionObject3D:
+				exclude.append((node as CollisionObject3D).get_rid())
+	var attacker_crouched: bool = attacker.has_method("is_crouched") and bool(attacker.call("is_crouched"))
+	var eye_h: float = CROUCH_EYE_HEIGHT if attacker_crouched else STAND_EYE_HEIGHT
+	var origins: Array[Vector3] = [attacker.global_position + Vector3(0, eye_h, 0)]
+	if has_claimed_pos and claimed_pos.distance_to(attacker.global_position) <= NET_HIT_CLAIMED_POS_TOLERANCE:
+		origins.append(claimed_pos + Vector3(0, eye_h, 0))
+	var head_h: float = CROUCH_HEAD_HEIGHT if is_crouched() else REMOTE_HEAD_HEIGHT
+	var targets: Array[Vector3] = [
+		global_position + Vector3(0, head_h, 0),
+		global_position + Vector3(0, head_h * 0.6, 0),
+		global_position + Vector3(0, 0.3, 0),
+	]
+	for from_pt in origins:
+		for to_pt in targets:
+			var query := PhysicsRayQueryParameters3D.create(from_pt, to_pt)
+			query.exclude = exclude
+			query.collide_with_areas = false
+			if space.intersect_ray(query).is_empty():
+				return true
+	return false
 
 
 ## Solo / host only: the authoritative armor + HP calculation for this operator.
@@ -1226,6 +1468,7 @@ func _server_process_death(killer_id: String, killer_name: String, weapon_name: 
 	if _dead:
 		return
 	_dead = true
+	_died_at_msec = Time.get_ticks_msec()
 	_respawn_timer = RESPAWN_DELAY
 	velocity = Vector3.ZERO
 	record_death_position(global_position, peer_id)
@@ -1318,6 +1561,11 @@ func _server_respawn() -> void:
 	else:
 		global_position = pos
 		_net_target_pos = pos
+		# v0.3.1: re-anchor movement validation on the new spawn point.
+		_net_respawn_anchor = pos
+		_net_respawn_grace_until_msec = Time.get_ticks_msec() + NET_RESPAWN_GRACE_MSEC
+		_net_move_credit = NET_MOVE_BURST
+		_net_last_sync_msec = -1
 		_set_remote_dead_visual(false)
 		_rpc_owner_respawn.rpc_id(peer_id, pos)
 
@@ -1598,11 +1846,32 @@ func apply_flashbang(origin: Vector3, intensity: float) -> void:
 	_apply_local_flashbang(origin, intensity)
 
 
-@rpc("any_peer", "call_local", "reliable")
+## Thrower's machine -> victim's owner. v0.3.1 (Finding #13): any peer can send this, so
+## the victim validates it: the sender must be the host or a living operator standing
+## within throwing distance of the blast, the blast must be near us, intensity is clamped,
+## and each sender is rate-limited.
+@rpc("any_peer", "call_remote", "reliable")
 func _rpc_apply_flashbang(origin: Vector3, intensity: float) -> void:
 	if not is_local_authority():
 		return
-	_apply_local_flashbang(origin, intensity)
+	var sender: int = multiplayer.get_remote_sender_id()
+	if sender != 1 and sender != 0:
+		var thrower: Node3D = _find_player_by_peer(sender)
+		if thrower == null or thrower == self:
+			return
+		if thrower.has_method("is_dead") and bool(thrower.call("is_dead")):
+			return
+		if thrower.global_position.distance_to(origin) > NET_FLASH_MAX_THROWER_DIST:
+			return
+		var now: int = Time.get_ticks_msec()
+		if now - int(_last_flash_msec.get(sender, -100000)) < NET_FLASH_COOLDOWN_MSEC:
+			return
+		_last_flash_msec[sender] = now
+	if not is_finite(origin.x) or not is_finite(origin.y) or not is_finite(origin.z):
+		return
+	if origin.distance_to(global_position + Vector3(0, 1.4, 0)) > NET_FLASH_MAX_VICTIM_DIST:
+		return
+	_apply_local_flashbang(origin, clampf(intensity, 0.0, 1.0))
 
 
 func _apply_local_flashbang(origin: Vector3, intensity: float) -> void:
@@ -1692,8 +1961,21 @@ func _rpc_report_vest() -> void:
 	var now: int = Time.get_ticks_msec()
 	if now - _last_vest_report_msec < int(VEST_REPORT_COOLDOWN * 1000.0):
 		return
+	# v0.3.1 (Finding #13): only a vest the host actually awarded to this peer counts.
+	if now - _vest_grant_msec > VEST_GRANT_WINDOW_MSEC:
+		return
+	_vest_grant_msec = -100000  # one grant = one vest
 	_last_vest_report_msec = now
 	armor = 100.0
+
+
+## v0.3.1 host only: pickup.gd calls this on the winner's host-side proxy right before it
+## grants a crate, so the matching client report (_rpc_report_vest) is accepted.
+func host_note_pickup_grant(pickup_type: String) -> void:
+	if not _is_server_side():
+		return
+	if pickup_type == "vest":
+		_vest_grant_msec = Time.get_ticks_msec()
 
 
 ## Records the weapon & headshot flag right before dealing damage so notify_kill()

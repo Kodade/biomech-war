@@ -49,6 +49,11 @@ var team_scores: Dictionary = { "resistance": 0, "biomech": 0 }
 var _winner_name: String = ""
 var _player_won: bool = false
 var _timer_sync_accum: float = 0.0
+## v0.3.1 (Finding #2) host-only anti-cheat ledger: peer id -> { reason -> count } of client
+## damage requests the host rejected this match (impossible range / rate / line of sight).
+var _rejected_net_hits: Dictionary = {}
+var _last_reject_log_msec: Dictionary = {}  # peer id -> msec of last console warning
+const REJECT_LOG_INTERVAL_MSEC: int = 5000
 
 # v0.1.8 Co-op wave state (host-authoritative, mirrored to clients by sync_wave_state()).
 var current_wave: int = 0          # 0 = before wave 1
@@ -110,6 +115,8 @@ func start_match() -> void:
 	_winner_name = ""
 	_player_won = false
 	_timer_sync_accum = 0.0
+	_rejected_net_hits.clear()
+	_last_reject_log_msec.clear()
 
 	# v0.1.8 Co-op wave state. Squad lives: 5 in solo, 3 + 2 per human operator online.
 	current_wave = 0
@@ -142,6 +149,30 @@ func start_match() -> void:
 
 func is_match_active() -> bool:
 	return _active
+
+
+## v0.3.1 host only: player.gd reports every client hit request it refused. Counts are kept
+## per peer and reason, and a throttled warning goes to the server console so a dedicated
+## server operator can spot a cheating client.
+func note_rejected_net_hit(pid: int, reason: String) -> void:
+	if not _is_host():
+		return
+	var per_peer: Dictionary = _rejected_net_hits.get(pid, {})
+	per_peer[reason] = int(per_peer.get(reason, 0)) + 1
+	_rejected_net_hits[pid] = per_peer
+	var now: int = Time.get_ticks_msec()
+	if now - int(_last_reject_log_msec.get(pid, -100000)) >= REJECT_LOG_INTERVAL_MSEC:
+		_last_reject_log_msec[pid] = now
+		print("[BioMech War] Rejected hit(s) from peer %d: %s" % [pid, str(per_peer)])
+
+
+## v0.3.1: total rejected client hits for `pid` this match (diagnostics / tests).
+func get_rejected_net_hits(pid: int) -> int:
+	var total: int = 0
+	var per_peer: Dictionary = _rejected_net_hits.get(pid, {})
+	for reason in per_peer:
+		total += int(per_peer[reason])
+	return total
 
 
 func stop_match() -> void:
