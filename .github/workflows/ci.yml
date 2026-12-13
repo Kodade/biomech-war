@@ -1,0 +1,85 @@
+# BioMech War — continuous integration (v0.2.3).
+#
+# On every push to main and every pull request into main:
+#   1. node-shell:  relay server self-test + JS / shell syntax checks (fast, no Godot).
+#   2. godot:       headless Godot 4.7.2 regression suite via tests/run_all.sh
+#                   (re-runs the Node/shell checks too, so the script is the single
+#                   source of truth for "is this build green?").
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_TAG: "4.7.2-stable"
+
+jobs:
+  node-shell:
+    name: Node & shell checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Relay server self-test
+        run: node relay-server/server.js --self-test
+
+      - name: Syntax-check relay-server/worker.js
+        run: node --check relay-server/worker.js
+
+      - name: Syntax-check web/app.js
+        run: node --check web/app.js
+
+      - name: Syntax-check play.sh
+        run: bash -n play.sh
+
+  godot:
+    name: Headless Godot 4.7.2 regression suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # Editor binary only (no export templates needed for tests). Separate cache key from
+      # release-desktop.yml, whose cache also bundles the export templates.
+      - name: Cache Godot binary
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/godot
+          key: godot-${{ env.GODOT_TAG }}-linux-x86_64-editor
+
+      - name: Install Godot ${{ env.GODOT_TAG }}
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.local/bin "$RUNNER_TEMP/godot-dl"
+          curl -fSL -o "$RUNNER_TEMP/godot-dl/godot.zip" \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          unzip -o "$RUNNER_TEMP/godot-dl/godot.zip" -d "$RUNNER_TEMP/godot-dl"
+          mv "$RUNNER_TEMP/godot-dl/Godot_v${GODOT_TAG}_linux.x86_64" ~/.local/bin/godot
+          chmod +x ~/.local/bin/godot
+
+      - name: Godot version
+        run: ~/.local/bin/godot --headless --version
+
+      - name: Run tests/run_all.sh
+        run: GODOT="$HOME/.local/bin/godot" bash tests/run_all.sh
