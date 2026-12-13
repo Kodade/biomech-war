@@ -1,0 +1,126 @@
+[gd_resource type="AudioBusLayout" load_steps=6 format=3]
+
+; BioMech War v0.4.0 — studio bus layout (loaded automatically by Godot).
+;
+;   Master  (hard limiter — nothing ever clips)
+;   ├── SFX
+;   │   ├── World     (reverb, wet mix tuned per arena by AudioManager.set_arena_acoustics;
+;   │   │   │          "bodycam" EQ ships disabled)
+;   │   │   ├── Weapons  (light compressor glues rapid fire)
+;   │   │   ├── Foley    (footsteps, reloads, smoke hiss)
+;   │   │   └── Impacts  (bullet hits, explosions, flashbang crack)
+;   │   ├── Feedback  (dry, crisp hitmarkers & kill confirm)
+;   │   └── Ambience  (low-level arena loop bed)
+;   └── UI          (dry pickups & menu sounds)
+;
+; A bus may only send to a bus listed ABOVE it, which is why the order matters.
+
+[sub_resource type="AudioEffectHardLimiter" id="AudioEffectHardLimiter_master"]
+resource_name = "HardLimiter"
+pre_gain_db = 0.0
+ceiling_db = -0.5
+release = 0.12
+
+[sub_resource type="AudioEffectReverb" id="AudioEffectReverb_world"]
+resource_name = "Reverb"
+predelay_msec = 22.0
+predelay_feedback = 0.3
+room_size = 0.55
+damping = 0.6
+spread = 0.9
+hipass = 0.12
+dry = 1.0
+wet = 0.05
+
+[sub_resource type="AudioEffectEQ6" id="AudioEffectEQ6_bodycam"]
+resource_name = "BodycamEQ"
+band_db/32_hz = -8.0
+band_db/100_hz = -2.0
+band_db/320_hz = 0.0
+band_db/1000_hz = 2.0
+band_db/3200_hz = 1.5
+band_db/10000_hz = -6.0
+
+[sub_resource type="AudioEffectCompressor" id="AudioEffectCompressor_weapons"]
+resource_name = "Compressor"
+threshold = -10.0
+ratio = 2.5
+gain = 1.0
+attack_us = 400.0
+release_ms = 120.0
+mix = 1.0
+
+[sub_resource type="AudioEffectCompressor" id="AudioEffectCompressor_impacts"]
+resource_name = "Compressor"
+threshold = -8.0
+ratio = 2.0
+gain = 0.5
+attack_us = 800.0
+release_ms = 200.0
+mix = 1.0
+
+[resource]
+bus/0/name = &"Master"
+bus/0/solo = false
+bus/0/mute = false
+bus/0/bypass_fx = false
+bus/0/volume_db = 0.0
+bus/0/send = &""
+bus/0/effect/0/effect = SubResource("AudioEffectHardLimiter_master")
+bus/0/effect/0/enabled = true
+bus/1/name = &"SFX"
+bus/1/solo = false
+bus/1/mute = false
+bus/1/bypass_fx = false
+bus/1/volume_db = 0.0
+bus/1/send = &"Master"
+bus/2/name = &"World"
+bus/2/solo = false
+bus/2/mute = false
+bus/2/bypass_fx = false
+bus/2/volume_db = 0.0
+bus/2/send = &"SFX"
+bus/2/effect/0/effect = SubResource("AudioEffectReverb_world")
+bus/2/effect/0/enabled = true
+bus/2/effect/1/effect = SubResource("AudioEffectEQ6_bodycam")
+bus/2/effect/1/enabled = false
+bus/3/name = &"Weapons"
+bus/3/solo = false
+bus/3/mute = false
+bus/3/bypass_fx = false
+bus/3/volume_db = 0.0
+bus/3/send = &"World"
+bus/3/effect/0/effect = SubResource("AudioEffectCompressor_weapons")
+bus/3/effect/0/enabled = true
+bus/4/name = &"Foley"
+bus/4/solo = false
+bus/4/mute = false
+bus/4/bypass_fx = false
+bus/4/volume_db = 0.0
+bus/4/send = &"World"
+bus/5/name = &"Impacts"
+bus/5/solo = false
+bus/5/mute = false
+bus/5/bypass_fx = false
+bus/5/volume_db = 0.0
+bus/5/send = &"World"
+bus/5/effect/0/effect = SubResource("AudioEffectCompressor_impacts")
+bus/5/effect/0/enabled = true
+bus/6/name = &"Feedback"
+bus/6/solo = false
+bus/6/mute = false
+bus/6/bypass_fx = false
+bus/6/volume_db = 0.0
+bus/6/send = &"SFX"
+bus/7/name = &"Ambience"
+bus/7/solo = false
+bus/7/mute = false
+bus/7/bypass_fx = false
+bus/7/volume_db = -6.0
+bus/7/send = &"SFX"
+bus/8/name = &"UI"
+bus/8/solo = false
+bus/8/mute = false
+bus/8/bypass_fx = false
+bus/8/volume_db = 0.0
+bus/8/send = &"Master"

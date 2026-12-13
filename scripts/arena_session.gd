@@ -19,6 +19,7 @@ const PlayerScene := preload("res://scenes/player.tscn")
 const BotScene := preload("res://scenes/biomech_bot.tscn")
 const PickupScript := preload("res://scripts/pickup.gd")
 const WaveDirectorScript := preload("res://scripts/wave_director.gd")
+const MapRegistryScript := preload("res://scripts/map_registry.gd")
 
 const DEFAULT_ATMOSPHERE_QUALITY: String = "medium"
 const TDM_RESISTANCE_NAMES: Array[String] = ["RES-01", "RES-02", "RES-03", "RES-04", "RES-05"]
@@ -32,6 +33,7 @@ const TDM_BIOMECH_NAMES: Array[String] = [
 
 var _arena: Node3D = null
 var _player_spawn_points: Array[Vector3] = []
+var _acoustics_map_id: String = ""
 
 
 ## Creates, configures, and attaches an ArenaSession child node to `arena`.
@@ -77,10 +79,39 @@ func start_session(pickup_defs: Array, bot_spawns: Array) -> void:
 	spawn_bots(bot_spawns)
 	spawn_players()
 	connect_network_signals()
+	apply_arena_acoustics()
 
 
 func _exit_tree() -> void:
 	disconnect_network_signals()
+	# Returning to the menu (or switching arenas) frees the arena: fade its ambience
+	# out. Only this arena's bed is stopped, so a freshly loaded arena keeps its own.
+	var am: Node = get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("stop_arena_ambience") and _acoustics_map_id != "":
+		am.call("stop_arena_ambience", _acoustics_map_id)
+
+
+## v0.4.0: tunes the World reverb and starts this arena's ambient loop.
+func apply_arena_acoustics() -> void:
+	_acoustics_map_id = get_map_id()
+	var am: Node = get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("set_arena_acoustics"):
+		am.call("set_arena_acoustics", _acoustics_map_id)
+
+
+## Map id of the owning arena: its scene file name (e.g. "bio_vault"), falling back
+## to GameConfig.selected_map_id, then Sector 7.
+func get_map_id() -> String:
+	if _arena != null and _arena.scene_file_path != "":
+		var from_scene: String = _arena.scene_file_path.get_file().get_basename()
+		if MapRegistryScript.is_valid_map(from_scene):
+			return from_scene
+	var cfg: Node = get_node_or_null("/root/GameConfig")
+	if cfg != null:
+		var selected: Variant = cfg.get("selected_map_id")
+		if selected is String and MapRegistryScript.is_valid_map(String(selected)):
+			return String(selected)
+	return MapRegistryScript.DEFAULT_MAP_ID
 
 
 ## Reads the atmospheric quality preset ("low", "medium", "high") from GameConfig,

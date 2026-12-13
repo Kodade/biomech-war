@@ -590,7 +590,8 @@ func _tick_footsteps(delta: float, speed: float, stopped: bool) -> void:
 	var stride := 1.5 * _tier_scale
 	if _step_distance >= stride:
 		_step_distance = fmod(_step_distance, stride)
-		AudioManager.play_footstep_3d(global_position, bot_tier)
+		# v0.4.0: tier stomp plus the floor's "audio_surface" tag (concrete / metal / rubble).
+		AudioManager.play_footstep_3d(global_position, bot_tier, AudioManager.resolve_footstep_surface(self))
 
 
 func _tick_host_sync(delta: float, horiz_speed: float) -> void:
