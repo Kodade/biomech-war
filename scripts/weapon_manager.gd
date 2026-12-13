@@ -250,6 +250,7 @@ const STARTING_PRIMARY_SLOTS: Dictionary = {"AR-15": 1, "MP5": 2, "M870": 7, "M2
 var current_slot: int = 1
 var _cooldown: float = 0.0
 var _reloading: bool = false
+var _reload_remaining: float = 0.0
 var _viewmodel_root: Node3D
 var _active_muzzle: Node3D = null
 var _previous_view := Basis.IDENTITY
@@ -282,6 +283,8 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	camera = p_camera
 	_previous_view = camera.global_basis
 	owner_player = p_player
+	# Weapon managers are local-only. Give every playing peer the same arena RPC path.
+	_install_detonation_effects.call_deferred()
 
 	# Equip the player's chosen starting primary (AR-15 / MP5 / M870 / M24)
 	current_slot = int(STARTING_PRIMARY_SLOTS.get(GameConfig.starting_primary, 1))
@@ -317,7 +320,17 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	_emit_state()
 
 
+func _install_detonation_effects() -> void:
+	var arena := get_tree().current_scene
+	if arena != null:
+		GrenadeScript.effects_for(arena)
+
+
 func _process(delta: float) -> void:
+	if _reloading:
+		_reload_remaining -= delta
+		if _reload_remaining <= 0.0:
+			_finish_reload()
 	if _cooldown > 0.0:
 		_cooldown -= delta
 
@@ -349,7 +362,9 @@ func _process(delta: float) -> void:
 		var view := camera.global_basis
 		var turn := (view.inverse() * _previous_view).get_euler()
 		_previous_view = view
-		_view_lag = (_view_lag + turn * 0.32).limit_length(0.065) * exp(-12.0 * delta)
+		# Smooth angular velocity so a constant turn feels the same at any FPS.
+		var target_lag := turn * (0.32 / (12.0 * maxf(delta, 0.00001)))
+		_view_lag = _view_lag.lerp(target_lag, 1.0 - exp(-12.0 * delta)).limit_length(0.065)
 	rotation = reload_rot + _recoil_rot + _view_lag * (0.0 if is_ads else GameConfig.get_camera_shake_scale())
 
 	# Sniper scope: holding ADS on a "scoped" weapon swaps to the full-screen optic overlay
@@ -382,6 +397,7 @@ func _set_scoped(scoped: bool) -> void:
 ## Force the scope off (called by player.gd on death / pause / match end, when this node
 ## stops processing and would otherwise leave the overlay stuck on screen).
 func clear_scope() -> void:
+	_cancel_reload()
 	_set_scoped(false)
 
 
@@ -413,7 +429,7 @@ func switch_slot(slot: int) -> void:
 		return
 	if slot == current_slot:
 		return
-	_reloading = false
+	_cancel_reload()
 	current_slot = slot
 	_set_scoped(false)
 	_refresh_viewmodel()
@@ -450,17 +466,20 @@ func cycle_weapon(direction: int) -> void:
 
 func _handle_quick_throws() -> void:
 	if Input.is_action_just_pressed("quick_frag") and weapons[5]["mag"] > 0:
+		_cancel_reload()
 		_throw_grenade(false)
 		weapons[5]["mag"] -= 1
 		if current_slot == 5:
 			_emit_state()
 	elif Input.is_action_just_pressed("quick_flash") and weapons[6]["mag"] > 0:
+		_cancel_reload()
 		_throw_grenade(true)
 		weapons[6]["mag"] -= 1
 		if current_slot == 6:
 			_emit_state()
 	elif Input.is_action_just_pressed("quick_smoke") and weapons[SLOT_SMOKE]["mag"] > 0:
 		if _throw_smoke():
+			_cancel_reload()
 			weapons[SLOT_SMOKE]["mag"] -= 1
 			if current_slot == SLOT_SMOKE:
 				_emit_state()
@@ -474,23 +493,24 @@ func _handle_reload() -> void:
 		return
 	if w["mag"] >= w["mag_size"] or w["reserve"] <= 0:
 		return
+	_reload_remaining = float(w["reload_time"])
 	_reloading = true
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null:
 		am.play_reload()
 	_emit_state()
-	var slot_at_start: int = current_slot
-	var reload_timer := Timer.new()
-	reload_timer.one_shot = true
-	reload_timer.wait_time = float(w["reload_time"])
-	reload_timer.autostart = true
-	reload_timer.timeout.connect(_finish_reload.bind(slot_at_start, reload_timer))
-	add_child(reload_timer)
 
 
-func _finish_reload(slot_at_start: int, reload_timer: Timer) -> void:
-	reload_timer.queue_free()
-	if not _reloading or current_slot != slot_at_start:
+# A single countdown cannot deliver a stale timeout after switching away and back.
+func _cancel_reload() -> void:
+	if _reloading:
+		_reloading = false
+		_reload_remaining = 0.0
+		_emit_state()
+
+
+func _finish_reload() -> void:
+	if not _reloading:
 		return
 	var w: Dictionary = weapons[current_slot]
 	var needed: int = int(w["mag_size"]) - int(w["mag"])
@@ -502,12 +522,26 @@ func _finish_reload(slot_at_start: int, reload_timer: Timer) -> void:
 
 
 func _handle_firing() -> void:
-	if _reloading or _cooldown > 0.0:
-		return
 	var w: Dictionary = weapons[current_slot]
-	var trigger := Input.is_action_pressed("fire") if w["auto"] else Input.is_action_just_pressed("fire")
-	if not trigger:
+	var automatic := bool(w["auto"])
+	var trigger := Input.is_action_pressed("fire") if automatic else Input.is_action_just_pressed("fire")
+	if _reloading or not trigger:
+		_cooldown = maxf(0.0, _cooldown)
 		return
+	# Only sustained automatic fire carries overshoot. Bound catch-up after a stall.
+	if not automatic or Input.is_action_just_pressed("fire"):
+		_cooldown = maxf(0.0, _cooldown)
+	for shot in range(4):
+		if _cooldown > 0.0:
+			return
+		var before := _cooldown
+		_fire_once(w)
+		if _cooldown == before or not automatic:
+			break
+	_cooldown = maxf(0.0, _cooldown)
+
+
+func _fire_once(w: Dictionary) -> void:
 	if w["type"] == "plasma":
 		_fire_plasma(w)
 		return
@@ -524,7 +558,7 @@ func _handle_firing() -> void:
 		return
 
 	w["mag"] -= 1
-	_cooldown = w["fire_rate"]
+	_cooldown += float(w["fire_rate"])
 
 	var ads_mult := 0.55 if Input.is_action_pressed("ads") else 1.0
 	var recoil_amount: float = w["recoil"] * ads_mult
@@ -575,7 +609,7 @@ func _handle_firing() -> void:
 
 
 ## Phase-40 Plasma: no magazine — every bolt adds heat; at 100% the rifle overheats and
-## locks for PLASMA_OVERHEAT_TIME seconds (node-owned Timer, same pattern as reloads).
+## locks for PLASMA_OVERHEAT_TIME seconds (node-owned Timer).
 func _fire_plasma(w: Dictionary) -> void:
 	if bool(w["overheated"]):
 		if Input.is_action_just_pressed("fire"):
@@ -584,7 +618,7 @@ func _fire_plasma(w: Dictionary) -> void:
 				am_hot.play_empty_click()
 		return
 
-	_cooldown = float(w["fire_rate"])
+	_cooldown += float(w["fire_rate"])
 	_plasma_cool_delay = PLASMA_COOL_DELAY
 	w["heat"] = minf(100.0, float(w["heat"]) + PLASMA_HEAT_PER_SHOT)
 
@@ -971,13 +1005,24 @@ func _spawn_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 	FxManagerScript.spawn_tracers(get_tree().current_scene, from_pos, PackedVector3Array([to_pos]))
 
 
+# The usual forward offset must not put a projectile through a nearby wall.
+func _launch_position(forward: Vector3, distance: float) -> Vector3:
+	var start := camera.global_position
+	var end := start + forward * distance
+	var query := PhysicsRayQueryParameters3D.create(start, end, WORLD_BODY_MASK, [owner_player.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return end
+	return start + forward * maxf(0.0, start.distance_to(hit.position) - 0.18)
+
+
 func _fire_rocket() -> void:
 	var rocket := Area3D.new()
 	rocket.set_script(RocketScript)
 	rocket.direction = -camera.global_transform.basis.z
 	rocket.shooter = owner_player
 	get_tree().current_scene.add_child(rocket)
-	rocket.global_position = camera.global_position + rocket.direction * 1.1
+	rocket.global_position = _launch_position(rocket.direction, 1.1)
 
 
 func _throw_grenade(is_flash: bool) -> void:
@@ -988,7 +1033,7 @@ func _throw_grenade(is_flash: bool) -> void:
 	nade.thrower = owner_player
 	get_tree().current_scene.add_child(nade)
 	var forward := -camera.global_transform.basis.z
-	nade.global_position = camera.global_position + forward * 0.9
+	nade.global_position = _launch_position(forward, 0.9)
 	nade.linear_velocity = forward * 16.0 + Vector3(0, 4.5, 0)
 
 

@@ -141,6 +141,7 @@ var hp: float = 100.0
 var armor: float = 50.0
 var _max_hp: float = 100.0
 var _max_armor: float = 50.0
+var _step_distance: float = 0.0
 var _tier_scale: float = 1.0
 var _patrol_speed: float = PATROL_SPEED
 var _chase_speed: float = CHASE_SPEED
@@ -515,6 +516,7 @@ func _physics_process(delta: float) -> void:
 				global_position = global_position.lerp(_net_target_pos, blend)
 			rotation.y = lerp_angle(rotation.y, _net_target_yaw, blend)
 			rig.update_locomotion(delta, _net_move_speed, _net_stunned)
+			_tick_footsteps(delta, _net_move_speed, _net_stunned)
 			_sync_head_hitbox()
 			_tick_boss_visuals(delta)
 		return
@@ -574,8 +576,21 @@ func _physics_process(delta: float) -> void:
 
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
 	rig.update_locomotion(delta, horiz_speed, state == State.STUNNED)
+	_tick_footsteps(delta, horiz_speed, state == State.STUNNED or not is_on_floor())
 	_sync_head_hitbox()
 	_tick_host_sync(delta, horiz_speed)
+
+
+# Replicas already receive locomotion speed, so steps need no extra packets.
+func _tick_footsteps(delta: float, speed: float, stopped: bool) -> void:
+	if stopped or speed < 0.2:
+		_step_distance = 0.0
+		return
+	_step_distance += speed * delta
+	var stride := 1.5 * _tier_scale
+	if _step_distance >= stride:
+		_step_distance = fmod(_step_distance, stride)
+		AudioManager.play_footstep_3d(global_position, bot_tier)
 
 
 func _tick_host_sync(delta: float, horiz_speed: float) -> void:
@@ -1121,10 +1136,6 @@ func _fire_plasma_shot() -> void:
 		else:
 			_rpc_spawn_plasma_tracer.rpc(muzzle, end_point)
 
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_gunshot"):
-		am.play_gunshot("MP5")
-
 
 @rpc("authority", "call_remote", "unreliable")
 func _rpc_spawn_plasma_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
@@ -1289,6 +1300,8 @@ func _get_muzzle_position() -> Vector3:
 
 ## Glowing team-colored plasma beam + tiny muzzle flash light, both auto-freed.
 func _spawn_plasma_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
+	# This runs once per shot on the host and each receiving replica.
+	AudioManager.play_3d("gun_plasma", from_pos, 2.0, 1.0, 85.0)
 	var scene := get_tree().current_scene
 	if scene == null:
 		return

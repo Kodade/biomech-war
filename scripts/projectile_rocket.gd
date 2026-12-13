@@ -1,7 +1,7 @@
 extends Area3D
 ## Physical RPG rocket projectile with glowing exhaust and radial splash damage.
 
-const FxManagerScript := preload("res://scripts/fx_manager.gd")
+const GrenadeScript := preload("res://scripts/projectile_grenade.gd")
 
 var direction: Vector3 = Vector3.FORWARD
 var speed: float = 36.0
@@ -19,7 +19,17 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	global_position += direction * speed * delta
+	# Sweep the movement segment so the blast starts on the near face of cover.
+	var next := global_position + direction * speed * delta
+	var query := PhysicsRayQueryParameters3D.create(global_position, next, 1)
+	if shooter is CollisionObject3D:
+		query.exclude = [shooter.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		global_position = hit.position + hit.normal * 0.02
+		_explode(hit.collider)
+		return
+	global_position = next
 	_lifetime -= delta
 	if _lifetime <= 0.0:
 		queue_free()
@@ -68,18 +78,16 @@ func _explode(direct_hit: Node3D) -> void:
 
 	var origin := global_position
 
-	# Layered explosion FX (shockwave, flash light, spark burst) + optional audio
-	FxManagerScript.spawn_explosion_fx(get_tree().current_scene, origin, blast_radius)
-	var am := get_node_or_null("/root/AudioManager")
-	if am != null:
-		am.play_explosion(origin)
+	var effects := GrenadeScript.effects_for(get_tree().current_scene)
+	effects.broadcast(origin, blast_radius, false)
 
 	# Radial splash damage to bots and players
 	for target in get_tree().get_nodes_in_group("damageable"):
 		if not target is Node3D:
 			continue
-		var dist := origin.distance_to(target.global_position + Vector3(0, 1.0, 0))
-		if dist <= blast_radius:
+		var point: Vector3 = target.global_position + Vector3.UP
+		var dist := origin.distance_to(point)
+		if dist <= blast_radius and not GrenadeScript.has_cover(self, origin, point):
 			var falloff := 1.0 - (dist / blast_radius) * 0.7
 			var dmg := direct_damage if target == direct_hit else splash_damage * falloff
 			if target.has_method("apply_damage"):
