@@ -9,6 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Planned
 - **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
 
+## [0.3.1] - 2026-12-13
+
+### Added & Fixed
+- **Complete Amber-Visor Brand Icon Rollout (#16)**:
+  - Regenerated macOS `icon.icns`, Windows `icon.ico`, GitHub social card (`github-social-1280x640.png`), and docs emblem/favicon from the new amber-visor helmet icon, and updated `project.godot`, `mkdocs.yml`, `docs/DESIGN.md`, and `README.md`.
+- **Multiplayer Integrity, Spawn Protection & Dedicated Auto-Start (#19)**:
+  - Fixed remote players losing half their spawn protection timer on respawn.
+  - Added host-side validation on client damage claims (alive state, range, LOS, rate limit) and movement transform sanity clamping, enforced host authority on session effects & pickups, and fixed dedicated-server auto-start after post-match lobby recycling.
+- **Spatial Bot Audio, Cover-Aware Explosions, Smoke Concealment & Weapon Timing (#17)**:
+  - Wired bot gunfire and tier-specific footsteps to 3D spatial audio (`AudioManager.play_3d`).
+  - Suppressed enemy world/radar markers when occluded by active smoke volumes.
+  - Made frag grenades, rockets, and flashbangs respect solid cover via LOS raycasts and replicated remote explosive visuals/audio to all peers.
+  - Made fire-rate accumulation and viewmodel motion frame-rate independent and cancelled active reloads cleanly on weapon swap or death.
+- **Browser Lock States, TDM Scoreboard, Post-Match Focus & FFA Ties (#18)**:
+  - Disabled/labelled JOIN in the Public Server Browser for locked/full matches (`joinable == false`).
+  - Added explicit controller/keyboard focus on match completion, made full 8-player TDM scoreboards scrollable so Exit stays visible at `1280×720`, cancelled stale room lookups on cancel/solo deploy, added clean FFA tie/draw detection, and isolated `user://profile.cfg` across all regression tests.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added & Improved
