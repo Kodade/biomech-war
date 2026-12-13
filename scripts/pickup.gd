@@ -1,6 +1,15 @@
 extends Area3D
 ## Contested map pickup crate (RPG, Bulletproof Vest, or Ammo Crate).
 ## Rotates and glows when active; hides and respawns on a timer after collection.
+##
+## Collision: pickups live on their own non-combat physics layer (layer 6) so weapon
+## raycasts and projectiles never hit them, and their shape + monitoring are switched off
+## entirely while collected/respawning.
+##
+## Multiplayer: claims are HOST-AUTHORITATIVE. A client that walks into a crate only
+## *requests* it; the host atomically awards the crate to the first request, broadcasts
+## the consumption to everyone, then tells the winner to apply the benefit. Two players
+## touching the crate on the same frame can therefore never both collect it.
 
 enum PickupType { RPG, VEST, AMMO }
 
@@ -11,6 +20,16 @@ var _active: bool = true
 var _mesh: MeshInstance3D
 var _light: OmniLight3D
 var _respawn_gen: int = 0
+var _shape: CollisionShape3D
+## Client-side: true while our claim request is in flight (prevents request spam).
+var _claim_pending: bool = false
+## Host-side: peer id that won the current claim (only it may hand the crate back).
+var _claim_winner: int = 0
+
+## Layer 6 = pickups (non-combat). Must match WeaponManager.PICKUP_LAYER.
+const PICKUP_LAYER: int = 1 << 5
+## Pickups only need to *detect* player capsules, which live on layer 1.
+const PLAYER_BODY_MASK: int = 1 << 0
 
 
 func _is_multiplayer() -> bool:
@@ -26,6 +45,9 @@ func _is_host() -> bool:
 
 
 func _ready() -> void:
+	collision_layer = PICKUP_LAYER
+	collision_mask = PLAYER_BODY_MASK
+	monitorable = false  # nothing needs to detect the crate itself
 	body_entered.connect(_on_body_entered)
 	_build_visuals()
 
@@ -36,11 +58,11 @@ func _process(delta: float) -> void:
 
 
 func _build_visuals() -> void:
-	var shape := CollisionShape3D.new()
+	_shape = CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(1.2, 1.2, 1.2)
-	shape.shape = box
-	add_child(shape)
+	_shape.shape = box
+	add_child(_shape)
 
 	_mesh = MeshInstance3D.new()
 	var mesh_box := BoxMesh.new()
@@ -78,24 +100,103 @@ func _build_visuals() -> void:
 	add_child(_light)
 
 
+func _type_key() -> String:
+	return ["rpg", "vest", "ammo"][pickup_type]
+
+
 func _on_body_entered(body: Node3D) -> void:
 	if not _active:
 		return
 	if not body.has_method("collect_pickup"):
 		return
-	# In multiplayer, only the locally-controlled player triggers collection for themselves.
+	# Only the locally-controlled player triggers collection for themselves.
 	if body.has_method("is_local_authority") and not body.is_local_authority():
 		return
-	var type_key: String = ["rpg", "vest", "ammo"][pickup_type]
-	if body.collect_pickup(type_key):
-		if _is_multiplayer():
-			_rpc_set_active.rpc(false)
-		else:
+	# Don't burn a vest on someone already at full armor (collect_pickup would refuse).
+	if pickup_type == PickupType.VEST and "armor" in body and float(body.get("armor")) >= 100.0:
+		return
+
+	if not _is_multiplayer():
+		if body.collect_pickup(_type_key()):
 			_set_active(false)
 			_schedule_respawn()
+		return
+
+	if _is_host():
+		_host_try_claim(multiplayer.get_unique_id())
+	elif not _claim_pending:
+		_claim_pending = true
+		_rpc_request_claim.rpc_id(1)
 
 
-@rpc("any_peer", "call_local", "reliable")
+## Client -> Host: "I touched this crate, may I have it?"
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_claim() -> void:
+	if not _is_host():
+		return
+	_host_try_claim(multiplayer.get_remote_sender_id())
+
+
+## Host only. The single place a crate changes hands: the first claim while active wins,
+## every later claim (including a simultaneous one) is rejected.
+func _host_try_claim(peer: int) -> void:
+	if not _active:
+		if peer != multiplayer.get_unique_id():
+			_rpc_claim_rejected.rpc_id(peer)
+		return
+	# Consume atomically on the host first, then replicate to every peer.
+	_claim_winner = peer
+	_rpc_set_active.rpc(false)
+	if peer == multiplayer.get_unique_id():
+		_rpc_grant_claim()
+	else:
+		_rpc_grant_claim.rpc_id(peer)
+
+
+## Host -> winning peer: apply the pickup benefit to your local player.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_grant_claim() -> void:
+	_claim_pending = false
+	var me := _find_local_player()
+	if me != null and me.collect_pickup(_type_key()):
+		return
+	# Claim won but the benefit couldn't be applied (died in transit...): hand it back.
+	if _is_host():
+		_host_release_claim()
+	else:
+		_rpc_release_claim.rpc_id(1)
+
+
+## Host -> losing peer: someone else got there first.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_claim_rejected() -> void:
+	_claim_pending = false
+
+
+## Winner -> Host: the benefit could not be applied, put the crate back.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_release_claim() -> void:
+	if _is_host() and multiplayer.get_remote_sender_id() == _claim_winner:
+		_host_release_claim()
+
+
+func _host_release_claim() -> void:
+	if not _active:
+		_claim_winner = 0
+		_respawn_gen += 1  # cancel the pending respawn timer
+		_rpc_set_active.rpc(true)
+
+
+func _find_local_player() -> Node:
+	for node in get_tree().get_nodes_in_group("player"):
+		if node.has_method("is_local_authority") and node.is_local_authority() \
+				and node.has_method("collect_pickup"):
+			return node
+	return null
+
+
+## Host -> everyone (including itself): crate consumed / respawned.
+@rpc("authority", "call_local", "reliable")
 func _rpc_set_active(state: bool) -> void:
 	_set_active(state)
 	# Host owns the authoritative respawn timer so pickups still respawn if a client disconnects.
@@ -118,14 +219,23 @@ func _on_respawn_timeout(gen: int, t: Timer) -> void:
 	t.queue_free()
 	if not _active and _respawn_gen == gen:
 		if _is_multiplayer():
-			_rpc_set_active.rpc(true)
+			if _is_host():
+				_rpc_set_active.rpc(true)
 		else:
 			_set_active(true)
 
 
 func _set_active(state: bool) -> void:
 	_active = state
+	if not state:
+		_claim_pending = false
 	if _mesh:
 		_mesh.visible = state
 	if _light:
 		_light.visible = state
+	# Fully switch off detection while inactive. Deferred because this can run inside a
+	# physics callback (body_entered). Re-enabling also re-fires body_entered for anyone
+	# already standing on the spawn point.
+	if _shape:
+		_shape.set_deferred("disabled", not state)
+	set_deferred("monitoring", state)

@@ -2312,6 +2312,18 @@ func show_hitmarker(is_headshot: bool) -> void:
 	_hitmarker_timer = _hitmarker_duration
 
 
+## Non-confirming feedback: the shot connected but the target rejected the damage
+## (spawn shield, friendly-fire immunity). A small, dim grey marker that never reads as a hit.
+func show_blocked_hitmarker() -> void:
+	hitmarker_label.visible = true
+	hitmarker_label.modulate.a = 1.0
+	hitmarker_label.add_theme_font_size_override("font_size", 18)
+	# Alpha lives in the colour because _process() drives modulate.a for the fade-out.
+	hitmarker_label.add_theme_color_override("font_color", Color(0.55, 0.6, 0.66, 0.55))
+	_hitmarker_duration = 0.1
+	_hitmarker_timer = _hitmarker_duration
+
+
 func trigger_flashbang(intensity: float) -> void:
 	_flash_alpha = clamp(max(_flash_alpha, intensity), 0.0, 1.0)
 

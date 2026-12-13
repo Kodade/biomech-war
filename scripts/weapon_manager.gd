@@ -33,8 +33,27 @@ const SHOTGUN_MIN_DMG_RANGE: float = 30.0
 const SHOTGUN_MIN_DMG_MULT: float = 0.4
 const SHOTGUN_MAX_RANGE: float = 45.0
 
+# --- Physics layers used by hitscan (Godot layer N = bit value 1 << (N - 1)) ---
+## Layer 1: world geometry + character movement capsules (bodies).
+const WORLD_BODY_MASK: int = 1 << 0
+## Layer 5: dedicated damage hit-regions (the "head_hitbox" Area3Ds on players & bots).
+## Hitscan queries this layer separately so the overlapping movement capsule can never
+## swallow a headshot. (Heads also stay on layer 1 so plasma bolts still see them.)
+const HITBOX_LAYER: int = 1 << 4
+## Layer 6: non-combat pickups. Never included in any weapon ray mask.
+const PICKUP_LAYER: int = 1 << 5
+
+## Hitscan result codes returned by _fire_hitscan().
+const HIT_BLOCKED: int = -1   # struck a damageable target that rejected the damage
+const HIT_MISS: int = 0
+const HIT_BODY: int = 1
+const HIT_HEAD: int = 2
+
 signal weapon_updated(weapon_name: String, mag: int, reserve: int, is_reloading: bool)
 signal hit_confirmed(is_headshot: bool)
+## Emitted when a shot connects with a target that rejected the damage (spawn shield,
+## friendly-fire immunity, already dead...). Drives non-confirming HUD feedback.
+signal hit_blocked()
 signal weapon_fired(recoil_amount: float)
 ## Emitted when ADS starts/stops on a weapon with "scoped": true (the M24 Sniper).
 signal scope_toggled(is_scoped: bool)
@@ -268,6 +287,11 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	_muzzle_light.position = Vector3(0.0, 0.04, -0.45)
 	_muzzle_light.visible = false
 	add_child(_muzzle_light)
+
+	# Non-confirming "blocked" marker (spawn shield / friendly-fire immunity).
+	var hud: Variant = p_player.get("hud") if p_player != null else null
+	if hud is Object and (hud as Object).has_method("show_blocked_hitmarker"):
+		hit_blocked.connect(Callable(hud, "show_blocked_hitmarker"))
 
 	_refresh_viewmodel()
 	_base_pos = _hip_pos
@@ -614,17 +638,22 @@ func _fire_shotgun(w: Dictionary) -> void:
 	var spread: float = float(w.get("spread_deg", 4.2)) * (0.75 if Input.is_action_pressed("ads") else 1.0)
 	var any_hit: bool = false
 	var any_head: bool = false
+	var any_blocked: bool = false
 	for i in range(pellets):
 		var result: int = _fire_hitscan(float(w["damage"]), String(w["name"]), spread, false, true)
 		if result > 0:
 			any_hit = true
-		if result == 2:
+		if result == HIT_HEAD:
 			any_head = true
+		if result == HIT_BLOCKED:
+			any_blocked = true
 	if any_hit:
 		hit_confirmed.emit(any_head)
 		var am := get_node_or_null("/root/AudioManager")
 		if am != null:
 			am.play_hitmarker(any_head)
+	elif any_blocked:
+		hit_blocked.emit()
 
 
 ## Rotates the camera's forward vector by a random angle inside a cone of `spread_deg`.
@@ -667,61 +696,46 @@ func _sync_muzzle_light_position() -> void:
 
 ## Traces one hitscan ray from the camera. `spread_deg` adds random cone inaccuracy.
 ## When `pellet_mode` is true (shotgun), damage falls off with distance and hit feedback is
-## NOT emitted here — the caller aggregates it. Returns 0 = miss, 1 = body hit, 2 = headshot.
+## NOT emitted here — the caller aggregates it.
+## Returns HIT_MISS (0), HIT_BODY (1), HIT_HEAD (2) or HIT_BLOCKED (-1).
 func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
 		emit_feedback: bool = true, pellet_mode: bool = false) -> int:
-	var space := get_world_3d().direct_space_state
 	var origin := camera.global_position
 	var forward := _spread_direction(-camera.global_transform.basis.z, spread_deg)
 	var max_range: float = SHOTGUN_MAX_RANGE if pellet_mode else 160.0
 	var target_point := origin + forward * max_range
-	var result: int = 0
+	var result: int = HIT_MISS
 
-	var query := PhysicsRayQueryParameters3D.create(origin, target_point)
-	query.exclude = [owner_player]
-	query.collide_with_areas = true
-	query.collide_with_bodies = true
-
-	var hit := space.intersect_ray(query)
+	var hit: Dictionary = resolve_hitscan(origin, target_point)
 	var end_point := target_point
-	if hit:
+	if not hit.is_empty():
 		end_point = hit["position"]
 		var hit_normal: Vector3 = hit.get("normal", Vector3.UP)
-		var collider: Object = hit["collider"]
+		var target: Object = hit.get("target", null)
+		var is_headshot: bool = bool(hit.get("is_headshot", false))
 		var is_metal := false
-		var am: Node = get_node_or_null("/root/AudioManager") if emit_feedback else null
 		if pellet_mode:
 			var dist: float = origin.distance_to(end_point)
 			var t: float = clampf((dist - SHOTGUN_FULL_DMG_RANGE) / (SHOTGUN_MIN_DMG_RANGE - SHOTGUN_FULL_DMG_RANGE), 0.0, 1.0)
 			damage *= lerpf(1.0, SHOTGUN_MIN_DMG_MULT, t)
 
-		# Check for dedicated headshot Area3D on bots/players
-		if collider is Area3D and collider.is_in_group("head_hitbox"):
+		if target != null:
 			is_metal = true
-			var parent_node: Node = (collider as Area3D).get_parent()
-			if parent_node and parent_node.has_method("apply_damage"):
-				var target_alive: bool = not (parent_node.has_method("is_dead") and parent_node.is_dead())
-				if owner_player and owner_player.has_method("set_last_attack_context"):
-					owner_player.set_last_attack_context(weapon_name, true)
-				parent_node.apply_damage(damage, true, false, owner_player)
-				if target_alive:
-					result = 2
-					if emit_feedback:
-						hit_confirmed.emit(true)
-					if am != null:
-						am.play_hitmarker(true)
-		elif collider.has_method("apply_damage"):
-			is_metal = true
-			var target_alive: bool = not (collider.has_method("is_dead") and collider.is_dead())
 			if owner_player and owner_player.has_method("set_last_attack_context"):
-				owner_player.set_last_attack_context(weapon_name, false)
-			collider.apply_damage(damage, false, false, owner_player)
-			if target_alive:
-				result = 1
+				owner_player.set_last_attack_context(weapon_name, is_headshot)
+			# Hit feedback is driven by whether the target ACCEPTED the damage, not by
+			# whether it happened to be alive (spawn shield / friendly fire reject it).
+			if _deal_damage(target, damage, is_headshot):
+				result = HIT_HEAD if is_headshot else HIT_BODY
 				if emit_feedback:
-					hit_confirmed.emit(false)
-				if am != null:
-					am.play_hitmarker(false)
+					hit_confirmed.emit(is_headshot)
+					var am: Node = get_node_or_null("/root/AudioManager")
+					if am != null:
+						am.play_hitmarker(is_headshot)
+			else:
+				result = HIT_BLOCKED
+				if emit_feedback:
+					hit_blocked.emit()
 
 		# Spawn glowing metal sparks on bots/targets or concrete dust puffs on world geometry
 		FxManagerScript.spawn_impact_sparks(get_tree().current_scene, end_point, hit_normal, is_metal)
@@ -731,6 +745,77 @@ func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
 	if owner_player != null and owner_player.has_method("broadcast_tracer"):
 		owner_player.broadcast_tracer(muzzle_pos, end_point)
 	return result
+
+
+## Resolves what a hitscan ray from `origin` to `target_point` strikes, with dedicated
+## head hit-regions taking priority over the movement capsule that wraps them.
+##
+## Two queries are made:
+##   1. a BODY-only ray on layer 1 (walls, floors, character capsules) — pickups (layer 6)
+##      and every other Area3D are ignored, so they can never intercept bullets;
+##   2. an AREA-only ray on the hitbox layer (head spheres).
+## The head wins when it is struck before any wall/other character, OR when the body the
+## first ray hit is the very character that owns that head (its capsule overlaps the head).
+##
+## Returns {} on a clean miss, otherwise a Dictionary with:
+##   position, normal, collider, target (damageable Node or null), is_headshot.
+## Side-effect-free (no damage, no FX) so headless tests can call it directly.
+func resolve_hitscan(origin: Vector3, target_point: Vector3) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	var exclude: Array[RID] = []
+	if owner_player != null and owner_player is CollisionObject3D:
+		exclude.append((owner_player as CollisionObject3D).get_rid())
+
+	var body_query := PhysicsRayQueryParameters3D.create(origin, target_point, WORLD_BODY_MASK, exclude)
+	body_query.collide_with_bodies = true
+	body_query.collide_with_areas = false
+	var body_hit: Dictionary = space.intersect_ray(body_query)
+
+	var head_query := PhysicsRayQueryParameters3D.create(origin, target_point, HITBOX_LAYER, exclude)
+	head_query.collide_with_bodies = false
+	head_query.collide_with_areas = true
+	var head_hit: Dictionary = space.intersect_ray(head_query)
+
+	if not head_hit.is_empty():
+		var head_area: Object = head_hit["collider"]
+		var head_owner: Node = null
+		if head_area is Area3D and (head_area as Area3D).is_in_group("head_hitbox"):
+			head_owner = (head_area as Area3D).get_parent()
+		if head_owner != null and head_owner != owner_player and head_owner.has_method("apply_damage"):
+			var head_dist: float = origin.distance_to(head_hit["position"])
+			var head_wins: bool = body_hit.is_empty() \
+					or body_hit["collider"] == head_owner \
+					or head_dist <= origin.distance_to(body_hit["position"])
+			if head_wins:
+				return {
+					"position": head_hit["position"],
+					"normal": head_hit.get("normal", Vector3.UP),
+					"collider": head_area,
+					"target": head_owner,
+					"is_headshot": true,
+				}
+
+	if body_hit.is_empty():
+		return {}
+	var collider: Object = body_hit["collider"]
+	return {
+		"position": body_hit["position"],
+		"normal": body_hit.get("normal", Vector3.UP),
+		"collider": collider,
+		"target": collider if collider != null and collider.has_method("apply_damage") else null,
+		"is_headshot": false,
+	}
+
+
+## Applies damage and reports whether the target accepted it. Players and bots return a
+## bool from apply_damage(); for any legacy target that returns nothing we fall back to
+## "it was alive when shot".
+func _deal_damage(target: Object, damage: float, is_headshot: bool) -> bool:
+	var was_alive: bool = not (target.has_method("is_dead") and target.call("is_dead"))
+	var accepted: Variant = target.call("apply_damage", damage, is_headshot, false, owner_player)
+	if typeof(accepted) == TYPE_BOOL:
+		return accepted
+	return was_alive
 
 
 func _spawn_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
