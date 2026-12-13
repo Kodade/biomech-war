@@ -20,7 +20,20 @@ extends CharacterBody3D
 ## Fairness notes (keep combat tense but beatable):
 ## - each plasma bolt deals 9 damage with ~4 degrees of random spread
 ## - a short "reaction delay" before the first burst after spotting you
-## - bots only ever damage the player (no friendly fire between bots)
+## - v0.2.2: every burst is telegraphed by a visible WIND-UP (rifle raised, muzzle
+##   charging, eyes pulsing) so players can read and dodge incoming fire
+## - TDM: bots never damage teammates. FFA: everyone (players AND bots) is fair game.
+##
+## v0.2.2 perception (Design #3):
+## - the bot scores several nearby enemies and prefers a VISIBLE threat over a closer
+##   one hiding behind cover; the cached line-of-sight is thrown away whenever the
+##   active target changes, so a fresh target is never "seen" through a wall
+## - active smoke clouds (nodes in the "smoke_volume" group) block line of sight
+## - difficulty mainly sharpens tactics (reaction, burst discipline, positioning);
+##   HP only grows gently above Normal so bots never become bullet sponges
+##
+## v0.2.2 boss identity (Design #8): the T-900 Juggernaut plays an entry telegraph
+## when it spawns and OVERCLOCKS below 50% HP (orange glow, faster, longer bursts).
 
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
@@ -30,6 +43,8 @@ signal bot_eliminated(bot: Node3D)
 ## v0.2.1: emitted on the host right before a no_respawn bot's corpse is freed, so
 ## WaveDirector can replicate the despawn to every client.
 signal despawning(bot: Node3D)
+## v0.2.2: emitted on the host when a boss changes behaviour phase ("overclocked").
+signal phase_shifted(bot: Node3D, phase: String)
 
 ## The four AI states. Only one is active at a time.
 enum State { PATROL, CHASE, ATTACK, STUNNED }
@@ -68,7 +83,19 @@ const DETECT_RANGE: float = 32.0
 const ATTACK_RANGE: float = 20.0
 const EYE_HEIGHT: float = 1.5        # bot AND player eye height used for line-of-sight
 const MEMORY_TIME: float = 4.0       # how long the bot remembers where it last saw you
-const SIGHT_INTERVAL: float = 0.1    # LOS raycasts per second = 10 (cheap & responsive)
+const SIGHT_INTERVAL: float = 0.1    # perception refreshes per second = 10 (cheap & responsive)
+## v0.2.2 target selection: at most this many nearby enemies get an LOS raycast per refresh.
+const MAX_TARGET_CANDIDATES: int = 4
+## Any visible enemy beats any occluded one (score penalty, in "metres").
+const OCCLUDED_PENALTY: float = 1000.0
+## The current target gets this much distance credit so bots don't flip-flop.
+const TARGET_STICKINESS: float = 4.0
+## An occluded target we are still hunting (memory) beats other occluded candidates.
+const HUNT_PRIORITY: float = 500.0
+## Whoever shot us recently counts as this many metres closer.
+const THREAT_BONUS: float = 6.0
+const THREAT_MEMORY: float = 3.0
+const SMOKE_GROUP: String = "smoke_volume"
 
 # --- Combat -----------------------------------------------------------------
 const BURST_SIZE: int = 3
@@ -80,6 +107,21 @@ const REACTION_DELAY: float = 0.45   # pause after first spotting you before ope
 const STRAFE_SWITCH_TIME: float = 1.8
 const PREFERRED_MIN_DIST: float = 8.0   # back off if closer than this while attacking
 const PREFERRED_MAX_DIST: float = 16.0  # creep closer if farther than this while attacking
+## v0.2.2 telegraph: visible wind-up before every burst (never shorter than WINDUP_MIN).
+const WINDUP_MIN: float = 0.22
+const RECOVERY_TIME: float = 0.38       # post-burst recovery pose (visual)
+## Above Normal difficulty, only this fraction of the extra HP multiplier is applied.
+const HP_SCALE_DAMPING: float = 0.3
+const LOW_HP_RETREAT: float = 0.35      # skilled bots back off below this HP fraction
+
+# --- Juggernaut boss identity ------------------------------------------------
+const ENTRY_TELEGRAPH_TIME: float = 1.8
+const OVERCLOCK_HP_FRACTION: float = 0.5
+const OVERCLOCK_ROAR_TIME: float = 0.75
+const OVERCLOCK_COLOR := Color(1.0, 0.55, 0.08)
+
+## Visual combat cues streamed host -> clients so telegraphs read the same everywhere.
+enum Cue { AIM_ON, AIM_OFF, WINDUP, RECOVER, FLINCH, FLINCH_HEAD }
 
 # --- Life cycle -------------------------------------------------------------
 const STUN_TIME: float = 3.0
@@ -108,6 +150,17 @@ var _shot_damage: float = SHOT_DAMAGE
 var _spread_deg: float = SPREAD_DEG
 var _reaction_delay: float = REACTION_DELAY
 var _burst_cooldown_duration: float = BURST_COOLDOWN
+var _shot_interval: float = SHOT_INTERVAL
+var _windup_duration: float = 0.35
+## 0 = Recruit-level tactics, 1 = Elite-level tactics (derived from the difficulty profile).
+var _skill: float = 0.5
+var _turn_speed: float = TURN_SPEED
+var _strafe_switch_base: float = STRAFE_SWITCH_TIME
+var _first_shot_spread_mult: float = 1.0
+var _burst_bloom: float = 0.25          # extra spread per follow-up shot in a burst
+var _aim_tolerance_deg: float = 25.0    # must face the target this well before winding up
+var _flank_angle: float = 0.0           # radians: skilled bots approach at an angle
+var _flank_sign: float = 1.0
 var state: State = State.PATROL
 var last_known_player_pos: Vector3 = Vector3.ZERO
 
@@ -127,9 +180,18 @@ var _player: Node3D = null
 var _burst_shots_left: int = 0
 var _shot_timer: float = 0.0
 var _burst_cooldown: float = 0.0
-var _reaction_timer: float = 0.0
+var _windup_timer: float = 0.0
+var _burst_shot_index: int = 0
 var _strafe_dir: float = 1.0
 var _strafe_timer: float = 0.0
+var _threat_node: Node3D = null    # last enemy that hurt us
+var _threat_timer: float = 0.0
+var _overclocked: bool = false
+var _entry_timer: float = 0.0      # boss entry telegraph: stand still, no firing
+var _phase_shift_timer: float = 0.0  # overclock roar: stand still, no firing
+var _boss_light: OmniLight3D
+var _aura_mat: StandardMaterial3D
+var _aura_ring: MeshInstance3D
 
 var _dead: bool = false
 
@@ -208,8 +270,11 @@ func _ready() -> void:
 	_build_route()
 	# Desync bots so they don't all strafe / fire in lock-step.
 	_strafe_dir = 1.0 if randf() < 0.5 else -1.0
-	_strafe_timer = randf_range(0.6, STRAFE_SWITCH_TIME)
+	_flank_sign = 1.0 if randf() < 0.5 else -1.0
+	_strafe_timer = randf_range(0.6, _strafe_switch_base)
 	_sight_timer = randf_range(0.0, SIGHT_INTERVAL)
+	if _is_juggernaut():
+		_begin_entry_telegraph()
 
 	# Shared MatchManager contract: register this bot as a combatant (scoreboard).
 	# v0.2.1: keyed by a stable entity id built from the deterministic node name, so
@@ -235,6 +300,8 @@ func add_replica_peer(pid: int) -> void:
 	_rpc_sync_bot.rpc_id(pid, global_position, rotation.y, 0.0, state == State.STUNNED, _dead)
 	if _dead:
 		_rpc_bot_died.rpc_id(pid)
+	elif _overclocked:
+		_rpc_boss_phase.rpc_id(pid, true)
 
 
 ## Peers that should receive this bot's RPCs right now (empty = broadcast to everyone).
@@ -312,18 +379,42 @@ func _apply_tier_config() -> void:
 	var cooldown_mult: float = maxf(0.25, float(diff.get("cooldown_mult", 1.0)))
 	var speed_mult: float = maxf(0.4, float(diff.get("speed_mult", 1.0)))
 
-	_max_hp *= hp_mult
-	_max_armor *= hp_mult
+	# v0.2.2 rebalance: higher difficulties should feel SMARTER, not spongier. HP can
+	# drop on easier presets, but above Normal only a damped share of the bonus applies
+	# (Elite 1.25x -> ~1.08x). The rest of the challenge comes from tactics below.
+	var eff_hp_mult: float = hp_mult if hp_mult <= 1.0 else 1.0 + (hp_mult - 1.0) * HP_SCALE_DAMPING
+	_max_hp *= eff_hp_mult
+	_max_armor *= eff_hp_mult
 	_shot_damage *= damage_mult
 	_spread_deg = SPREAD_DEG * spread_mult
 	_reaction_delay = REACTION_DELAY * reaction_mult
 	_burst_cooldown_duration = BURST_COOLDOWN * cooldown_mult
+	_shot_interval = SHOT_INTERVAL
 	_patrol_speed = PATROL_SPEED * speed_mult
 	_chase_speed *= speed_mult
 	_strafe_speed = STRAFE_SPEED * speed_mult
 
+	# Tactical skill 0..1 from the reaction multiplier (Recruit 1.45 -> 0, Elite 0.65 -> 1).
+	_skill = clampf(inverse_lerp(1.45, 0.65, reaction_mult), 0.0, 1.0)
+	_turn_speed = lerpf(6.5, 10.0, _skill)
+	# Burst discipline: skilled bots land a tight first shot and control their bloom.
+	_first_shot_spread_mult = lerpf(1.0, 0.6, _skill)
+	_burst_bloom = lerpf(0.45, 0.08, _skill)
+	_aim_tolerance_deg = lerpf(32.0, 14.0, _skill)
+	# Positioning: skilled bots strafe less predictably and flank while closing in.
+	_strafe_switch_base = lerpf(2.2, 1.2, _skill)
+	_flank_angle = deg_to_rad(lerpf(0.0, 28.0, _skill))
+	# Telegraph: always readable, a little snappier on harder presets; bosses wind up longer.
+	_windup_duration = maxf(WINDUP_MIN, lerpf(0.42, 0.28, _skill))
+	if _is_juggernaut():
+		_windup_duration += 0.15
+
 	hp = _max_hp
 	armor = _max_armor
+
+
+func _is_juggernaut() -> bool:
+	return bot_tier.to_lower() == "juggernaut"
 
 
 func _build_bot_nodes() -> void:
@@ -345,7 +436,8 @@ func _build_bot_nodes() -> void:
 	rig.setup(gender, bot_skin)
 
 	# Boss crimson glow accent for T-900 Juggernaut.
-	if bot_tier.to_lower() == "juggernaut":
+	if _is_juggernaut():
+		rig.set_heavy_gait(true)  # heavier stride / weight transfer (visual only)
 		var boss_light := OmniLight3D.new()
 		boss_light.name = "JuggernautGlow"
 		boss_light.light_color = Color(1.0, 0.14, 0.10)
@@ -353,6 +445,7 @@ func _build_bot_nodes() -> void:
 		boss_light.omni_range = 6.5
 		boss_light.position = Vector3(0.0, 1.35 * _tier_scale, 0.0)
 		add_child(boss_light)
+		_boss_light = boss_light
 
 		var aura_ring := MeshInstance3D.new()
 		aura_ring.name = "JuggernautAuraRing"
@@ -370,6 +463,8 @@ func _build_bot_nodes() -> void:
 		aura_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		aura_ring.position = Vector3(0.0, 0.08, 0.0)
 		add_child(aura_ring)
+		_aura_ring = aura_ring
+		_aura_mat = aura_mat
 
 	# Dedicated headshot Area3D (2x damage, bypasses vest armor).
 	# Must stay a DIRECT child of the bot: weapon_manager calls get_parent().apply_damage().
@@ -421,6 +516,7 @@ func _physics_process(delta: float) -> void:
 			rotation.y = lerp_angle(rotation.y, _net_target_yaw, blend)
 			rig.update_locomotion(delta, _net_move_speed, _net_stunned)
 			_sync_head_hitbox()
+			_tick_boss_visuals(delta)
 		return
 
 	if _dead:
@@ -440,6 +536,20 @@ func _physics_process(delta: float) -> void:
 		_burst_shots_left = 0
 		move_and_slide()
 		rig.update_locomotion(delta, 0.0, state == State.STUNNED)
+		_sync_head_hitbox()
+		_tick_host_sync(delta, 0.0)
+		return
+
+	_tick_boss_visuals(delta)
+
+	# Boss entry telegraph / overclock roar: plant the feet, hold fire, let players react.
+	if _entry_timer > 0.0 or _phase_shift_timer > 0.0:
+		_entry_timer = maxf(0.0, _entry_timer - delta)
+		_phase_shift_timer = maxf(0.0, _phase_shift_timer - delta)
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
+		rig.update_locomotion(delta, 0.0, false)
 		_sync_head_hitbox()
 		_tick_host_sync(delta, 0.0)
 		return
@@ -531,6 +641,9 @@ func _apply_remote_respawn(pos: Vector3, yaw: float) -> void:
 	global_position = pos
 	rotation.y = yaw
 	rig.reset_pose()
+	if _overclocked:
+		_overclocked = false
+		_apply_overclock_visuals(false)
 	_head_area.position = Vector3(0.0, HEAD_HEIGHT * _tier_scale, 0.0)
 	_body_shape.set_deferred("disabled", false)
 	_head_shape.set_deferred("disabled", false)
@@ -549,51 +662,144 @@ func _match_running() -> bool:
 #  SENSES (find the player + line-of-sight)
 # =========================================================================
 
-## Looks up a living player and refreshes the cached line-of-sight result.
+## Refreshes the active target and its cached line-of-sight result.
+## `_player` is kept as the field name for the active target (it may be a bot in FFA/TDM).
 func _update_senses(delta: float) -> void:
 	_memory_timer = max(0.0, _memory_timer - delta)
-	_player = _find_live_player()
-	if _player == null:
-		_has_los = false
-		_memory_timer = 0.0
-		return
+	_threat_timer = max(0.0, _threat_timer - delta)
+	# A target that died or vanished between perception ticks is dropped right away.
+	if _player != null and not _is_valid_target(_player):
+		_set_target(null, false)
+		_sight_timer = 0.0
 
 	_sight_timer -= delta
 	if _sight_timer <= 0.0:
 		_sight_timer = SIGHT_INTERVAL
-		_has_los = _distance_to_player() <= DETECT_RANGE and _check_line_of_sight(_player)
+		_refresh_target()
+
+	if _player == null:
+		_has_los = false
+		_memory_timer = 0.0
+		return
 
 	if _has_los:
 		last_known_player_pos = _player.global_position
 		_memory_timer = MEMORY_TIME
 
 
-## Returns the nearest living enemy target, or null if none are alive/visible.
-## In TDM (team_id != ""), scans ALL living "damageable" nodes (players & bots)
-## on the opposing team. In FFA (team_id == ""), preserves player-only targeting.
-func _find_live_player() -> Node3D:
+## Is `node` someone this bot may fight? Players and bots only, never teammates (TDM/Co-op).
+## In FFA (team_id == "") every other combatant — human OR bot — is hostile.
+func _is_hostile(node: Node) -> bool:
+	if node == null or node == self or not is_instance_valid(node):
+		return false
+	if not (node.is_in_group("player") or node.is_in_group("biomech_bot")):
+		return false
+	return not _is_same_team(node)
+
+
+func _is_valid_target(node: Node3D) -> bool:
+	if node == null or not is_instance_valid(node) or not node.is_inside_tree():
+		return false
+	if not node.visible or not _is_hostile(node):
+		return false
+	if node.has_method("is_dead") and bool(node.call("is_dead")):
+		return false
+	if "_dead" in node and bool(node.get("_dead")):
+		return false
+	return true
+
+
+## Every living hostile combatant, nearest first: [{"node": Node3D, "dist": float}, ...]
+func _gather_candidates() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for node in get_tree().get_nodes_in_group("damageable"):
+		if not (node is Node3D):
+			continue
+		var n3: Node3D = node as Node3D
+		if not _is_valid_target(n3):
+			continue
+		out.append({"node": n3, "dist": global_position.distance_to(n3.global_position)})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist"]) < float(b["dist"]))
+	return out
+
+
+## Scores the nearest few enemies and picks one. Lower score wins:
+##   distance - stickiness (current target) - threat bonus (recent attacker)
+##   + OCCLUDED_PENALTY when there is no clear line of sight (so ANY visible enemy
+##     beats a closer one behind cover), minus HUNT_PRIORITY for an occluded target
+##     we are still hunting from memory (so we don't drop a chase for a random unseen bot).
+func _refresh_target() -> void:
 	var best: Node3D = null
-	var best_dist: float = INF
-	var group_name: String = "damageable" if team_id != "" else "player"
-	for node in get_tree().get_nodes_in_group(group_name):
-		if node == self or not (node is Node3D):
-			continue
-		var target_node: Node3D = node as Node3D
-		if not is_instance_valid(target_node) or not target_node.is_inside_tree():
-			continue
-		if not target_node.visible:
-			continue
-		if target_node.has_method("is_dead") and bool(target_node.call("is_dead")):
-			continue
-		if "_dead" in target_node and bool(target_node.get("_dead")):
-			continue
-		if team_id != "" and _is_same_team(target_node):
-			continue
-		var d: float = global_position.distance_to(target_node.global_position)
-		if d < best_dist:
-			best_dist = d
-			best = target_node
-	return best
+	var best_los: bool = false
+	var best_score: float = INF
+	var evaluated: int = 0
+	for c: Dictionary in _gather_candidates():
+		var node: Node3D = c["node"]
+		var d: float = float(c["dist"])
+		var los: bool = false
+		if d <= DETECT_RANGE and evaluated < MAX_TARGET_CANDIDATES:
+			evaluated += 1
+			los = _check_line_of_sight(node)
+		var score: float = d
+		if node == _player:
+			score -= TARGET_STICKINESS
+		if node == _threat_node and _threat_timer > 0.0:
+			score -= THREAT_BONUS
+		if not los:
+			score += OCCLUDED_PENALTY
+			if node == _player and _memory_timer > 0.0:
+				score -= HUNT_PRIORITY
+		if score < best_score:
+			best_score = score
+			best = node
+			best_los = los
+	_set_target(best, best_los)
+
+
+## Switches the active target. The LOS cache always takes the value measured for the
+## NEW target this tick (never the old target's), and switching mid-fight cancels the
+## current burst and costs a short re-acquire beat.
+func _set_target(node: Node3D, los: bool) -> void:
+	if node == _player:
+		_has_los = los
+		return
+	var had_target: bool = _player != null
+	_player = node
+	_has_los = los
+	if node == null:
+		return
+	if los:
+		last_known_player_pos = node.global_position
+		_memory_timer = MEMORY_TIME
+	else:
+		_memory_timer = 0.0  # we have no idea where this one is yet
+	if had_target and state == State.ATTACK:
+		_burst_shots_left = 0
+		_windup_timer = 0.0
+		_burst_cooldown = maxf(_burst_cooldown, _reaction_delay * 0.6)
+		rig.clear_combat_pose()
+		rig.set_aiming(true)
+		_send_cue(Cue.AIM_ON)
+
+
+## Legacy helper kept for compatibility: nearest valid hostile, ignoring visibility.
+func _find_live_player() -> Node3D:
+	var list: Array[Dictionary] = _gather_candidates()
+	return null if list.is_empty() else list[0]["node"] as Node3D
+
+
+## Test / debug hooks.
+func refresh_target_now() -> Node3D:
+	_refresh_target()
+	return _player
+
+
+func get_current_target() -> Node3D:
+	return _player
+
+
+func has_target_line_of_sight() -> bool:
+	return _has_los
 
 
 func _distance_to_player() -> float:
@@ -602,11 +808,14 @@ func _distance_to_player() -> float:
 	return global_position.distance_to(_player.global_position)
 
 
-## Raycast from the bot's eyes (1.5m) to the player's eyes (1.5m).
-## True if nothing solid is in between (the first thing hit is the player).
+## Raycast from the bot's eyes (1.5m) to the target's eyes (1.5m).
+## True if nothing solid is in between (the first thing hit is the target) AND the
+## sight line does not cross an active smoke cloud.
 func _check_line_of_sight(target: Node3D) -> bool:
 	var from := global_position + Vector3.UP * EYE_HEIGHT
 	var to := target.global_position + Vector3.UP * EYE_HEIGHT
+	if _is_sight_blocked_by_smoke(from, to):
+		return false
 	var query := PhysicsRayQueryParameters3D.create(from, to)
 	query.exclude = [get_rid()]
 	query.collide_with_areas = false  # ignore pickups & head hitboxes
@@ -614,6 +823,34 @@ func _check_line_of_sight(target: Node3D) -> bool:
 	if hit.is_empty():
 		return true  # nothing in the way at all
 	return hit.get("collider") == target
+
+
+## Smoke grenades: any node in the "smoke_volume" group that exposes is_smoke_active()
+## and get_smoke_radius() is treated as an opaque sphere while active.
+func _is_sight_blocked_by_smoke(from: Vector3, to: Vector3) -> bool:
+	for node in get_tree().get_nodes_in_group(SMOKE_GROUP):
+		if not (node is Node3D) or not is_instance_valid(node):
+			continue
+		if not node.has_method("is_smoke_active") or not node.has_method("get_smoke_radius"):
+			continue
+		if not bool(node.call("is_smoke_active")):
+			continue
+		var radius: float = float(node.call("get_smoke_radius"))
+		if radius <= 0.0:
+			continue
+		if segment_hits_sphere(from, to, (node as Node3D).global_position, radius):
+			return true
+	return false
+
+
+## True when the segment a->b passes within `radius` of `center`.
+static func segment_hits_sphere(a: Vector3, b: Vector3, center: Vector3, radius: float) -> bool:
+	var ab: Vector3 = b - a
+	var len_sq: float = ab.length_squared()
+	var t: float = 0.0
+	if len_sq > 0.000001:
+		t = clampf((center - a).dot(ab) / len_sq, 0.0, 1.0)
+	return (a + ab * t).distance_squared_to(center) <= radius * radius
 
 
 # =========================================================================
@@ -644,11 +881,24 @@ func _set_state(new_state: State) -> void:
 		return
 	var previous := state
 	state = new_state
+	if previous == State.ATTACK:
+		# Leaving the fight: drop any burst / wind-up and lower the rifle.
+		_burst_shots_left = 0
+		_windup_timer = 0.0
+		rig.clear_combat_pose()
+		_send_cue(Cue.AIM_OFF)
 	match new_state:
 		State.ATTACK:
 			# A beat to "acquire" the target before the first burst (fairness).
 			# Shorter if the bot was already hunting you (it was expecting you).
-			_reaction_timer = _reaction_delay if previous == State.PATROL else _reaction_delay * 0.5
+			# The wind-up telegraph overlaps this beat, so the first shot comes after
+			# max(reaction, wind-up) — always readable, never a surprise.
+			var reaction: float = _reaction_delay if previous == State.PATROL else _reaction_delay * 0.5
+			_burst_cooldown = maxf(_burst_cooldown, reaction)
+			_burst_shots_left = 0
+			_windup_timer = 0.0
+			rig.set_aiming(true)  # acquisition stance: shoulders square, head sights in
+			_send_cue(Cue.AIM_ON)
 		State.PATROL:
 			_burst_shots_left = 0
 			_last_route_dist = INF
@@ -706,6 +956,15 @@ func _tick_chase(delta: float) -> Vector3:
 		_face_direction(_flat(-global_transform.basis.z).rotated(Vector3.UP, delta * 2.5), delta)
 		return Vector3.ZERO
 	var dir := flat / dist
+	# Skilled bots close in at an angle (flanking) instead of a straight beeline,
+	# then straighten out for the last few metres. Walls flip the flank side.
+	if _flank_angle > 0.0 and dist > 6.0:
+		var flank_dir: Vector3 = dir.rotated(Vector3.UP, _flank_angle * _flank_sign)
+		if _is_blocked(flank_dir, 1.5):
+			_flank_sign *= -1.0
+			flank_dir = dir.rotated(Vector3.UP, _flank_angle * _flank_sign)
+		if not _is_blocked(flank_dir, 1.5):
+			dir = flank_dir
 	_face_direction(dir, delta)
 	return dir * _chase_speed
 
@@ -722,20 +981,31 @@ func _tick_attack(delta: float) -> Vector3:
 	_face_direction(forward, delta)
 
 	# Strafe: alternate left/right every ~1.8s, flipping early if a wall is close.
+	# Skilled bots switch direction sooner and less predictably.
 	_strafe_timer -= delta
 	if _strafe_timer <= 0.0:
 		_strafe_dir *= -1.0
-		_strafe_timer = STRAFE_SWITCH_TIME + randf_range(-0.35, 0.35)
+		var jitter: float = lerpf(0.25, 0.6, _skill)
+		_strafe_timer = _strafe_switch_base + randf_range(-jitter, jitter)
 	var right := forward.cross(Vector3.UP).normalized()
 	if _is_blocked(right * _strafe_dir, 1.4):
 		_strafe_dir *= -1.0
-		_strafe_timer = STRAFE_SWITCH_TIME
+		_strafe_timer = _strafe_switch_base
 	var move: Vector3 = right * _strafe_dir * _strafe_speed
 
-	# Keep a comfortable fighting distance.
-	if dist > PREFERRED_MAX_DIST:
+	# Keep a comfortable fighting distance. Skilled, badly hurt bots (not the boss)
+	# give ground and fight from the edge of their range instead of trading up close.
+	var min_dist: float = PREFERRED_MIN_DIST
+	var max_dist: float = PREFERRED_MAX_DIST
+	if _skill >= 0.5 and not _is_juggernaut() and hp < _max_hp * LOW_HP_RETREAT:
+		min_dist = PREFERRED_MAX_DIST
+		max_dist = ATTACK_RANGE - 1.0
+	if _overclocked:
+		min_dist = 4.0  # the enraged boss presses forward
+		max_dist = 10.0
+	if dist > max_dist:
 		move += forward * _strafe_speed * 0.6
-	elif dist < PREFERRED_MIN_DIST and not _is_blocked(-forward, 1.2):
+	elif dist < min_dist and not _is_blocked(-forward, 1.2):
 		move -= forward * _strafe_speed * 0.6
 
 	_tick_weapon(delta)
@@ -752,25 +1022,50 @@ func _is_blocked(dir: Vector3, distance: float) -> bool:
 	return not get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 
-## Burst-fire timing: 3 shots, 0.14s apart, then a 1.1s cooldown.
+## Burst-fire timing (v0.2.2):
+##   cooldown -> WIND-UP telegraph (rifle up, muzzle charging) -> burst -> recovery pose
+## The wind-up always plays for its full duration, and only starts once the bot is
+## actually facing its target (tighter on harder difficulties = burst discipline).
 func _tick_weapon(delta: float) -> void:
-	if _reaction_timer > 0.0:
-		_reaction_timer -= delta
+	if _burst_shots_left > 0:
+		_shot_timer -= delta
+		if _shot_timer <= 0.0:
+			_fire_plasma_shot()
+			rig.mark_shot()
+			_burst_shot_index += 1
+			_burst_shots_left -= 1
+			_shot_timer = _shot_interval
+			if _burst_shots_left <= 0:
+				_burst_cooldown = _burst_cooldown_duration
+				var rec: float = minf(RECOVERY_TIME, _burst_cooldown_duration * 0.45)
+				rig.start_recovery(rec)
+				_send_cue(Cue.RECOVER, rec)
 		return
-	if _burst_shots_left <= 0:
-		_burst_cooldown -= delta
-		if _burst_cooldown <= 0.0:
+
+	_burst_cooldown -= delta
+	if _windup_timer > 0.0:
+		_windup_timer -= delta
+		if _windup_timer <= 0.0:
+			_windup_timer = 0.0
 			_burst_shots_left = _burst_size
+			_burst_shot_index = 0
 			_shot_timer = 0.0
 		return
 
-	_shot_timer -= delta
-	if _shot_timer <= 0.0:
-		_fire_plasma_shot()
-		_burst_shots_left -= 1
-		_shot_timer = SHOT_INTERVAL
-		if _burst_shots_left <= 0:
-			_burst_cooldown = _burst_cooldown_duration
+	if _burst_cooldown <= _windup_duration and _is_aim_aligned():
+		_windup_timer = _windup_duration
+		rig.start_windup(_windup_duration)
+		_send_cue(Cue.WINDUP, _windup_duration)
+
+
+func _is_aim_aligned() -> bool:
+	if _player == null:
+		return false
+	var to_target: Vector3 = _flat(_player.global_position - global_position)
+	if to_target.length_squared() < 0.01:
+		return true
+	var fwd: Vector3 = _flat(-global_transform.basis.z)
+	return rad_to_deg(fwd.angle_to(to_target)) <= _aim_tolerance_deg
 
 
 ## Fires one crimson plasma bolt at the player with slight random spread.
@@ -779,10 +1074,14 @@ func _fire_plasma_shot() -> void:
 		return
 
 	var muzzle := _get_muzzle_position()
-	# Aim at the player's chest, then nudge the direction inside a ~4 degree cone.
+	# Aim at the target's chest, then nudge the direction inside a ~4 degree cone.
+	# Burst discipline: the first shot is tighter, follow-ups bloom (less on harder presets).
 	var aim_point := _player.global_position + Vector3.UP * 1.1
 	var dir := (aim_point - muzzle).normalized()
-	dir = _apply_spread(dir, deg_to_rad(_spread_deg))
+	var spread: float = _spread_deg * _first_shot_spread_mult
+	if _burst_shot_index > 0:
+		spread = _spread_deg * (1.0 + _burst_bloom * float(_burst_shot_index))
+	dir = _apply_spread(dir, deg_to_rad(spread))
 	var max_dist := muzzle.distance_to(aim_point) + 6.0
 
 	var query := PhysicsRayQueryParameters3D.create(muzzle, muzzle + dir * max_dist)
@@ -799,8 +1098,8 @@ func _fire_plasma_shot() -> void:
 			var hit_node: Node3D = collider as Node3D
 			if hit_node == _player:
 				hit_target = true
-			elif team_id != "" and hit_node.is_in_group("damageable") and not _is_same_team(hit_node):
-				hit_target = true
+			elif hit_node.is_in_group("damageable") and _is_hostile(hit_node):
+				hit_target = true  # stray bolt into another enemy (FFA: anyone; TDM: other team)
 			if hit_target and hit_node.has_method("apply_damage"):
 				# Re-check target is still alive right before dealing damage.
 				var target_dead: bool = (
@@ -830,6 +1129,146 @@ func _fire_plasma_shot() -> void:
 @rpc("authority", "call_remote", "unreliable")
 func _rpc_spawn_plasma_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 	_spawn_plasma_tracer(from_pos, to_pos)
+	if rig != null:
+		rig.mark_shot()
+
+
+# =========================================================================
+#  v0.2.2 VISUAL COMBAT CUES (host -> clients) & BOSS PHASES
+# =========================================================================
+
+## Host: stream a visual cue so clients see the same telegraphs / flinches.
+func _send_cue(cue: int, value: float = 0.0, dir: Vector3 = Vector3.ZERO) -> void:
+	if not _is_multiplayer() or not _is_host():
+		return
+	if _uses_replica_list():
+		for pid: int in _live_replica_peers():
+			_rpc_combat_cue.rpc_id(pid, cue, value, dir)
+	else:
+		_rpc_combat_cue.rpc(cue, value, dir)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_combat_cue(cue: int, value: float, dir: Vector3) -> void:
+	if _is_host() or _dead or rig == null:
+		return
+	match cue:
+		Cue.AIM_ON:
+			rig.clear_combat_pose()
+			rig.set_aiming(true)
+		Cue.AIM_OFF:
+			rig.clear_combat_pose()
+		Cue.WINDUP:
+			rig.start_windup(clampf(value, 0.05, 1.5))
+		Cue.RECOVER:
+			rig.start_recovery(clampf(value, 0.05, 1.0))
+		Cue.FLINCH, Cue.FLINCH_HEAD:
+			rig.play_hit_flinch(dir, clampf(value, 0.0, 1.5), cue == Cue.FLINCH_HEAD)
+
+
+## Boss entry: hold position, crouch-and-rise power-up, glow surge, ground shockwave.
+## Runs locally on every peer from _ready() (clients build the same tier), so no RPC.
+func _begin_entry_telegraph() -> void:
+	_entry_timer = ENTRY_TELEGRAPH_TIME
+	rig.play_entry_telegraph(ENTRY_TELEGRAPH_TIME)
+	rig.flash_color(Color(1.0, 0.2, 0.1), 0.6)
+	_spawn_shockwave(Color(1.0, 0.165, 0.122), ENTRY_TELEGRAPH_TIME * 0.7, 7.0)
+	if _boss_light != null:
+		_boss_light.light_energy = 9.0
+
+
+## Expanding emissive ground ring (visual only, freed with the bot).
+func _spawn_shockwave(color: Color, duration: float, radius: float) -> void:
+	if not is_inside_tree():
+		return
+	var ring := MeshInstance3D.new()
+	ring.name = "BossShockwave"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.9
+	torus.outer_radius = 1.0
+	ring.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 6.0
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.position = Vector3(0.0, 0.06, 0.0)
+	ring.scale = Vector3.ONE * 0.4
+	add_child(ring)
+	var tw := ring.create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ring, "scale", Vector3(radius, 1.0, radius), duration)
+	tw.tween_property(mat, "albedo_color:a", 0.0, duration)
+	tw.chain().tween_callback(ring.queue_free)
+
+
+## Host: Juggernaut drops below 50% HP -> OVERCLOCKED phase.
+## Shorter cooldown, longer & faster bursts, faster movement, presses forward.
+## A short roar (no firing) telegraphs the shift first.
+func _enter_overclock() -> void:
+	if _overclocked or _dead:
+		return
+	_overclocked = true
+	_burst_cooldown_duration *= 0.55
+	_shot_interval *= 0.8
+	_burst_size += 2
+	_chase_speed *= 1.15
+	_strafe_speed *= 1.2
+	_windup_duration = maxf(WINDUP_MIN, _windup_duration * 0.8)
+	_burst_shots_left = 0
+	_windup_timer = 0.0
+	_burst_cooldown = maxf(_burst_cooldown, OVERCLOCK_ROAR_TIME * 0.5)
+	_phase_shift_timer = OVERCLOCK_ROAR_TIME
+	_apply_overclock_visuals(true)
+	phase_shifted.emit(self, "overclocked")
+	if _is_multiplayer() and _is_host():
+		if _uses_replica_list():
+			for pid: int in _live_replica_peers():
+				_rpc_boss_phase.rpc_id(pid, true)
+		else:
+			_rpc_boss_phase.rpc(true)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_boss_phase(overclocked: bool) -> void:
+	if _is_host():
+		return
+	_overclocked = overclocked
+	_apply_overclock_visuals(overclocked)
+
+
+func _apply_overclock_visuals(on: bool) -> void:
+	if rig == null:
+		return
+	rig.set_overclock(on)
+	if on:
+		rig.play_entry_telegraph(OVERCLOCK_ROAR_TIME)  # roar pose
+		rig.flash_color(OVERCLOCK_COLOR, 0.5)
+		_spawn_shockwave(OVERCLOCK_COLOR, 0.6, 5.0)
+	if _boss_light != null:
+		_boss_light.light_color = OVERCLOCK_COLOR if on else Color(1.0, 0.14, 0.10)
+		_boss_light.light_energy = 6.0 if on else 2.8
+	if _aura_mat != null:
+		var col: Color = OVERCLOCK_COLOR if on else Color(1.0, 0.165, 0.122)
+		_aura_mat.albedo_color = col
+		_aura_mat.emission = col
+		_aura_mat.emission_energy_multiplier = 7.0 if on else 4.5
+
+
+## Per-frame boss glow: entry flare fades out, overclocked aura spins and throbs.
+func _tick_boss_visuals(delta: float) -> void:
+	if _boss_light == null:
+		return
+	var base_energy: float = 6.0 if _overclocked else 2.8
+	_boss_light.light_energy = move_toward(_boss_light.light_energy, base_energy, delta * 4.0)
+	if _aura_ring != null:
+		var spin: float = 4.0 if _overclocked else 0.8
+		_aura_ring.rotation.y += delta * spin
+		var throb: float = 1.0 + (0.12 if _overclocked else 0.04) * sin(Time.get_ticks_msec() * 0.008)
+		_aura_ring.scale = Vector3(throb, 1.0, throb)
 
 
 ## Rotates `dir` by a random angle (up to max_angle radians) around a random axis
@@ -896,7 +1335,7 @@ func _face_direction(dir: Vector3, delta: float) -> void:
 	if dir.length_squared() < 0.0001:
 		return
 	var target_yaw := atan2(-dir.x, -dir.z)
-	rotation.y = lerp_angle(rotation.y, target_yaw, clampf(delta * TURN_SPEED, 0.0, 1.0))
+	rotation.y = lerp_angle(rotation.y, target_yaw, clampf(delta * _turn_speed, 0.0, 1.0))
 
 
 ## Keeps the head hitbox centred on the rig's animated head (lean / stagger),
@@ -1022,12 +1461,24 @@ func _apply_local_bot_damage(
 		_die(attacker, attacker_name, weapon_name, is_headshot)
 		return
 
-	# Getting shot reveals the shooter: hunt them down (unless dazed).
+	# Host-confirmed hit: directional flinch (with a tiny VISUAL-only hitstop on the rig).
+	var strength: float = clampf(amount / 25.0, 0.3, 1.3)
+	var local_dir: Vector3 = Vector3(randf_range(-1.0, 1.0), 0.0, -1.0)
 	if attacker != null and is_instance_valid(attacker) and attacker != self:
-		var can_aggro: bool = attacker.is_in_group("player")
-		if team_id != "":
-			can_aggro = attacker.is_in_group("damageable") and not _is_same_team(attacker)
-		if can_aggro:
+		local_dir = to_local(attacker.global_position)
+	rig.play_hit_flinch(local_dir, strength, is_headshot)
+	_send_cue(Cue.FLINCH_HEAD if is_headshot else Cue.FLINCH, strength, local_dir)
+
+	if _is_juggernaut() and not _overclocked and hp <= _max_hp * OVERCLOCK_HP_FRACTION:
+		_enter_overclock()
+
+	# Getting shot reveals the shooter: flag them as a threat, and if we aren't
+	# already fighting someone we can see, turn and hunt them down (unless dazed).
+	if attacker != null and is_instance_valid(attacker) and attacker != self and _is_hostile(attacker):
+		_threat_node = attacker
+		_threat_timer = THREAT_MEMORY
+		if _player == null or not _has_los or _player == attacker:
+			_set_target(attacker, _player == attacker and _has_los)
 			last_known_player_pos = attacker.global_position
 			_memory_timer = MEMORY_TIME
 
@@ -1161,7 +1612,16 @@ func _respawn() -> void:
 	_has_los = false
 	_burst_shots_left = 0
 	_burst_cooldown = 0.0
-	_reaction_timer = 0.0
+	_windup_timer = 0.0
+	_player = null
+	_threat_node = null
+	_threat_timer = 0.0
+	_entry_timer = 0.0
+	_phase_shift_timer = 0.0
+	if _overclocked:
+		_overclocked = false
+		_apply_tier_config()  # restores base stats (hp / armor are reset just below anyway)
+		_apply_overclock_visuals(false)
 	_route_index = 0
 	_last_route_dist = INF
 	_stuck_timer = 0.0

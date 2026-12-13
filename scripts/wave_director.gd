@@ -4,7 +4,7 @@ extends Node
 ## Drives 10 escalating waves of Biomech units across any arena map:
 ##   - T-800 ("standard"), T-850 ENFORCER ("enforcer"), and T-900 JUGGERNAUT BOSS ("juggernaut")
 ##   - Caps simultaneous active bots at MAX_ACTIVE_BOTS (8), feeding from a spawn queue as bots fall
-##   - Runs 6.0s resupply intermissions between waves (heals living players, grants +1 squad life)
+##   - Runs 5-9s resupply intermissions between waves (heals living players, grants +1 squad life)
 ##   - Host-authoritative in multiplayer: only the host runs the waves and judges kills; clients
 ##     receive HUD state via MatchManager
 ##   - v0.2.1: every wave bot the host spawns is replicated to all clients with a reliable,
@@ -13,6 +13,17 @@ extends Node
 ##     acknowledged it, so no client ever receives an RPC for a node it does not have yet.
 ##     Removal is replicated with a reliable despawn RPC.
 ##   - Uses node-owned Timer children (no get_tree().create_timer lambdas)
+##   - v0.2.2 pacing (Design #8): a hand-authored WAVE_PLAN introduces each enemy tier on
+##     its own wave, alternates high-pressure waves with breather waves (spawn feed speed,
+##     opening batch, simultaneous cap and intermission length all follow the wave's pace),
+##     and exposes the NEXT wave's composition during intermission through the
+##     upcoming_wave_preview signal, get_upcoming_wave_summary(), and a preview banner.
+##     Juggernaut bosses get an entry warning banner and an OVERCLOCKED phase banner.
+
+## v0.2.2: emitted (host) when an intermission starts, describing the wave that follows.
+## summary = get_wave_summary(next_wave). The HUD can also call get_wave_summary() itself on
+## clients with the synced wave number, since the plan is a constant.
+signal upcoming_wave_preview(wave_num: int, summary: Dictionary)
 
 const BotScene := preload("res://scenes/biomech_bot.tscn")
 
@@ -25,6 +36,38 @@ const INTERMISSION_SYNC_STEP: float = 0.25
 const WAVE_HEAL_HP: float = 40.0
 const WAVE_HEAL_ARMOR: float = 25.0
 const DEFAULT_SQUAD_LIVES: int = 3
+## Seconds into an intermission when the "INCOMING" preview banner is broadcast.
+const PREVIEW_BANNER_DELAY: float = 2.0
+
+## Pace profiles: how hard a wave pushes. Breathers feed slowly with a low cap so the squad
+## can regroup; pressure and boss waves flood in fast. Intermission = rest AFTER the wave.
+const PACE_PROFILES: Dictionary = {
+	"intro":    {"feed": 1.0,  "batch": 2, "cap": 5, "intermission": 6.0},
+	"pressure": {"feed": 0.6,  "batch": 4, "cap": 8, "intermission": 8.0},
+	"breather": {"feed": 1.45, "batch": 2, "cap": 4, "intermission": 5.0},
+	"boss":     {"feed": 0.9,  "batch": 3, "cap": 6, "intermission": 9.0},
+}
+
+## Hand-authored 10-wave plan. "new" names the tier this wave introduces (shown in the
+## preview and the wave banner). Pressure and breather waves alternate after each intro.
+const WAVE_PLAN: Array[Dictionary] = [
+	{"standard": 4, "enforcer": 0, "juggernaut": 0, "pace": "intro",    "new": "standard",   "title": "FIRST CONTACT"},
+	{"standard": 7, "enforcer": 0, "juggernaut": 0, "pace": "pressure", "new": "",           "title": "SWARM"},
+	{"standard": 3, "enforcer": 1, "juggernaut": 0, "pace": "intro",    "new": "enforcer",   "title": "ENFORCER SIGHTED"},
+	{"standard": 7, "enforcer": 2, "juggernaut": 0, "pace": "pressure", "new": "",           "title": "HEAVY PUSH"},
+	{"standard": 3, "enforcer": 0, "juggernaut": 1, "pace": "boss",     "new": "juggernaut", "title": "BOSS: T-900 JUGGERNAUT"},
+	{"standard": 4, "enforcer": 1, "juggernaut": 0, "pace": "breather", "new": "",           "title": "REGROUP"},
+	{"standard": 8, "enforcer": 3, "juggernaut": 0, "pace": "pressure", "new": "",           "title": "ONSLAUGHT"},
+	{"standard": 4, "enforcer": 2, "juggernaut": 0, "pace": "breather", "new": "",           "title": "LULL"},
+	{"standard": 9, "enforcer": 4, "juggernaut": 0, "pace": "pressure", "new": "",           "title": "BREAKING POINT"},
+	{"standard": 6, "enforcer": 2, "juggernaut": 2, "pace": "boss",     "new": "",           "title": "FINAL STAND"},
+]
+
+const TIER_LABELS: Dictionary = {
+	"standard": "T-800",
+	"enforcer": "T-850 ENFORCER",
+	"juggernaut": "T-900 JUGGERNAUT",
+}
 
 var _spawn_points: Array[Vector3] = []
 var _patrol_routes: Array = []
@@ -40,6 +83,8 @@ var _next_spawn_idx: int = 0
 var _intermission_left: float = 0.0
 var _finished: bool = false
 var _fallback_squad_lives: int = DEFAULT_SQUAD_LIVES
+var _active_cap: int = MAX_ACTIVE_BOTS
+var _preview_sent: bool = false
 
 # Node-owned Timers (freed automatically with this WaveDirector)
 var _start_delay_timer: Timer = null
@@ -183,54 +228,79 @@ func _on_start_delay_timeout() -> void:
 	_start_wave(1)
 
 
+## Plan entry for a wave (1..MAX_WAVES); waves past the plan reuse the last pressure wave.
+static func get_wave_plan(wave_num: int) -> Dictionary:
+	if wave_num >= 1 and wave_num <= WAVE_PLAN.size():
+		return WAVE_PLAN[wave_num - 1]
+	return {"standard": 8, "enforcer": 3, "juggernaut": 0, "pace": "pressure", "new": "", "title": "OVERRUN"}
+
+
+static func get_pace_profile(pace: String) -> Dictionary:
+	return PACE_PROFILES.get(pace, PACE_PROFILES["pressure"])
+
+
+## Human/HUD-friendly composition summary for any wave. Safe to call on clients.
+## {
+##   "wave": int, "title": String, "pace": "intro"|"pressure"|"breather"|"boss",
+##   "counts": {"standard": int, "enforcer": int, "juggernaut": int}, "total": int,
+##   "new_tier": String ("" if none), "is_boss": bool, "is_final": bool,
+##   "text": "6x T-800  ·  2x T-850 ENFORCER  ·  2x T-900 JUGGERNAUT"
+## }
+static func get_wave_summary(wave_num: int) -> Dictionary:
+	var plan: Dictionary = get_wave_plan(wave_num)
+	var counts: Dictionary = {
+		"standard": int(plan.get("standard", 0)),
+		"enforcer": int(plan.get("enforcer", 0)),
+		"juggernaut": int(plan.get("juggernaut", 0)),
+	}
+	var parts: PackedStringArray = []
+	for tier: String in ["standard", "enforcer", "juggernaut"]:
+		var n: int = int(counts[tier])
+		if n > 0:
+			var label: String = "%dx %s" % [n, TIER_LABELS[tier]]
+			if String(plan.get("new", "")) == tier:
+				label += " (NEW)"
+			parts.append(label)
+	return {
+		"wave": wave_num,
+		"title": String(plan.get("title", "")),
+		"pace": String(plan.get("pace", "pressure")),
+		"counts": counts,
+		"total": int(counts["standard"]) + int(counts["enforcer"]) + int(counts["juggernaut"]),
+		"new_tier": String(plan.get("new", "")),
+		"is_boss": int(counts["juggernaut"]) > 0,
+		"is_final": wave_num >= MAX_WAVES,
+		"text": "  ·  ".join(parts),
+	}
+
+
+## Summary of the wave that comes next (empty once the final wave has started).
+func get_upcoming_wave_summary() -> Dictionary:
+	if _current_wave >= MAX_WAVES:
+		return {}
+	return get_wave_summary(_current_wave + 1)
+
+
 ## Returns the ordered spawn queue of bot tiers for the given wave (1..MAX_WAVES).
+## Heavies are spread through the queue (never all at the end) and a boss always walks in
+## behind a small escort, so new tiers are introduced readably instead of dog-piled.
 func _build_wave_roster(wave_num: int) -> Array[String]:
+	var plan: Dictionary = get_wave_plan(wave_num)
+	var std_count: int = int(plan.get("standard", 0))
+	var enf_count: int = int(plan.get("enforcer", 0))
+	var jug_count: int = int(plan.get("juggernaut", 0))
+
 	var roster: Array[String] = []
-	var std_count: int = 4
-	var enf_count: int = 0
-	var jug_count: int = 0
-
-	match wave_num:
-		1:
-			std_count = 4
-		2:
-			std_count = 6
-		3:
-			std_count = 6
-			enf_count = 1
-		4:
-			std_count = 7
-			enf_count = 2
-		5:
-			std_count = 5
-			jug_count = 1
-		6:
-			std_count = 8
-			enf_count = 2
-		7:
-			std_count = 8
-			enf_count = 3
-		8:
-			std_count = 9
-			enf_count = 3
-		9:
-			std_count = 10
-			enf_count = 4
-		10:
-			std_count = 8
-			enf_count = 2
-			jug_count = 2
-		_:
-			std_count = 8
-			enf_count = 3
-
-	# Interleave standard units first, then Enforcers and Juggernauts so bosses enter with escort.
 	for _i: int in range(std_count):
 		roster.append("standard")
-	for _j: int in range(enf_count):
-		roster.append("enforcer")
-	for _k: int in range(jug_count):
-		roster.append("juggernaut")
+	# Enforcers: evenly interleaved, starting after the first standard units.
+	for j: int in range(enf_count):
+		var slot: int = mini(roster.size(), int(float(j + 1) * float(std_count) / float(enf_count + 1)) + j)
+		roster.insert(maxi(1, slot), "enforcer")
+	# Juggernauts: the first after a 2-unit escort, any second one at the back half.
+	for k: int in range(jug_count):
+		var jslot: int = mini(2, roster.size()) if k == 0 else int(roster.size() / 2.0) + k
+		roster.insert(mini(jslot, roster.size()), "juggernaut")
 	return roster
 
 
@@ -246,18 +316,30 @@ func _start_wave(wave_num: int) -> void:
 	_spawned_in_wave = 0
 	_active_bots.clear()
 
+	# Pace: breathers trickle in under a low cap, pressure / boss waves flood in.
+	var summary: Dictionary = get_wave_summary(wave_num)
+	var pace: Dictionary = get_pace_profile(String(summary["pace"]))
+	_active_cap = clampi(int(pace.get("cap", MAX_ACTIVE_BOTS)), 1, MAX_ACTIVE_BOTS)
+	_spawn_timer.wait_time = float(pace.get("feed", SPAWN_FEED_INTERVAL))
+
 	_sync_wave_state(_current_wave, _enemies_remaining, _total_in_wave, 0.0)
 	_record_coop_wave(_current_wave)
 
-	if wave_num == 5:
-		_broadcast_banner("BOSS WAVE 5", "T-900 JUGGERNAUT DETECTED")
-	elif wave_num == MAX_WAVES:
-		_broadcast_banner("FINAL WAVE 10", "SURVIVE THE BIOMECH ASSAULT")
+	var title: String = String(summary["title"])
+	if wave_num == MAX_WAVES:
+		_broadcast_banner("FINAL WAVE %d — %s" % [wave_num, title], String(summary["text"]))
+	elif bool(summary["is_boss"]):
+		_broadcast_banner("BOSS WAVE %d — %s" % [wave_num, title], String(summary["text"]))
+	elif String(summary["new_tier"]) != "":
+		_broadcast_banner("WAVE %d / %d — %s" % [wave_num, MAX_WAVES, title],
+			"NEW THREAT: %s  |  %d HOSTILES" % [TIER_LABELS.get(summary["new_tier"], "?"), _total_in_wave])
 	else:
-		_broadcast_banner("WAVE %d / %d" % [wave_num, MAX_WAVES], "%d HOSTILES INBOUND" % _total_in_wave)
+		var pace_tag: String = "BREATHER" if summary["pace"] == "breather" else "HIGH PRESSURE"
+		_broadcast_banner("WAVE %d / %d — %s" % [wave_num, MAX_WAVES, title],
+			"%s  |  %d HOSTILES INBOUND" % [pace_tag, _total_in_wave])
 
 	# Spawn an initial batch immediately so action starts right away, then feed remaining via timer.
-	var initial_batch: int = mini(3, _spawn_queue.size())
+	var initial_batch: int = mini(int(pace.get("batch", 3)), _spawn_queue.size())
 	for _i: int in range(initial_batch):
 		_spawn_next_from_queue()
 
@@ -273,7 +355,7 @@ func _on_spawn_timer_timeout() -> void:
 	if _spawn_queue.is_empty():
 		_spawn_timer.stop()
 		return
-	if _active_bots.size() < MAX_ACTIVE_BOTS:
+	if _active_bots.size() < _active_cap:
 		_spawn_next_from_queue()
 
 
@@ -288,7 +370,7 @@ func _prune_invalid_bots() -> void:
 func _spawn_next_from_queue() -> void:
 	if _spawn_queue.is_empty() or _bot_container == null or not is_instance_valid(_bot_container):
 		return
-	if _active_bots.size() >= MAX_ACTIVE_BOTS:
+	if _active_bots.size() >= _active_cap:
 		return
 
 	var tier: String = String(_spawn_queue.pop_front())
@@ -311,6 +393,8 @@ func _spawn_next_from_queue() -> void:
 
 	if bot.has_signal("bot_eliminated"):
 		bot.connect("bot_eliminated", _on_bot_eliminated)
+	if bot.has_signal("phase_shifted"):
+		bot.connect("phase_shifted", _on_bot_phase_shifted)
 
 	var replicate: bool = _is_multiplayer() and _is_host()
 	if replicate:
@@ -320,6 +404,10 @@ func _spawn_next_from_queue() -> void:
 
 	_bot_container.add_child(bot)
 	_active_bots.append(bot)
+
+	# Boss entry warning (the bot itself plays its crouch-and-rise telegraph on every peer).
+	if tier == "juggernaut":
+		_broadcast_banner("⚠ T-900 JUGGERNAUT ENTERING", "BOSS INBOUND — FOCUS FIRE, IT OVERCLOCKS BELOW 50%")
 
 	# Replicate after add_child so the tier / difficulty stats computed in _ready() are sent.
 	if replicate:
@@ -409,6 +497,12 @@ func _on_wave_bot_despawning(bot: Node3D) -> void:
 	_rpc_despawn_wave_bot.rpc(String(bot.name))
 
 
+func _on_bot_phase_shifted(_bot: Node3D, phase: String) -> void:
+	if _finished or phase != "overclocked":
+		return
+	_broadcast_banner("T-900 OVERCLOCKED", "BOSS ENRAGED — FASTER BURSTS, TAKE COVER")
+
+
 func _make_bot_name(tier: String, index_in_wave: int) -> String:
 	match tier:
 		"juggernaut":
@@ -485,7 +579,7 @@ func _on_bot_eliminated(bot: Node3D) -> void:
 	_record_coop_wave(_current_wave)
 
 	# Immediately feed the next bot if the queue still has units waiting.
-	if not _spawn_queue.is_empty() and _active_bots.size() < MAX_ACTIVE_BOTS:
+	if not _spawn_queue.is_empty() and _active_bots.size() < _active_cap:
 		_spawn_next_from_queue()
 
 	if _enemies_remaining <= 0 and _spawn_queue.is_empty():
@@ -516,12 +610,18 @@ func _on_wave_cleared() -> void:
 	else:
 		_fallback_squad_lives += 1
 
-	_intermission_left = INTERMISSION_DURATION
+	# Rest length follows the wave just survived (longer after pressure / boss waves).
+	var pace: Dictionary = get_pace_profile(String(get_wave_plan(_current_wave).get("pace", "pressure")))
+	var rest: float = float(pace.get("intermission", INTERMISSION_DURATION))
+	_intermission_left = rest
+	_preview_sent = false
 	_broadcast_banner(
 		"WAVE %d CLEARED — RESUPPLYING" % _current_wave,
 		"+40 HP  |  +25 ARMOR  |  +1 SQUAD LIFE"
 	)
 	_sync_wave_state(_current_wave, 0, _total_in_wave, _intermission_left)
+	upcoming_wave_preview.emit(_current_wave + 1, get_wave_summary(_current_wave + 1))
+	_intermission_timer.wait_time = rest
 	_intermission_timer.start()
 	_intermission_tick_timer.start()
 
@@ -545,6 +645,15 @@ func _on_intermission_tick() -> void:
 		return
 	_intermission_left = maxf(0.0, _intermission_timer.time_left)
 	_sync_wave_state(_current_wave, 0, _total_in_wave, _intermission_left)
+	# Once the "cleared" banner has had its moment, preview what's coming next.
+	if not _preview_sent and _intermission_timer.wait_time - _intermission_left >= PREVIEW_BANNER_DELAY:
+		_preview_sent = true
+		var next: Dictionary = get_wave_summary(_current_wave + 1)
+		var tag: String = "BOSS" if bool(next["is_boss"]) else String(next["pace"]).to_upper()
+		_broadcast_banner(
+			"INCOMING: WAVE %d — %s" % [_current_wave + 1, String(next["title"])],
+			"%s  |  %s" % [tag, String(next["text"])]
+		)
 
 
 func _on_intermission_timeout() -> void:
