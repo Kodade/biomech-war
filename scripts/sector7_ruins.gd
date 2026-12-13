@@ -15,10 +15,10 @@ extends Node3D
 ## - get_player_spawn_points() for safe player respawns
 ## - Starts the match through the shared MatchManager autoload (if present)
 
-const PlayerScene := preload("res://scenes/player.tscn")
-const BotScene := preload("res://scenes/biomech_bot.tscn")
+const ArenaSessionScript := preload("res://scripts/arena_session.gd")
 const PickupScript := preload("res://scripts/pickup.gd")
-const WaveDirectorScript := preload("res://scripts/wave_director.gd")
+
+var _session: ArenaSessionScript = null
 
 var _searchlight: SpotLight3D
 var _search_time: float = 0.0
@@ -53,69 +53,19 @@ var _player_spawn_points: Array[Vector3] = [
 
 
 func _ready() -> void:
+	_session = ArenaSessionScript.attach(self, _player_spawn_points)
 	_init_materials()
 	_build_atmosphere()
 	_build_arena_geometry()
 	_build_wreckage_props()
 	_build_warning_lights()
 	_build_landmark_cues()
-	# Start the match before spawning bots/players so their register_combatant() calls persist on the scoreboard.
-	var mm := get_node_or_null("/root/MatchManager")
-	if mm != null and mm.has_method("start_match"):
-		mm.start_match()
-
-	_spawn_pickups()
-	_spawn_bots()
-	_spawn_player()
-	_connect_network_signals()
-
-
-func _exit_tree() -> void:
-	if multiplayer != null and multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
-		multiplayer.peer_disconnected.disconnect(_on_peer_disconnected)
-	var nm := get_node_or_null("/root/NetworkManager")
-	if nm != null and nm.has_signal("server_disconnected"):
-		if nm.is_connected("server_disconnected", _on_server_disconnected):
-			nm.disconnect("server_disconnected", _on_server_disconnected)
-
-
-func _is_multiplayer() -> bool:
-	var nm := get_node_or_null("/root/NetworkManager")
-	return nm != null and nm.has_method("is_multiplayer_active") and nm.is_multiplayer_active()
-
-
-func _connect_network_signals() -> void:
-	if not _is_multiplayer():
-		return
-	if multiplayer != null and not multiplayer.peer_disconnected.is_connected(_on_peer_disconnected):
-		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	var nm := get_node_or_null("/root/NetworkManager")
-	if nm != null and nm.has_signal("server_disconnected"):
-		if not nm.is_connected("server_disconnected", _on_server_disconnected):
-			nm.connect("server_disconnected", _on_server_disconnected)
-
-
-func _on_peer_disconnected(id: int) -> void:
-	var remote_player := get_node_or_null("Player_%d" % id)
-	if remote_player != null:
-		remote_player.queue_free()
-
-
-func _on_server_disconnected() -> void:
-	var mm := get_node_or_null("/root/MatchManager")
-	if mm != null and mm.has_method("stop_match"):
-		mm.stop_match()
-	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
 
 
 ## Public API for player.gd: safe respawn positions around Sector 7 Ruins.
 func get_player_spawn_points() -> Array[Vector3]:
-	# Return a copy so callers can't accidentally edit the map's list.
-	var points: Array[Vector3] = []
-	points.assign(_player_spawn_points)
-	return points
+	return ArenaSessionScript.copy_spawn_points(_player_spawn_points)
 
 
 func _process(delta: float) -> void:
@@ -170,31 +120,8 @@ func _init_materials() -> void:
 	_ember_mat.emission_energy_multiplier = 4.0
 
 
-## Reads the atmospheric quality preset ("low", "medium", "high") from GameConfig,
-## defaulting safely to "medium" if not configured.
-func _get_atmosphere_quality() -> String:
-	var cfg: Node = get_node_or_null("/root/GameConfig")
-	if cfg != null:
-		if cfg.has_method("get_atmosphere_quality"):
-			var raw_q: Variant = cfg.call("get_atmosphere_quality")
-			if raw_q is String and String(raw_q).strip_edges() != "":
-				return _normalize_atmosphere_quality(String(raw_q))
-		for prop_name: String in ["atmosphere_quality", "atmospheric_quality", "graphics_quality"]:
-			var raw_val: Variant = cfg.get(prop_name)
-			if raw_val is String and String(raw_val).strip_edges() != "":
-				return _normalize_atmosphere_quality(String(raw_val))
-	return "medium"
-
-
-func _normalize_atmosphere_quality(value: String) -> String:
-	var q: String = value.strip_edges().to_lower()
-	if q == "low" or q == "medium" or q == "high":
-		return q
-	return "medium"
-
-
 func _build_atmosphere() -> void:
-	var quality: String = _get_atmosphere_quality()
+	var quality: String = _session.get_atmosphere_quality()
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
@@ -588,9 +515,9 @@ func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Materia
 		add_child(body)
 
 
-func _spawn_pickups() -> void:
+func _get_pickup_defs() -> Array:
 	# Deterministic pickup names ("Pickup_0" .. "Pickup_5") so RPCs match across host & clients.
-	var pickup_defs: Array = [
+	return [
 		# Contested RPG on top center of the Broken Overpass
 		[Vector3(0, 4.5, 0), PickupScript.PickupType.RPG],
 		# Bulletproof Vests in West & East courtyard flanks
@@ -601,26 +528,13 @@ func _spawn_pickups() -> void:
 		[Vector3(0, 0.1, -19), PickupScript.PickupType.AMMO],
 		[Vector3(0, 0.1, 0), PickupScript.PickupType.AMMO],
 	]
-	for idx in range(pickup_defs.size()):
-		var entry: Array = pickup_defs[idx]
-		_add_pickup(entry[0] as Vector3, int(entry[1]), idx)
 
 
-func _add_pickup(pos: Vector3, p_type: int, idx: int) -> void:
-	var p := Area3D.new()
-	p.name = "Pickup_%d" % idx
-	p.set_script(PickupScript)
-	p.pickup_type = p_type
-	p.position = pos
-	p.add_to_group("pickup")
-	add_child(p)
-
-
-func _spawn_bots() -> void:
+func _get_bot_spawns() -> Array:
 	# Each entry: [name, spawn position, patrol waypoints (world space)].
 	# Routes are hand-checked to stay clear of cover walls, pillars and wreckage
 	# (bots also skip a waypoint automatically if they get stuck).
-	var bot_spawns := [
+	return [
 		# South courtyard loop around the south cover walls.
 		["T-800 ALPHA", Vector3(-8, 0.1, -18), [
 			Vector3(-8, 0, -18), Vector3(8, 0, -18), Vector3(8, 0, -8), Vector3(-8, 0, -8),
@@ -643,187 +557,3 @@ func _spawn_bots() -> void:
 			Vector3(0, 0, 10), Vector3(0, 0, 5), Vector3(6, 0, 0), Vector3(0, 0, -5),
 		]],
 	]
-
-	# Co-op Wave Survival: skip static bots and launch the 10-wave WaveDirector.
-	if _is_coop():
-		var bot_spawn_points: Array[Vector3] = []
-		var patrol_routes: Array = []
-		for raw_info in bot_spawns:
-			var info_arr: Array = raw_info as Array
-			bot_spawn_points.append(info_arr[1] as Vector3)
-			patrol_routes.append(info_arr[2])
-		var director: Node = WaveDirectorScript.new()
-		director.name = "WaveDirector"
-		add_child(director)
-		director.call("setup", bot_spawn_points, patrol_routes, self)
-		return
-
-	# In multiplayer, only spawn Biomech AI bots if include_bots_in_mp is enabled.
-	if _is_multiplayer():
-		var raw_include: Variant = GameConfig.get("include_bots_in_mp")
-		var include_bots: bool = bool(raw_include) if raw_include != null else false
-		if not include_bots:
-			return
-	var is_tdm: bool = _is_tdm()
-	var tdm_assignments: Array[Dictionary] = []
-	if is_tdm:
-		tdm_assignments = _build_tdm_bot_assignments(bot_spawns.size())
-	for idx in range(bot_spawns.size()):
-		var info: Array = bot_spawns[idx]
-		var bot := BotScene.instantiate()
-		# Deterministic node name & host authority so RPCs match across host and clients.
-		bot.name = "Bot_%d" % idx
-		bot.set_multiplayer_authority(1)
-		if is_tdm and idx < tdm_assignments.size():
-			var assign_entry: Dictionary = tdm_assignments[idx]
-			bot.team_id = String(assign_entry.get("team", "biomech"))
-			bot.bot_name = String(assign_entry.get("name", String(info[0])))
-		else:
-			bot.team_id = ""
-			bot.bot_name = String(info[0])
-		bot.position = info[1] as Vector3
-		var waypoints: Array[Vector3] = []
-		waypoints.assign(info[2])
-		bot.patrol_waypoints = waypoints
-		add_child(bot)
-		_register_combatant_safe(bot.bot_name, bot.team_id)
-
-
-func _is_tdm() -> bool:
-	return GameConfig.has_method("is_tdm") and bool(GameConfig.call("is_tdm"))
-
-
-func _is_coop() -> bool:
-	return GameConfig.has_method("is_coop") and bool(GameConfig.call("is_coop"))
-
-
-func _get_local_player_team() -> String:
-	var raw_team: Variant = GameConfig.get("player_team")
-	if raw_team is String and String(raw_team) != "":
-		return String(raw_team)
-	return "resistance"
-
-
-func _register_combatant_safe(combatant_name: String, team_id: String) -> void:
-	var mm: Node = get_node_or_null("/root/MatchManager")
-	if mm != null and mm.has_method("register_combatant"):
-		if mm.has_method("get_team_score"):
-			mm.call("register_combatant", combatant_name, team_id)
-		else:
-			mm.call("register_combatant", combatant_name)
-
-
-func _build_tdm_bot_assignments(total_bots: int) -> Array[Dictionary]:
-	var res_humans: int = 0
-	var bio_humans: int = 0
-	var prefer_enemy_team: String = "biomech"
-	if _is_multiplayer():
-		var nm: Node = get_node_or_null("/root/NetworkManager")
-		if nm != null:
-			var players_dict: Dictionary = nm.players
-			var peer_ids: Array[int] = []
-			for raw_id in players_dict.keys():
-				peer_ids.append(int(raw_id))
-			peer_ids.sort()
-			for i: int in range(peer_ids.size()):
-				var pid: int = peer_ids[i]
-				var p_team: String = "resistance" if i % 2 == 0 else "biomech"
-				if nm.has_method("get_player_team"):
-					var raw_t: Variant = nm.call("get_player_team", pid)
-					if raw_t is String and String(raw_t) != "":
-						p_team = String(raw_t)
-				if p_team == "biomech":
-					bio_humans += 1
-				else:
-					res_humans += 1
-	else:
-		var local_team: String = _get_local_player_team()
-		if local_team == "biomech":
-			bio_humans = 1
-			prefer_enemy_team = "resistance"
-		else:
-			res_humans = 1
-			prefer_enemy_team = "biomech"
-
-	var res_names: Array[String] = ["RES-01", "RES-02", "RES-03", "RES-04", "RES-05"]
-	var bio_names: Array[String] = ["T-800 ALPHA", "T-800 BRAVO", "T-800 CHARLIE", "T-800 DELTA", "T-800 ECHO"]
-	var res_total: int = res_humans
-	var bio_total: int = bio_humans
-	var res_idx: int = 0
-	var bio_idx: int = 0
-	var assignments: Array[Dictionary] = []
-
-	for _i: int in range(total_bots):
-		var chosen_team: String
-		if res_total < bio_total:
-			chosen_team = "resistance"
-		elif bio_total < res_total:
-			chosen_team = "biomech"
-		else:
-			chosen_team = prefer_enemy_team
-
-		var chosen_name: String
-		if chosen_team == "resistance":
-			chosen_name = res_names[res_idx % res_names.size()]
-			res_idx += 1
-			res_total += 1
-		else:
-			chosen_name = bio_names[bio_idx % bio_names.size()]
-			bio_idx += 1
-			bio_total += 1
-		assignments.append({"team": chosen_team, "name": chosen_name})
-
-	return assignments
-
-
-func _spawn_player() -> void:
-	var is_tdm: bool = _is_tdm()
-	var is_coop: bool = _is_coop()
-	if not _is_multiplayer():
-		# Solo mode: spawn local player with team assignment in TDM / Co-op.
-		var player := PlayerScene.instantiate()
-		player.team_id = "resistance" if is_coop else (_get_local_player_team() if is_tdm else "")
-		player.position = Vector3(0, 0.5, 22)
-		add_child(player)
-		_register_combatant_safe("YOU", player.team_id)
-		return
-
-	# Multiplayer mode: deterministically spawn one PlayerScene per connected peer.
-	var nm := get_node_or_null("/root/NetworkManager")
-	if nm == null:
-		return
-
-	var players_dict: Dictionary = nm.players
-	var peer_ids: Array[int] = []
-	for raw_id in players_dict.keys():
-		peer_ids.append(int(raw_id))
-	peer_ids.sort()
-
-	for idx in range(peer_ids.size()):
-		var pid: int = peer_ids[idx]
-		var info: Dictionary = players_dict[pid] if players_dict.has(pid) else {}
-		var player := PlayerScene.instantiate()
-		player.name = "Player_%d" % pid
-		player.peer_id = pid
-		if nm.has_method("get_player_display_name"):
-			player.display_name = String(nm.get_player_display_name(pid))
-		else:
-			player.display_name = String(info.get("name", "Player %d" % pid))
-		player.remote_gender = String(info.get("gender", "Man"))
-		player.remote_skin = String(info.get("skin", "Human Resistance"))
-		if is_coop:
-			player.team_id = "resistance"
-		elif is_tdm:
-			var p_team: String = "resistance" if idx % 2 == 0 else "biomech"
-			if nm.has_method("get_player_team"):
-				var raw_t: Variant = nm.call("get_player_team", pid)
-				if raw_t is String and String(raw_t) != "":
-					p_team = String(raw_t)
-			player.team_id = p_team
-		else:
-			player.team_id = ""
-		player.set_multiplayer_authority(pid)
-		player.position = _player_spawn_points[idx % _player_spawn_points.size()]
-		add_child(player)
-
-		_register_combatant_safe(player.display_name, player.team_id)

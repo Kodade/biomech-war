@@ -49,6 +49,8 @@ const DAMAGE_INDICATOR_RADIUS: float = 78.0
 const DAMAGE_INDICATOR_HALF_ARC: float = 0.34
 const RADAR_SIZE: float = 136.0
 const RADAR_RANGE: float = 45.0
+const RADAR_SCAN_HZ: float = 15.0
+const RADAR_SCAN_INTERVAL: float = 1.0 / RADAR_SCAN_HZ  # ~0.067s (15 Hz bounded scan rate)
 const RELOAD_BAR_WIDTH: float = 110.0
 const RELOAD_BAR_HEIGHT: float = 5.0
 ## Sniper scope overlay styling.
@@ -79,6 +81,9 @@ var _world_indicators_overlay: Control = null
 var _damage_dir_overlay: Control = null
 var _damage_indicators: Array[Dictionary] = []  # [{"pos": Vector3, "time": float}]
 var _radar_control: Control = null
+var _radar_scan_timer: float = 0.0
+var _radar_pickup_blips: Array[Dictionary] = []
+var _radar_combatant_blips: Array[Dictionary] = []
 var _reload_bar_root: Control = null
 var _reload_bar_fill: ColorRect = null
 var _reload_elapsed: float = 0.0
@@ -538,11 +543,19 @@ func _process(delta: float) -> void:
 		if _world_indicators_overlay.visible:
 			_world_indicators_overlay.queue_redraw()
 
-	# Update tactical motion radar, reload bar, spawn shield pill, and flashlight tag
+	# Update tactical motion radar (bounded to RADAR_SCAN_HZ to avoid per-frame group scans),
+	# reload bar, spawn shield pill, and flashlight tag.
 	if _radar_control != null:
-		_radar_control.visible = hud_combat_visible and local_player != null
-		if _radar_control.visible:
-			_radar_control.queue_redraw()
+		var want_radar: bool = hud_combat_visible and local_player != null
+		if want_radar and not _radar_control.visible:
+			_radar_scan_timer = 0.0
+		_radar_control.visible = want_radar
+		if want_radar:
+			_radar_scan_timer -= delta
+			if _radar_scan_timer <= 0.0:
+				_radar_scan_timer = RADAR_SCAN_INTERVAL
+				_refresh_radar_scan(local_player)
+				_radar_control.queue_redraw()
 	_update_reload_bar(delta, local_player, hud_combat_visible)
 	_update_status_badges(local_player, hud_combat_visible)
 
@@ -1026,6 +1039,63 @@ func _build_motion_radar() -> void:
 	add_child(_radar_control)
 
 
+## Scans nearby pickups and combatants at a bounded rate (RADAR_SCAN_HZ) and caches
+## their world positions & marker metadata so _draw_radar() never calls get_nodes_in_group().
+func _refresh_radar_scan(player: Node3D) -> void:
+	_radar_pickup_blips.clear()
+	_radar_combatant_blips.clear()
+	if player == null or not is_instance_valid(player):
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+
+	var player_pos: Vector3 = player.global_position
+	var range_sq: float = RADAR_RANGE * RADAR_RANGE
+
+	# Nearby pickups (colorblind-distinct small square for ammo/RPG, plus-square for vest)
+	for raw_pickup in tree.get_nodes_in_group("pickup"):
+		if not (raw_pickup is Node3D) or not is_instance_valid(raw_pickup):
+			continue
+		if "_active" in raw_pickup and not bool(raw_pickup.get("_active")):
+			continue
+		var pickup_pos: Vector3 = (raw_pickup as Node3D).global_position
+		var delta_p: Vector3 = pickup_pos - player_pos
+		delta_p.y = 0.0
+		if delta_p.length_squared() > range_sq:
+			continue
+		var p_type: int = int(raw_pickup.get("pickup_type")) if "pickup_type" in raw_pickup else 2
+		var dot_col: Color = BRAND_CYAN if p_type == 1 else BRAND_AMBER
+		_radar_pickup_blips.append({
+			"pos": pickup_pos,
+			"color": dot_col,
+			"is_vest": p_type == 1,
+		})
+
+	# Combatants ("damageable" excluding local player):
+	# Design #5: ALWAYS player-relative colors (allies = friendly blue/cyan,
+	# enemies = hostile red/orange) + colorblind-friendly shapes (ally circle+ring
+	# vs enemy diamond).
+	for raw_target in tree.get_nodes_in_group("damageable"):
+		if raw_target == player or not (raw_target is Node3D) or not is_instance_valid(raw_target):
+			continue
+		var target_node: Node = raw_target as Node
+		if _is_combatant_dead(target_node):
+			continue
+		var target_pos: Vector3 = (raw_target as Node3D).global_position
+		var delta_e: Vector3 = target_pos - player_pos
+		delta_e.y = 0.0
+		if delta_e.length_squared() > range_sq:
+			continue
+		var is_friendly: bool = _is_target_friendly(target_node)
+		_radar_combatant_blips.append({
+			"pos": target_pos,
+			"color": _get_friendliness_color(is_friendly),
+			"is_friendly": is_friendly,
+			"is_boss": _is_boss_target(target_node),
+		})
+
+
 func _draw_radar() -> void:
 	if _radar_control == null:
 		return
@@ -1072,48 +1142,34 @@ func _draw_radar() -> void:
 		right = right.normalized()
 
 	var player_pos: Vector3 = player.global_position
-	var tree: SceneTree = get_tree()
-	if tree != null:
-		# Nearby pickups (colorblind-distinct small square for ammo/RPG, plus-square for vest)
-		for raw_pickup in tree.get_nodes_in_group("pickup"):
-			if not (raw_pickup is Node3D) or not is_instance_valid(raw_pickup):
-				continue
-			if "_active" in raw_pickup and not bool(raw_pickup.get("_active")):
-				continue
-			var delta_p: Vector3 = (raw_pickup as Node3D).global_position - player_pos
-			delta_p.y = 0.0
-			if delta_p.length() > RADAR_RANGE:
-				continue
-			var px: float = right.dot(delta_p) / RADAR_RANGE
-			var py: float = -fwd.dot(delta_p) / RADAR_RANGE
-			var blip_pos: Vector2 = center + Vector2(px, py) * (radius - 6.0)
-			var p_type: int = int(raw_pickup.get("pickup_type")) if "pickup_type" in raw_pickup else 2
-			var dot_col: Color = BRAND_CYAN if p_type == 1 else BRAND_AMBER
-			_draw_radar_pickup_marker(blip_pos, dot_col, p_type == 1)
+	var range_sq: float = RADAR_RANGE * RADAR_RANGE
+	var blip_scale: float = radius - 6.0
 
-		# Combatants ("damageable" excluding local player):
-		# Design #5: ALWAYS player-relative colors (allies = friendly blue/cyan,
-		# enemies = hostile red/orange) + colorblind-friendly shapes (ally circle+ring
-		# vs enemy diamond).
-		for raw_target in tree.get_nodes_in_group("damageable"):
-			if raw_target == player or not (raw_target is Node3D) or not is_instance_valid(raw_target):
-				continue
-			var target_node: Node = raw_target as Node
-			if _is_combatant_dead(target_node):
-				continue
-			var delta_e: Vector3 = (raw_target as Node3D).global_position - player_pos
-			delta_e.y = 0.0
-			if delta_e.length() > RADAR_RANGE:
-				continue
-			var ex: float = right.dot(delta_e) / RADAR_RANGE
-			var ey: float = -fwd.dot(delta_e) / RADAR_RANGE
-			var blip_pos: Vector2 = center + Vector2(ex, ey) * (radius - 6.0)
-			var is_friendly: bool = _is_target_friendly(target_node)
-			var blip_col: Color = _get_friendliness_color(is_friendly)
-			if is_friendly:
-				_draw_radar_ally_marker(blip_pos, blip_col)
-			else:
-				_draw_radar_enemy_marker(blip_pos, blip_col, _is_boss_target(target_node))
+	# Render cached pickup blips (populated at RADAR_SCAN_HZ by _refresh_radar_scan)
+	for entry: Dictionary in _radar_pickup_blips:
+		var delta_p: Vector3 = (entry["pos"] as Vector3) - player_pos
+		delta_p.y = 0.0
+		if delta_p.length_squared() > range_sq:
+			continue
+		var px: float = right.dot(delta_p) / RADAR_RANGE
+		var py: float = -fwd.dot(delta_p) / RADAR_RANGE
+		var blip_pos: Vector2 = center + Vector2(px, py) * blip_scale
+		_draw_radar_pickup_marker(blip_pos, entry["color"] as Color, bool(entry["is_vest"]))
+
+	# Render cached combatant blips (populated at RADAR_SCAN_HZ by _refresh_radar_scan)
+	for entry: Dictionary in _radar_combatant_blips:
+		var delta_e: Vector3 = (entry["pos"] as Vector3) - player_pos
+		delta_e.y = 0.0
+		if delta_e.length_squared() > range_sq:
+			continue
+		var ex: float = right.dot(delta_e) / RADAR_RANGE
+		var ey: float = -fwd.dot(delta_e) / RADAR_RANGE
+		var blip_pos: Vector2 = center + Vector2(ex, ey) * blip_scale
+		var blip_col: Color = entry["color"] as Color
+		if bool(entry["is_friendly"]):
+			_draw_radar_ally_marker(blip_pos, blip_col)
+		else:
+			_draw_radar_enemy_marker(blip_pos, blip_col, bool(entry["is_boss"]))
 
 	# Perimeter steel-blue ring (#8CB8FF)
 	_radar_control.draw_arc(center, radius, 0.0, TAU, 64, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.85), 2.0, true)
