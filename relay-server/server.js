@@ -98,6 +98,8 @@ const DEFAULT_GAME_PORT = 7777;
 const ROOM_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const CLEANUP_INTERVAL_MS = 60 * 1000; // 60 seconds
 const MAX_BODY_BYTES = 16 * 1024; // 16 KB
+const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute per-IP registration window
+const MAX_REGISTRATIONS_PER_IP = 10; // max room creations per IP per window
 
 // Excludes visually ambiguous characters: O, 0, I, 1
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -109,6 +111,8 @@ const DEFAULT_HOST_NAME = 'OPERATOR';
 const DEFAULT_MAP_ID = 'sector7_ruins';
 const DEFAULT_GAME_MODE = 'ffa';
 const DEFAULT_BOT_DIFFICULTY = 'veteran';
+const DEFAULT_MATCH_STATE = 'lobby';
+const VALID_MATCH_STATES = new Set(['lobby', 'loading', 'playing', 'post_match']);
 
 // ---------------------------------------------------------------------------
 // Sanitizers (kept identical to worker.js)
@@ -150,6 +154,47 @@ function cleanAddress(value) {
   return value.trim().replace(/[^A-Za-z0-9.:\-\[\]]/g, '').slice(0, 64);
 }
 
+/** Match lifecycle state: lobby | loading | playing | post_match. */
+function cleanState(value, fallback) {
+  if (typeof value !== 'string') return fallback;
+  const state = value.trim().toLowerCase();
+  return VALID_MATCH_STATES.has(state) ? state : fallback;
+}
+
+/** Generate a 24-byte random hex host management token. */
+function generateHostToken() {
+  return crypto.randomBytes(24).toString('hex');
+}
+
+/** Extract bearer or X-Host-Token secret from request headers. */
+function extractHostToken(req) {
+  const auth = req.headers.authorization;
+  if (typeof auth === 'string') {
+    const match = auth.match(/^Bearer\s+(.+)$/i);
+    if (match && match[1]) {
+      return match[1].trim();
+    }
+  }
+  const headerToken = req.headers['x-host-token'];
+  if (typeof headerToken === 'string' && headerToken.trim()) {
+    return headerToken.trim();
+  }
+  return '';
+}
+
+/** Constant-time token comparison. */
+function tokensMatch(expected, actual) {
+  if (typeof expected !== 'string' || typeof actual !== 'string' || !expected || !actual) {
+    return false;
+  }
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(actual, 'utf8');
+  if (a.length !== b.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
+
 /**
  * Applies optional metadata from `body` onto `room`. With `isCreate`, missing fields
  * get their defaults; otherwise only fields present in `body` change (heartbeat/PUT).
@@ -160,17 +205,24 @@ function applyMetadata(room, body, isCreate) {
   if (isCreate || has('map_id')) room.map_id = cleanId(body.map_id, isCreate ? DEFAULT_MAP_ID : room.map_id);
   if (isCreate || has('game_mode')) room.game_mode = cleanId(body.game_mode, isCreate ? DEFAULT_GAME_MODE : room.game_mode);
   if (isCreate || has('bot_difficulty')) room.bot_difficulty = cleanId(body.bot_difficulty, isCreate ? DEFAULT_BOT_DIFFICULTY : room.bot_difficulty);
-  if (isCreate || has('max_players')) room.max_players = clampInt(body.max_players, 2, 8, isCreate ? 8 : room.max_players);
-  if (isCreate || has('players')) room.players = clampInt(body.players, 1, 8, isCreate ? 1 : room.players);
-  if (isCreate || has('public')) room.public = toBool(body.public, isCreate ? false : room.public);
   if (isCreate || has('is_dedicated')) room.is_dedicated = toBool(body.is_dedicated, isCreate ? false : room.is_dedicated);
+  if (isCreate || has('max_players')) room.max_players = clampInt(body.max_players, 2, 8, isCreate ? 8 : room.max_players);
+  if (isCreate || has('players')) room.players = clampInt(body.players, 0, 8, isCreate ? (room.is_dedicated ? 0 : 1) : room.players);
+  if (isCreate || has('public')) room.public = toBool(body.public, isCreate ? false : room.public);
   if (isCreate || has('internet_ready')) room.internet_ready = toBool(body.internet_ready, isCreate ? false : room.internet_ready);
+  if (isCreate || has('state')) room.state = cleanState(body.state, isCreate ? DEFAULT_MATCH_STATE : (room.state || DEFAULT_MATCH_STATE));
+  if (isCreate || has('joinable')) {
+    const defaultJoinable = room.state === DEFAULT_MATCH_STATE && room.players < room.max_players;
+    room.joinable = toBool(body.joinable, isCreate ? defaultJoinable : room.joinable);
+  } else if (has('state') || has('players') || has('max_players')) {
+    room.joinable = room.state === DEFAULT_MATCH_STATE && room.players < room.max_players;
+  }
   if (has('lan_ip')) room.lan_ip = cleanAddress(body.lan_ip);
   if (has('public_ip')) room.public_ip = cleanAddress(body.public_ip);
   return room;
 }
 
-/** Public-directory view of a room (never includes address / IPs). */
+/** Public-directory view of a room (never includes address / IPs / host_token). */
 function publicSummary(room) {
   return {
     code: room.code,
@@ -182,13 +234,15 @@ function publicSummary(room) {
     max_players: room.max_players,
     is_dedicated: room.is_dedicated,
     internet_ready: room.internet_ready,
+    state: room.state || DEFAULT_MATCH_STATE,
+    joinable: typeof room.joinable === 'boolean' ? room.joinable : true,
     updated_at: room.updated_at,
   };
 }
 
-/** JSON view of a room as returned by POST/GET/heartbeat (internal expiry fields hidden). */
+/** JSON view of a room as returned by POST/GET/heartbeat (internal expiry & auth fields hidden). */
 function roomView(room) {
-  const { expires_at: _expiresAt, ...view } = room;
+  const { expires_at: _expiresAt, host_token: _hostToken, ...view } = room;
   return view;
 }
 
@@ -252,8 +306,9 @@ function createRoomStore() {
     }
 
     const nowSec = Math.floor(now / 1000);
+    const hostToken = generateHostToken();
     const room = applyMetadata(
-      { code, address, port, created_at: nowSec, updated_at: nowSec, expires_at: now + ROOM_TTL_MS },
+      { code, address, port, host_token: hostToken, created_at: nowSec, updated_at: nowSec, expires_at: now + ROOM_TTL_MS },
       body || {},
       true,
     );
@@ -269,7 +324,7 @@ function createRoomStore() {
       return null;
     }
     applyMetadata(room, body || {}, false);
-    const newAddress = cleanAddress(body && body.host) || cleanAddress(body && body.address);
+    const newAddress = cleanAddress(body && body.address) || cleanAddress(body && body.host);
     if (newAddress) room.address = newAddress;
     const now = Date.now();
     room.updated_at = Math.floor(now / 1000);
@@ -327,37 +382,56 @@ function inferClientAddress(req) {
   return ip || '127.0.0.1';
 }
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Host-Token',
     'Cache-Control': 'no-store',
+    ...extraHeaders,
   });
   res.end(body);
 }
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
+    const contentLength = Number(req.headers['content-length'] || 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+      const err = new Error('Request body too large');
+      err.statusCode = 413;
+      req.resume();
+      reject(err);
+      return;
+    }
+
     const chunks = [];
     let totalBytes = 0;
+    let settled = false;
 
     req.on('data', (chunk) => {
+      if (settled) {
+        return;
+      }
       totalBytes += chunk.length;
       if (totalBytes > MAX_BODY_BYTES) {
+        settled = true;
         const err = new Error('Request body too large');
         err.statusCode = 413;
+        req.resume();
         reject(err);
-        req.destroy();
         return;
       }
       chunks.push(chunk);
     });
 
     req.on('end', () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       const raw = Buffer.concat(chunks).toString('utf8').trim();
       if (!raw) {
         resolve({});
@@ -379,7 +453,12 @@ function readJsonBody(req) {
       }
     });
 
-    req.on('error', (err) => reject(err));
+    req.on('error', (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
   });
 }
 
@@ -387,16 +466,72 @@ function readJsonBody(req) {
 // HTTP Server Factory
 // ---------------------------------------------------------------------------
 
-function createMatchmakerServer() {
+function createMatchmakerServer(options = {}) {
   const store = createRoomStore();
+  const maxRegistrationsPerIp = Number.isInteger(options.maxRegistrationsPerIp) && options.maxRegistrationsPerIp > 0
+    ? options.maxRegistrationsPerIp
+    : MAX_REGISTRATIONS_PER_IP;
+  const rateLimitWindowMs = Number.isInteger(options.rateLimitWindowMs) && options.rateLimitWindowMs > 0
+    ? options.rateLimitWindowMs
+    : RATE_LIMIT_WINDOW_MS;
+  /** @type {Map<string, number[]>} ip -> recent registration timestamps */
+  const registrationsByIp = new Map();
+
+  function checkRegistrationQuota(ip, now = Date.now()) {
+    const key = ip || 'unknown';
+    const cutoff = now - rateLimitWindowMs;
+    const recent = (registrationsByIp.get(key) || []).filter((ts) => ts > cutoff);
+    if (recent.length >= maxRegistrationsPerIp) {
+      registrationsByIp.set(key, recent);
+      const retryAfterSec = Math.max(1, Math.ceil((recent[0] + rateLimitWindowMs - now) / 1000));
+      return { allowed: false, retryAfterSec };
+    }
+    recent.push(now);
+    registrationsByIp.set(key, recent);
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  function pruneRateLimits(now = Date.now()) {
+    const cutoff = now - rateLimitWindowMs;
+    for (const [ip, timestamps] of registrationsByIp.entries()) {
+      const recent = timestamps.filter((ts) => ts > cutoff);
+      if (recent.length === 0) {
+        registrationsByIp.delete(ip);
+      } else {
+        registrationsByIp.set(ip, recent);
+      }
+    }
+  }
+
+  function verifyRoomOwnership(req, res, rawCode) {
+    const room = store.get(rawCode);
+    if (!room) {
+      sendJson(res, 404, { error: 'Room not found or expired' });
+      return null;
+    }
+    const token = extractHostToken(req);
+    if (!token) {
+      sendJson(res, 401, { error: 'Missing host token' });
+      return null;
+    }
+    if (!tokensMatch(room.host_token, token)) {
+      sendJson(res, 403, { error: 'Invalid host token' });
+      return null;
+    }
+    return room;
+  }
 
   const cleanupTimer = setInterval(() => {
     store.purgeExpired();
+    pruneRateLimits();
   }, CLEANUP_INTERVAL_MS);
   // Don't keep the Node event loop alive solely for the cleanup timer.
   cleanupTimer.unref();
 
   async function handleHeartbeat(req, res, rawCode) {
+    if (!verifyRoomOwnership(req, res, rawCode)) {
+      return;
+    }
     const body = await readJsonBody(req);
     const room = store.heartbeat(rawCode, body);
     if (!room) {
@@ -412,7 +547,7 @@ function createMatchmakerServer() {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Host-Token',
       });
       res.end();
       return;
@@ -447,9 +582,19 @@ function createMatchmakerServer() {
           sendJson(res, 405, { error: 'Method not allowed' });
           return;
         }
+        const clientIp = inferClientAddress(req);
+        const quota = checkRegistrationQuota(clientIp);
+        if (!quota.allowed) {
+          sendJson(
+            res,
+            429,
+            { error: 'Too many room registrations from this IP; please wait and try again' },
+            { 'Retry-After': String(quota.retryAfterSec) },
+          );
+          return;
+        }
         const body = await readJsonBody(req);
 
-        const clientIp = inferClientAddress(req);
         // `host` is accepted as an alias for `address`.
         const address = cleanAddress(body.address) || cleanAddress(body.host) || clientIp;
 
@@ -466,7 +611,7 @@ function createMatchmakerServer() {
         const customCode = typeof body.code === 'string' && body.code.trim() ? body.code : '';
 
         const room = store.create({ address, port, customCode, publicIp: clientIp, body });
-        sendJson(res, 201, { ...roomView(room), expires_in: Math.floor(ROOM_TTL_MS / 1000) });
+        sendJson(res, 201, { ...roomView(room), host_token: room.host_token, expires_in: Math.floor(ROOM_TTL_MS / 1000) });
         return;
       }
 
@@ -502,6 +647,9 @@ function createMatchmakerServer() {
         }
 
         if (req.method === 'DELETE') {
+          if (!verifyRoomOwnership(req, res, rawCode)) {
+            return;
+          }
           store.remove(rawCode);
           sendJson(res, 200, { ok: true });
           return;
@@ -562,8 +710,11 @@ async function runSelfTest() {
     assert.equal(data.port, 7777);
     assert.equal(data.host_name, 'Keith');
     assert.equal(data.expires_in, 1800);
+    assert.equal(typeof data.host_token, 'string');
+    assert.equal(data.host_token.length, 48);
     const createdCode = data.code;
-    console.log(`PASS  POST /rooms -> ${createdCode} (${data.address}:${data.port})`);
+    const createdToken = data.host_token;
+    console.log(`PASS  POST /rooms -> ${createdCode} (${data.address}:${data.port}, host_token issued)`);
 
     // 3. GET /health (1 active room)
     res = await fetch(`${baseUrl}/health`);
@@ -571,7 +722,7 @@ async function runSelfTest() {
     assert.deepEqual(data, { ok: true, rooms: 1, public_rooms: 0 });
     console.log('PASS  GET /health (rooms === 1)');
 
-    // 4. GET /rooms/:code (case-insensitive lookup)
+    // 4. GET /rooms/:code (case-insensitive lookup; host_token must never leak)
     res = await fetch(`${baseUrl}/rooms/${createdCode.toLowerCase()}`);
     assert.equal(res.status, 200);
     data = await res.json();
@@ -579,7 +730,7 @@ async function runSelfTest() {
     assert.equal(data.address, '203.0.113.42');
     assert.equal(data.port, 7777);
     assert.equal(data.host_name, 'Keith');
-    // v0.2.0 metadata defaults
+    // v0.2.0+ metadata defaults
     assert.equal(data.map_id, 'sector7_ruins');
     assert.equal(data.game_mode, 'ffa');
     assert.equal(data.bot_difficulty, 'veteran');
@@ -588,8 +739,11 @@ async function runSelfTest() {
     assert.equal(data.public, false);
     assert.equal(data.is_dedicated, false);
     assert.equal(data.internet_ready, false);
+    assert.equal(data.state, 'lobby');
+    assert.equal(data.joinable, true);
     assert.equal(data.expires_at, undefined);
-    console.log(`PASS  GET /rooms/${createdCode.toLowerCase()} (case-insensitive)`);
+    assert.equal(data.host_token, undefined);
+    console.log(`PASS  GET /rooms/${createdCode.toLowerCase()} (case-insensitive, host_token hidden)`);
 
     // 5. POST /rooms (custom code + explicit address + custom port)
     res = await fetch(`${baseUrl}/rooms`, {
@@ -600,6 +754,8 @@ async function runSelfTest() {
         address: '198.51.100.7',
         port: 7788,
         code: 's7-test',
+        is_dedicated: true,
+        players: 0,
       }),
     });
     assert.equal(res.status, 201);
@@ -607,7 +763,10 @@ async function runSelfTest() {
     assert.equal(data.code, 'S7-TEST');
     assert.equal(data.address, '198.51.100.7');
     assert.equal(data.port, 7788);
-    console.log('PASS  POST /rooms (custom code + explicit address/port)');
+    assert.equal(data.is_dedicated, true);
+    assert.equal(data.players, 0);
+    assert.equal(data.joinable, true);
+    console.log('PASS  POST /rooms (custom code + explicit address/port + dedicated 0 players)');
 
     // 5b. POST /rooms with rich metadata (public room, sanitized + clamped)
     res = await fetch(`${baseUrl}/rooms`, {
@@ -639,7 +798,7 @@ async function runSelfTest() {
     assert.equal(data.lan_ip, '192.168.1.20');
     console.log(`PASS  POST /rooms (rich metadata) -> ${publicCode}`);
 
-    // 5c. GET /rooms lists only public rooms, without addresses
+    // 5c. GET /rooms lists only public rooms, without addresses or host_token
     res = await fetch(`${baseUrl}/rooms`);
     assert.equal(res.status, 200);
     data = await res.json();
@@ -649,17 +808,55 @@ async function runSelfTest() {
     assert.equal(data.rooms[0].game_mode, 'tdm');
     assert.equal(data.rooms[0].address, undefined);
     assert.equal(data.rooms[0].lan_ip, undefined);
+    assert.equal(data.rooms[0].host_token, undefined);
     assert.deepEqual(Object.keys(data.rooms[0]).sort(), [
       'bot_difficulty', 'code', 'game_mode', 'host_name', 'internet_ready', 'is_dedicated',
-      'map_id', 'max_players', 'players', 'updated_at',
+      'joinable', 'map_id', 'max_players', 'players', 'state', 'updated_at',
     ]);
-    console.log('PASS  GET /rooms (public only, no addresses)');
+    console.log('PASS  GET /rooms (public only, no addresses or tokens)');
 
-    // 5d. Heartbeat updates metadata; making a private room public lists it
+    // 5d. Ownership enforcement: mutations without or with wrong token are rejected (401/403)
     res = await fetch(`${baseUrl}/rooms/${createdCode}/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ players: 3, map_id: 'foundry', public: true, host: '203.0.113.50' }),
+      body: JSON.stringify({ players: 5 }),
+    });
+    assert.equal(res.status, 401);
+    res = await fetch(`${baseUrl}/rooms/${createdCode}/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer wrong-token',
+      },
+      body: JSON.stringify({ players: 5 }),
+    });
+    assert.equal(res.status, 403);
+    res = await fetch(`${baseUrl}/rooms/${createdCode}`, { method: 'PUT' });
+    assert.equal(res.status, 401);
+    res = await fetch(`${baseUrl}/rooms/${createdCode}`, { method: 'DELETE' });
+    assert.equal(res.status, 401);
+    res = await fetch(`${baseUrl}/rooms/${createdCode}`, {
+      method: 'DELETE',
+      headers: { 'X-Host-Token': 'wrong-token' },
+    });
+    assert.equal(res.status, 403);
+    console.log('PASS  Ownership enforcement (401 without token, 403 with wrong token)');
+
+    // 5e. Authorized heartbeat updates metadata + public address and persists on resolve
+    res = await fetch(`${baseUrl}/rooms/${createdCode}/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${createdToken}`,
+      },
+      body: JSON.stringify({
+        players: 3,
+        map_id: 'foundry',
+        public: true,
+        address: '203.0.113.50',
+        state: 'playing',
+        joinable: false,
+      }),
     });
     assert.equal(res.status, 200);
     data = await res.json();
@@ -668,31 +865,52 @@ async function runSelfTest() {
     assert.equal(data.map_id, 'foundry');
     assert.equal(data.address, '203.0.113.50');
     assert.equal(data.host_name, 'Keith');
+    assert.equal(data.state, 'playing');
+    assert.equal(data.joinable, false);
+    assert.equal(data.host_token, undefined);
     assert.equal(data.expires_in, 1800);
+
+    // Verify public address persisted on subsequent GET /rooms/:code resolution
+    res = await fetch(`${baseUrl}/rooms/${createdCode}`);
+    assert.equal(res.status, 200);
+    data = await res.json();
+    assert.equal(data.address, '203.0.113.50');
+    assert.equal(data.state, 'playing');
+    assert.equal(data.joinable, false);
+
     res = await fetch(`${baseUrl}/rooms`);
     data = await res.json();
     assert.equal(data.rooms.length, 2);
     assert.equal(data.rooms[0].code, publicCode); // 8 players sorts first
-    console.log('PASS  POST /rooms/:code/heartbeat (metadata + listing)');
+    console.log('PASS  POST /rooms/:code/heartbeat (authorized + address persistence + listing)');
 
-    // 5e. PUT /rooms/:code (empty body just refreshes TTL) + heartbeat on unknown room
-    res = await fetch(`${baseUrl}/rooms/${createdCode}`, { method: 'PUT' });
+    // 5f. PUT /rooms/:code via X-Host-Token + heartbeat on unknown room -> 404
+    res = await fetch(`${baseUrl}/rooms/${createdCode}`, {
+      method: 'PUT',
+      headers: { 'X-Host-Token': createdToken },
+    });
     assert.equal(res.status, 200);
     data = await res.json();
     assert.equal(data.players, 3);
-    res = await fetch(`${baseUrl}/rooms/S7-ZZZZ/heartbeat`, { method: 'POST' });
+    res = await fetch(`${baseUrl}/rooms/S7-ZZZZ/heartbeat`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${createdToken}` },
+    });
     assert.equal(res.status, 404);
     res = await fetch(`${baseUrl}/health`);
     data = await res.json();
     assert.equal(data.public_rooms, 2);
-    console.log('PASS  PUT /rooms/:code + heartbeat 404 + /health public_rooms');
+    console.log('PASS  PUT /rooms/:code (X-Host-Token) + heartbeat 404 + /health public_rooms');
 
-    // 6. DELETE /rooms/:code
-    res = await fetch(`${baseUrl}/rooms/${createdCode}`, { method: 'DELETE' });
+    // 6. DELETE /rooms/:code (authorized)
+    res = await fetch(`${baseUrl}/rooms/${createdCode}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${createdToken}` },
+    });
     assert.equal(res.status, 200);
     data = await res.json();
     assert.deepEqual(data, { ok: true });
-    console.log(`PASS  DELETE /rooms/${createdCode}`);
+    console.log(`PASS  DELETE /rooms/${createdCode} (authorized)`);
 
     // 7. GET /rooms/:code after delete -> 404
     res = await fetch(`${baseUrl}/rooms/${createdCode}`);
@@ -701,11 +919,50 @@ async function runSelfTest() {
     assert.deepEqual(data, { error: 'Room not found or expired' });
     console.log(`PASS  GET /rooms/${createdCode} -> 404 after delete`);
 
-    // 8. OPTIONS preflight CORS check
+    // 8. Oversized request body -> 413
+    res = await fetch(`${baseUrl}/rooms`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-For': '198.51.100.88',
+      },
+      body: JSON.stringify({ host_name: 'X'.repeat(MAX_BODY_BYTES + 128) }),
+    });
+    assert.equal(res.status, 413);
+    console.log('PASS  POST /rooms oversized body -> 413');
+
+    // 9. Per-IP registration quota -> 429
+    const quotaServer = createMatchmakerServer({ maxRegistrationsPerIp: 2, rateLimitWindowMs: 60_000 });
+    await new Promise((resolve) => quotaServer.listen(0, '127.0.0.1', resolve));
+    const quotaUrl = `http://127.0.0.1:${quotaServer.address().port}`;
+    try {
+      for (let i = 0; i < 2; i += 1) {
+        const okRes = await fetch(`${quotaUrl}/rooms`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.99' },
+          body: JSON.stringify({ host_name: `QuotaHost${i}` }),
+        });
+        assert.equal(okRes.status, 201);
+      }
+      const blockedRes = await fetch(`${quotaUrl}/rooms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.99' },
+        body: JSON.stringify({ host_name: 'QuotaBlocked' }),
+      });
+      assert.equal(blockedRes.status, 429);
+      assert.ok(Number(blockedRes.headers.get('retry-after')) >= 1);
+      console.log('PASS  Per-IP registration quota -> 429');
+    } finally {
+      await new Promise((resolve) => quotaServer.close(resolve));
+    }
+
+    // 10. OPTIONS preflight CORS check
     res = await fetch(`${baseUrl}/rooms`, { method: 'OPTIONS' });
     assert.equal(res.status, 204);
     assert.equal(res.headers.get('access-control-allow-origin'), '*');
-    console.log('PASS  OPTIONS /rooms (CORS preflight)');
+    assert.match(res.headers.get('access-control-allow-headers') || '', /Authorization/);
+    assert.match(res.headers.get('access-control-allow-headers') || '', /X-Host-Token/);
+    console.log('PASS  OPTIONS /rooms (CORS preflight + auth headers)');
 
     console.log('\nAll relay-server smoke tests passed!');
   } finally {

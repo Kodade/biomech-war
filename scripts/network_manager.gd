@@ -36,11 +36,18 @@ signal room_code_failed(reason: String)
 signal upnp_status_changed(status_text: String, internet_ready: bool)
 ## v0.2.0: fired when the public server browser list arrives from the matchmaker.
 signal public_servers_updated(servers: Array)
+## v0.2.1: fired whenever the server's match lifecycle state changes.
+signal match_state_changed(new_state: int)
 
 ## Default ENet UDP port. Players must allow it through their firewall for LAN play.
 const DEFAULT_PORT: int = 7777
-## Total players in one match, host included (DESIGN.md: 2–8 players).
+## Total players in one match, host included on listen servers (DESIGN.md: 2–8 players).
 const MAX_PLAYERS: int = 8
+## Seconds a dedicated server waits in POST_MATCH before recycling back to LOBBY.
+const DEDICATED_POST_MATCH_DELAY: float = 8.0
+
+## Explicit multiplayer match lifecycle state (published to room directory metadata).
+enum MatchState { LOBBY, LOADING, PLAYING, POST_MATCH }
 
 const ARENA_SCENE: String = "res://scenes/sector7_ruins.tscn"
 const MENU_SCENE: String = "res://scenes/main.tscn"
@@ -82,6 +89,12 @@ var upnp_status_text: String = "LAN / DIRECT"
 var _hosted_port: int = DEFAULT_PORT
 var _advertised_address: String = ""
 var _heartbeat_timer: Timer = null
+var _dedicated_recycle_timer: Timer = null
+
+## v0.2.1: explicit server match lifecycle state.
+var match_state: MatchState = MatchState.LOBBY
+## Configurable post-match delay before a dedicated server recycles back to LOBBY.
+var dedicated_post_match_delay: float = DEDICATED_POST_MATCH_DELAY
 
 ## True when this process was launched with `-- --dedicated-server` (headless host that
 ## does not play). A dedicated server never adds itself to `players`, so no avatar spawns.
@@ -132,6 +145,21 @@ func _ready() -> void:
 	_heartbeat_timer.timeout.connect(_on_heartbeat_timeout)
 	add_child(_heartbeat_timer)
 
+	_dedicated_recycle_timer = Timer.new()
+	_dedicated_recycle_timer.name = "DedicatedRecycleTimer"
+	_dedicated_recycle_timer.one_shot = true
+	_dedicated_recycle_timer.timeout.connect(_on_dedicated_recycle_timeout)
+	add_child(_dedicated_recycle_timer)
+
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if mm != null:
+		if mm.has_signal("match_ended"):
+			mm.connect("match_ended", _on_match_ended)
+		if mm.has_signal("timer_updated"):
+			mm.connect("timer_updated", _on_match_activity_timer)
+		if mm.has_signal("scoreboard_updated"):
+			mm.connect("scoreboard_updated", _on_match_activity_scoreboard)
+
 	_parse_dedicated_server_args()
 
 
@@ -157,25 +185,71 @@ func get_player_display_name(peer_id: int) -> String:
 	return "PLAYER %d" % peer_id
 
 
+## Maximum total human players allowed in a match (always 8).
+func get_max_players() -> int:
+	return MAX_PLAYERS
+
+
+## Maximum remote ENet client peers to accept.
+## Dedicated servers do not occupy a player slot (8 remote peers = 8 players).
+## Listen hosts occupy peer id 1 (7 remote peers + 1 host = 8 players).
+func get_max_remote_peers() -> int:
+	return MAX_PLAYERS if is_dedicated_server else MAX_PLAYERS - 1
+
+
+## Lowercase string identifier for the current MatchState (published to room metadata).
+func get_match_state_name() -> String:
+	match match_state:
+		MatchState.LOADING:
+			return "loading"
+		MatchState.PLAYING:
+			return "playing"
+		MatchState.POST_MATCH:
+			return "post_match"
+		_:
+			return "lobby"
+
+
+## True when this server is currently in LOBBY, has open slots, and is accepting ENet connections.
+func is_joinable() -> bool:
+	if not is_multiplayer_active() or not multiplayer.is_server():
+		return false
+	if match_state != MatchState.LOBBY:
+		return false
+	if players.size() >= get_max_players():
+		return false
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet != null and enet.refuse_new_connections:
+		return false
+	return true
+
+
 # ---------------------------------------------------------------------------
 # Host / Join / Leave
 # ---------------------------------------------------------------------------
 
 ## Become the server on `port`. Returns OK, or an Error (ERR_CANT_CREATE usually means
 ## the port is already in use — e.g. another BioMech War window is already hosting).
-func host_game(port: int = DEFAULT_PORT) -> Error:
+## `advertised_address` is preserved across peer reset so explicit/public host IPs survive.
+func host_game(port: int = DEFAULT_PORT, advertised_address: String = "") -> Error:
+	var next_advertised: String = advertised_address.strip_edges()
+	if next_advertised == "" and not is_multiplayer_active() and _advertised_address != "":
+		next_advertised = _advertised_address
 	_reset_peer()
+	_advertised_address = next_advertised
 	last_disconnect_reason = ""
 
 	var peer := ENetMultiplayerPeer.new()
-	# create_server's second argument counts CLIENTS only; the host takes one of the
-	# MAX_PLAYERS slots, so we allow MAX_PLAYERS - 1 remote connections.
-	var err: Error = peer.create_server(port, MAX_PLAYERS - 1)
+	# create_server's second argument counts remote CLIENTS only:
+	# - Dedicated servers do not play, so all MAX_PLAYERS (8) slots are remote peers.
+	# - Listen hosts occupy peer id 1, so we allow MAX_PLAYERS - 1 (7) remote peers.
+	var err: Error = peer.create_server(port, get_max_remote_peers())
 	if err != OK:
 		return err
 
 	multiplayer.multiplayer_peer = peer
 	_hosted_port = port
+	match_state = MatchState.LOBBY
 	# The host is always peer id 1. A dedicated server hosts but does not play, so it
 	# stays out of the roster (and therefore gets no avatar in Sector 7 Ruins).
 	if not is_dedicated_server:
@@ -198,6 +272,7 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 		if upnp_helper != null:
 			upnp_helper.map_port_async(port)
 
+	match_state_changed.emit(match_state)
 	player_list_changed.emit()
 	return OK
 
@@ -208,8 +283,7 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 ## `advertised_address` is the IP friends should connect to; leave it "" to send this
 ## machine's LAN IP (a public room server may substitute the caller's public IP).
 func host_with_room_code(port: int = DEFAULT_PORT, advertised_address: String = "") -> Error:
-	_advertised_address = advertised_address.strip_edges()
-	var err: Error = host_game(port)
+	var err: Error = host_game(port, advertised_address)
 	if err != OK:
 		return err
 	var address: String = _get_best_advertised_address()
@@ -219,33 +293,37 @@ func host_with_room_code(port: int = DEFAULT_PORT, advertised_address: String = 
 	return OK
 
 
-## v0.2.0: build the metadata dictionary sent to the matchmaker on room registration and heartbeat.
+## v0.2.1: single typed metadata dictionary sent to the matchmaker on room registration and heartbeat.
 func build_room_metadata() -> Dictionary:
 	var internet_ok: bool = upnp_internet_ready or (is_dedicated_server and not _advertised_address.is_empty())
-	return {
+	var best_addr: String = _get_best_advertised_address()
+	var public_ip: String = upnp_external_ip if upnp_external_ip != "" else _advertised_address
+	var meta: Dictionary = {
 		"host_name": _get_host_display_name(),
+		"address": best_addr,
+		"lan_ip": get_local_lan_address(),
 		"map_id": GameConfig.selected_map_id,
 		"game_mode": game_mode,
 		"bot_difficulty": bot_difficulty,
 		"players": players.size(),
-		"max_players": MAX_PLAYERS,
+		"max_players": get_max_players(),
 		"public": is_public_room,
 		"is_dedicated": is_dedicated_server,
 		"internet_ready": internet_ok,
+		"state": get_match_state_name(),
+		"joinable": is_joinable(),
 	}
+	if public_ip != "":
+		meta["public_ip"] = public_ip
+	return meta
 
 
-## v0.2.0: request the active public server list from the matchmaker (safe pre-Track-A merge).
+## v0.2.0: request the active public server list from the matchmaker.
 func fetch_public_servers() -> void:
-	if room_client == null or not room_client.has_method("list_public_rooms"):
+	if room_client == null:
 		public_servers_updated.emit([])
 		return
-	var info: Dictionary = _get_room_client_method_info("list_public_rooms")
-	var arg_list: Array = info.get("args", [])
-	if arg_list.size() >= 1:
-		room_client.call("list_public_rooms", GameConfig.room_server_url)
-	else:
-		room_client.call("list_public_rooms")
+	room_client.list_public_rooms(GameConfig.room_server_url)
 
 
 ## v0.2.0: push updated room metadata (public flag, player count, map, UPnP status) to the matchmaker.
@@ -320,14 +398,35 @@ func leave_game() -> void:
 func start_multiplayer_match() -> void:
 	if not is_multiplayer_active() or not multiplayer.is_server():
 		return
+	if match_state != MatchState.LOBBY:
+		return
+	if _dedicated_recycle_timer != null:
+		_dedicated_recycle_timer.stop()
 	# Late joiners would arrive mid-match with no spawn logic yet, so close the doors.
 	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if enet != null:
 		enet.refuse_new_connections = true
+	_set_match_state(MatchState.LOADING)
 	var target_scene: String = MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
 	# Make sure everyone has the final roster + bot + map + mode settings before the scene loads.
 	_broadcast_roster()
 	_rpc_load_arena.rpc(target_scene, game_mode, friendly_fire, bot_difficulty)
+
+
+## Dedicated server only: cleanly reset back to LOBBY and re-open ENet admission so the
+## next match can start without restarting the server process.
+func recycle_dedicated_lobby() -> void:
+	if not is_dedicated_server or not is_multiplayer_active() or not multiplayer.is_server():
+		return
+	if _dedicated_recycle_timer != null:
+		_dedicated_recycle_timer.stop()
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet != null:
+		enet.refuse_new_connections = false
+	_set_match_state(MatchState.LOBBY)
+	_rpc_return_to_lobby.rpc()
+	_broadcast_roster()
+	print("[BioMech War] Dedicated server recycled to LOBBY (accepting new connections).")
 
 
 ## Re-send our profile after the player edits Callsign / Man-Woman / Skin / Primary
@@ -460,6 +559,8 @@ func _rpc_register_player(profile: Dictionary) -> void:
 	if sender_id <= 0:
 		return
 	var is_new_peer: bool = not players.has(sender_id)
+	if is_new_peer and players.size() >= get_max_players():
+		return
 	var clean: Dictionary = _sanitize_profile(profile, sender_id)
 	if game_mode == GameConfig.MODE_COOP:
 		# v0.1.8 Co-op: every operator fights on the Resistance side.
@@ -524,6 +625,19 @@ func _rpc_load_arena(scene_path: String = "", mode_id: String = "ffa", ff_enable
 	var target_scene: String = scene_path if scene_path != "" else MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
 	# Deferred so we don't swap scenes in the middle of processing network packets.
 	get_tree().call_deferred("change_scene_to_file", target_scene)
+	if multiplayer.is_server():
+		call_deferred("_confirm_arena_loaded")
+
+
+## Server -> Everyone: return from the arena back to the lobby/menu while staying connected.
+@rpc("authority", "call_local", "reliable")
+func _rpc_return_to_lobby() -> void:
+	if get_tree() == null:
+		return
+	get_tree().paused = false
+	var current: Node = get_tree().current_scene
+	if current != null and current.scene_file_path != MENU_SCENE:
+		get_tree().call_deferred("change_scene_to_file", MENU_SCENE)
 
 
 # ---------------------------------------------------------------------------
@@ -539,8 +653,13 @@ func _on_peer_connected(_id: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	if not multiplayer.is_server():
 		return
-	if players.erase(id):
+	var removed: bool = players.erase(id)
+	if removed:
 		_broadcast_roster()
+	# Dedicated server: if the last player left during a match or post-match, recycle immediately.
+	if is_dedicated_server and players.is_empty() and match_state != MatchState.LOBBY:
+		print("[BioMech War] All players disconnected — recycling dedicated server to LOBBY.")
+		recycle_dedicated_lobby()
 
 
 ## Client only: the handshake with the host completed.
@@ -628,14 +747,53 @@ func _on_upnp_finished(success: bool, external_ip: String, status_message: Strin
 
 	# Immediately refresh room registration / heartbeat with the updated external IP and metadata.
 	if GameConfig.active_room_code != "":
-		if room_client != null and room_client.has_method("heartbeat_room"):
+		if room_client != null:
 			_send_room_heartbeat()
-		elif upnp_internet_ready and upnp_external_ip != "":
-			_room_request = RoomRequest.HOSTING
-			_register_room_with_metadata(_get_host_display_name(), upnp_external_ip, _hosted_port)
 
 
 func _on_heartbeat_timeout() -> void:
+	refresh_room_listing()
+
+
+func _on_dedicated_recycle_timeout() -> void:
+	if is_dedicated_server and match_state == MatchState.POST_MATCH:
+		recycle_dedicated_lobby()
+
+
+func _on_match_ended(_winner_name: String, _player_won: bool) -> void:
+	if not is_multiplayer_active() or not multiplayer.is_server():
+		return
+	if match_state == MatchState.LOBBY:
+		return
+	_set_match_state(MatchState.POST_MATCH)
+	if is_dedicated_server:
+		if players.is_empty() or dedicated_post_match_delay <= 0.0:
+			recycle_dedicated_lobby()
+		elif _dedicated_recycle_timer != null:
+			print("[BioMech War] Match finished — recycling dedicated server to LOBBY in %.1fs." % dedicated_post_match_delay)
+			_dedicated_recycle_timer.start(dedicated_post_match_delay)
+
+
+func _on_match_activity_timer(_time_left: float) -> void:
+	if match_state == MatchState.LOADING and is_multiplayer_active() and multiplayer.is_server():
+		_set_match_state(MatchState.PLAYING)
+
+
+func _on_match_activity_scoreboard() -> void:
+	if match_state == MatchState.LOADING and is_multiplayer_active() and multiplayer.is_server():
+		_set_match_state(MatchState.PLAYING)
+
+
+func _confirm_arena_loaded() -> void:
+	if match_state == MatchState.LOADING and is_multiplayer_active() and multiplayer.is_server():
+		_set_match_state(MatchState.PLAYING)
+
+
+func _set_match_state(new_state: MatchState) -> void:
+	if match_state == new_state:
+		return
+	match_state = new_state
+	match_state_changed.emit(match_state)
 	refresh_room_listing()
 
 
@@ -767,6 +925,8 @@ func _parse_dedicated_server_args() -> void:
 func _maybe_auto_start_dedicated() -> void:
 	if not is_dedicated_server or _dedicated_start_players <= 0:
 		return
+	if match_state != MatchState.LOBBY:
+		return
 	if players.size() < _dedicated_start_players:
 		return
 	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
@@ -790,6 +950,8 @@ func _reset_peer() -> void:
 	GameConfig.active_room_code = ""
 	if _heartbeat_timer != null:
 		_heartbeat_timer.stop()
+	if _dedicated_recycle_timer != null:
+		_dedicated_recycle_timer.stop()
 	if _room_request == RoomRequest.HOSTING:
 		_room_request = RoomRequest.NONE
 
@@ -800,6 +962,7 @@ func _reset_peer() -> void:
 	upnp_internet_ready = false
 	upnp_status_text = "LAN / DIRECT"
 	_advertised_address = ""
+	match_state = MatchState.LOBBY
 
 	if is_multiplayer_active():
 		multiplayer.multiplayer_peer.close()
@@ -829,79 +992,21 @@ func _get_best_advertised_address() -> String:
 	return get_local_lan_address()
 
 
-## v0.2.0: inspect a RoomCodeClient method signature safely so calls work both before and
-## after Track A merges extended RoomCodeClient methods.
-func _get_room_client_method_info(method_name: String) -> Dictionary:
-	if room_client == null:
-		return {}
-	for raw_info in room_client.get_method_list():
-		if raw_info is Dictionary:
-			var info: Dictionary = raw_info as Dictionary
-			if str(info.get("name", "")) == method_name:
-				return info
-	return {}
-
-
-## v0.2.0: call RoomCodeClient.register_room or create_room with metadata when supported.
+## v0.2.1: register the hosted room using the single typed RoomCodeClient contract.
 func _register_room_with_metadata(host_name: String, address: String, port: int) -> void:
 	if room_client == null:
 		return
 	var metadata: Dictionary = build_room_metadata()
-	if room_client.has_method("register_room"):
-		var reg_info: Dictionary = _get_room_client_method_info("register_room")
-		var reg_args: Array = reg_info.get("args", [])
-		if reg_args.size() >= 5:
-			room_client.call("register_room", GameConfig.room_server_url, host_name, address, port, metadata)
-		elif reg_args.size() == 4:
-			room_client.call("register_room", GameConfig.room_server_url, host_name, address, port)
-		elif reg_args.size() == 3:
-			room_client.call("register_room", address, port, metadata)
-		return
-	var create_info: Dictionary = _get_room_client_method_info("create_room")
-	var create_args: Array = create_info.get("args", [])
-	if create_args.size() >= 5:
-		room_client.call("create_room", GameConfig.room_server_url, host_name, address, port, metadata)
-	else:
-		room_client.create_room(GameConfig.room_server_url, host_name, address, port)
+	room_client.register_room(GameConfig.room_server_url, host_name, address, port, metadata)
 
 
-## v0.2.0: send a room heartbeat with updated metadata + external IP if RoomCodeClient supports it.
+## v0.2.1: send a room heartbeat using the single typed RoomCodeClient contract.
+## Includes `address` (explicit or UPnP external IP) plus match `state` and `joinable`.
 func _send_room_heartbeat() -> void:
 	if room_client == null or GameConfig.active_room_code == "":
 		return
-	if not room_client.has_method("heartbeat_room"):
-		return
 	var metadata: Dictionary = build_room_metadata()
-	var best_addr: String = _get_best_advertised_address()
-	if upnp_external_ip != "":
-		metadata["address"] = upnp_external_ip
-	var hb_info: Dictionary = _get_room_client_method_info("heartbeat_room")
-	var hb_args: Array = hb_info.get("args", [])
-	var arg_count: int = hb_args.size()
-	if arg_count >= 5:
-		room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code, best_addr, _hosted_port, metadata)
-	elif arg_count == 4:
-		var arg2_name: String = ""
-		if hb_args[2] is Dictionary:
-			var arg2_dict: Dictionary = hb_args[2] as Dictionary
-			arg2_name = str(arg2_dict.get("name", ""))
-		if arg2_name.contains("addr") or arg2_name.contains("ip"):
-			room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code, best_addr, metadata)
-		else:
-			room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code, _hosted_port, metadata)
-	elif arg_count == 3:
-		room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code, metadata)
-	elif arg_count == 2:
-		var arg0_name: String = ""
-		if hb_args[0] is Dictionary:
-			var arg0_dict: Dictionary = hb_args[0] as Dictionary
-			arg0_name = str(arg0_dict.get("name", ""))
-		if arg0_name.contains("url") or arg0_name.contains("server"):
-			room_client.call("heartbeat_room", GameConfig.room_server_url, GameConfig.active_room_code)
-		else:
-			room_client.call("heartbeat_room", GameConfig.active_room_code, metadata)
-	elif arg_count == 1:
-		room_client.call("heartbeat_room", metadata)
+	room_client.heartbeat_room(GameConfig.room_server_url, GameConfig.active_room_code, metadata)
 
 
 ## Snapshot of this machine's choices from GameConfig.

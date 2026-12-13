@@ -46,13 +46,17 @@ enum RequestKind { CREATE, RESOLVE, DELETE, HEARTBEAT, LIST }
 
 ## Optional room metadata keys forwarded to the server (anything else is ignored).
 const METADATA_KEYS: Array[String] = [
-	"host_name", "map_id", "game_mode", "bot_difficulty", "players", "max_players",
-	"public", "is_dedicated", "internet_ready", "lan_ip", "public_ip", "host",
+	"host_name", "address", "map_id", "game_mode", "bot_difficulty", "players", "max_players",
+	"public", "is_dedicated", "internet_ready", "state", "joinable", "lan_ip", "public_ip", "host",
 ]
 
 ## Only one directory request at a time; extra list_public_rooms() calls while one is in
 ## flight are ignored (its rooms_listed will answer them all).
 var _list_in_flight: bool = false
+
+## Private per-room management tokens issued on POST /rooms (normalized code -> host_token).
+## Required as `Authorization: Bearer <token>` on heartbeat and delete mutations.
+var _host_tokens: Dictionary = {}
 
 
 # ---------------------------------------------------------------------------
@@ -60,16 +64,11 @@ var _list_in_flight: bool = false
 # ---------------------------------------------------------------------------
 
 ## Register a room on the server. Emits room_created or room_error.
-## `metadata` (optional) may carry host_name, map_id, game_mode, bot_difficulty, players,
-## max_players, public, is_dedicated, internet_ready (see METADATA_KEYS).
+## `metadata` (optional) may carry host_name, address, map_id, game_mode, bot_difficulty,
+## players, max_players, public, is_dedicated, internet_ready, state, joinable (see METADATA_KEYS).
 func create_room(server_url: String, host_name: String, address: String, port: int,
 		metadata: Dictionary = {}) -> void:
-	var body: Dictionary = {
-		"host_name": host_name,
-		"address": address,
-		"port": port,
-	}
-	_merge_metadata(body, metadata)
+	var body: Dictionary = build_registration_payload(host_name, address, port, metadata)
 	_send(RequestKind.CREATE, _base_url(server_url) + "/rooms", HTTPClient.METHOD_POST, JSON.stringify(body), "")
 
 
@@ -80,17 +79,19 @@ func register_room(server_url: String, host_name: String, address: String, port:
 
 
 ## Keep a hosted room alive (the server forgets rooms after 30 minutes without one) and
-## optionally update its metadata, e.g. {"players": 3, "map_id": "foundry"}.
+## optionally update its metadata, e.g. {"players": 3, "map_id": "foundry", "address": "203.0.113.5"}.
 ## Emits room_heartbeat_ok or request_failed.
-func heartbeat_room(server_url: String, code: String, metadata: Dictionary = {}) -> void:
+func heartbeat_room(server_url: String, code: String, metadata: Dictionary = {}, host_token: String = "") -> void:
 	var clean: String = normalize_code(code)
 	if clean == "":
 		request_failed.emit("Cannot send a heartbeat without a room code.")
 		return
-	var body: Dictionary = {}
-	_merge_metadata(body, metadata)
+	var token: String = host_token.strip_edges()
+	if token == "":
+		token = get_host_token(clean)
+	var body: Dictionary = build_heartbeat_payload(metadata)
 	_send(RequestKind.HEARTBEAT, _base_url(server_url) + "/rooms/" + clean.uri_encode() + "/heartbeat",
-			HTTPClient.METHOD_POST, JSON.stringify(body), clean)
+			HTTPClient.METHOD_POST, JSON.stringify(body), clean, token)
 
 
 ## Fetch the public server directory. Emits rooms_listed(rooms) or request_failed(err).
@@ -114,11 +115,56 @@ func resolve_room(server_url: String, code: String) -> void:
 
 ## Remove a room (host leaving). Fire-and-forget: failures are only printed, never emitted,
 ## because the room expires on the server by itself anyway.
-func delete_room(server_url: String, code: String) -> void:
+func delete_room(server_url: String, code: String, host_token: String = "") -> void:
 	var clean: String = normalize_code(code)
 	if not is_valid_code(clean):
 		return
-	_send(RequestKind.DELETE, _base_url(server_url) + "/rooms/" + clean.uri_encode(), HTTPClient.METHOD_DELETE, "", clean)
+	var token: String = host_token.strip_edges()
+	if token == "":
+		token = get_host_token(clean)
+	_host_tokens.erase(clean)
+	_send(RequestKind.DELETE, _base_url(server_url) + "/rooms/" + clean.uri_encode(),
+			HTTPClient.METHOD_DELETE, "", clean, token)
+
+
+## Returns the stored host management token for `code`, or "" if unknown.
+func get_host_token(code: String) -> String:
+	var clean: String = normalize_code(code)
+	if clean == "":
+		return ""
+	return str(_host_tokens.get(clean, ""))
+
+
+## Clears the stored host management token for `code`.
+func clear_host_token(code: String) -> void:
+	var clean: String = normalize_code(code)
+	if clean != "":
+		_host_tokens.erase(clean)
+
+
+## Single clean typed registration payload builder shared by create_room / register_room.
+func build_registration_payload(host_name: String, address: String, port: int,
+		metadata: Dictionary = {}) -> Dictionary:
+	var body: Dictionary = {}
+	_merge_metadata(body, metadata)
+	if host_name.strip_edges() != "":
+		body["host_name"] = host_name.strip_edges()
+	elif not body.has("host_name"):
+		body["host_name"] = host_name
+	var clean_addr: String = address.strip_edges()
+	if clean_addr != "":
+		body["address"] = clean_addr
+	elif not body.has("address"):
+		body["address"] = ""
+	body["port"] = port
+	return body
+
+
+## Single clean typed heartbeat payload builder (keeps allowlisted keys including `address`).
+func build_heartbeat_payload(metadata: Dictionary = {}) -> Dictionary:
+	var body: Dictionary = {}
+	_merge_metadata(body, metadata)
+	return body
 
 
 ## "  s7-4829 " -> "S7-4829", and a bare "4829" -> "S7-4829".
@@ -148,7 +194,13 @@ static func is_valid_code(code: String) -> bool:
 ## Copies the known metadata keys from `metadata` into the JSON `body`.
 func _merge_metadata(body: Dictionary, metadata: Dictionary) -> void:
 	for key: String in METADATA_KEYS:
-		if metadata.has(key):
+		if not metadata.has(key):
+			continue
+		if key == "address" or key == "host":
+			var addr: String = str(metadata[key]).strip_edges()
+			if addr != "":
+				body[key] = addr
+		else:
 			body[key] = metadata[key]
 
 ## Strips spaces and a trailing "/" so "http://host:8787/" + "/rooms" stays clean.
@@ -159,7 +211,8 @@ func _base_url(server_url: String) -> String:
 	return url
 
 
-func _send(kind: RequestKind, url: String, method: HTTPClient.Method, body: String, code: String) -> void:
+func _send(kind: RequestKind, url: String, method: HTTPClient.Method, body: String, code: String,
+		host_token: String = "") -> void:
 	if not (url.begins_with("http://") or url.begins_with("https://")):
 		_fail(kind, "Room server URL must start with http:// or https:// (got \"%s\")." % url)
 		return
@@ -174,6 +227,8 @@ func _send(kind: RequestKind, url: String, method: HTTPClient.Method, body: Stri
 	var headers: PackedStringArray = PackedStringArray(["Accept: application/json"])
 	if body != "":
 		headers.append("Content-Type: application/json")
+	if host_token != "":
+		headers.append("Authorization: Bearer " + host_token)
 	var err: Error = http.request(url, headers, method, body)
 	if err != OK:
 		http.queue_free()
@@ -240,6 +295,9 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 
 	match kind:
 		RequestKind.CREATE:
+			var issued_token: String = str(data.get("host_token", "")).strip_edges()
+			if issued_token != "":
+				_host_tokens[normalize_code(reply_code)] = issued_token
 			room_created.emit(reply_code, address, port)
 		RequestKind.RESOLVE:
 			room_resolved.emit(reply_code, address, port, str(data.get("host_name", "HOST")))
