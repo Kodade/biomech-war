@@ -32,6 +32,11 @@ signal room_code_ready(code: String)
 ## Milestone 6: a room-code request failed (server offline, unknown code, ...).
 ## When hosting, the LAN match keeps running — only the code is missing.
 signal room_code_failed(reason: String)
+## v0.3.2 (Finding #5): the room server reported our advertised room code as gone (a
+## heartbeat came back 404 / expired). GameConfig.active_room_code has already been
+## cleared so no UI keeps advertising the dead code; `reregistering` is true when a fresh
+## code has been requested (room_code_ready / room_code_failed will follow).
+signal room_code_expired(old_code: String, reregistering: bool)
 ## v0.2.0: fired when UPnP NAT port mapping status changes (checking / internet ready / LAN only).
 signal upnp_status_changed(status_text: String, internet_ready: bool)
 ## v0.2.0: fired when the public server browser list arrives from the matchmaker.
@@ -118,6 +123,19 @@ var _dedicated_start_players: int = 0
 enum RoomRequest { NONE, HOSTING, JOINING }
 var _room_request: RoomRequest = RoomRequest.NONE
 
+## v0.3.2 (Finding #9): every join-by-code lookup gets a monotonically increasing id. Only
+## the reply for the LATEST lookup (matched by its normalized code) may call join_game();
+## replies for older, overlapping lookups are ignored. RoomCodeClient replies do not echo
+## a request id, so the latest code is the correlation key and an in-flight counter tells
+## us when an un-attributable error must be reported as the latest lookup's failure.
+var _room_lookup_id: int = 0
+var _room_lookup_code: String = ""
+var _room_lookups_in_flight: int = 0
+var _room_lookup_deferred_error: String = ""
+## Safety net: a held lookup error is reported after this long even if the in-flight
+## count never reaches zero (e.g. a cancelled lookup's reply arrived while HOSTING).
+var _room_lookup_error_timer: Timer = null
+
 
 func _ready() -> void:
 	# Start in a clean offline state so is_multiplayer_active() is false for Solo play.
@@ -141,6 +159,8 @@ func _ready() -> void:
 	room_client.room_error.connect(_on_room_error)
 	if room_client.has_signal("rooms_listed"):
 		room_client.connect("rooms_listed", _on_rooms_listed)
+	if room_client.has_signal("request_failed"):
+		room_client.connect("request_failed", _on_room_request_failed)
 
 	# v0.2.0: async UPnP helper + periodic room heartbeat timer (node-owned, no lambdas).
 	upnp_helper = UpnpHelperScript.new()
@@ -160,6 +180,12 @@ func _ready() -> void:
 	_dedicated_recycle_timer.one_shot = true
 	_dedicated_recycle_timer.timeout.connect(_on_dedicated_recycle_timeout)
 	add_child(_dedicated_recycle_timer)
+
+	_room_lookup_error_timer = Timer.new()
+	_room_lookup_error_timer.name = "RoomLookupErrorTimer"
+	_room_lookup_error_timer.one_shot = true
+	_room_lookup_error_timer.timeout.connect(_on_room_lookup_error_timeout)
+	add_child(_room_lookup_error_timer)
 
 	_dedicated_autostart_timer = Timer.new()
 	_dedicated_autostart_timer.name = "DedicatedAutoStartTimer"
@@ -355,9 +381,40 @@ func refresh_room_listing() -> void:
 ## Milestone 6: look up `code` on the room server, then join_game() the address it returns.
 ## Results arrive via connection_succeeded / connection_failed (or room_code_failed if the
 ## code could not be resolved).
-func join_by_room_code(code: String) -> void:
+## v0.3.2 (Finding #9): returns this lookup's id. A newer call supersedes every older one.
+func join_by_room_code(code: String) -> int:
+	_room_lookup_id += 1
+	_room_lookup_code = RoomCodeClientScript.normalize_code(code)
+	_room_lookup_deferred_error = ""
+	if not RoomCodeClientScript.is_valid_code(_room_lookup_code):
+		# Fail right here (no HTTP request) so the in-flight counter stays exact.
+		_room_request = RoomRequest.NONE
+		room_code_failed.emit("\"%s\" is not a valid room code. Codes look like S7-4829." % code.strip_edges())
+		return _room_lookup_id
 	_room_request = RoomRequest.JOINING
+	_room_lookups_in_flight += 1
 	room_client.resolve_room(GameConfig.room_server_url, code)
+	return _room_lookup_id
+
+
+## v0.3.2 (Finding #9): id of the most recent join-by-code lookup (0 = none yet).
+func get_room_lookup_id() -> int:
+	return _room_lookup_id
+
+
+## v0.3.2 (Finding #9): true while `lookup_id` is the latest lookup and still pending.
+func is_room_lookup_pending(lookup_id: int) -> bool:
+	return lookup_id == _room_lookup_id and _room_request == RoomRequest.JOINING
+
+
+## Cancel any pending join-by-code lookup so a late reply can never call join_game().
+## Bumps the lookup id so even replies for the same code are treated as stale.
+func cancel_room_lookup() -> void:
+	_room_lookup_id += 1
+	_room_lookup_code = ""
+	_room_lookup_deferred_error = ""
+	if _room_request == RoomRequest.JOINING:
+		_room_request = RoomRequest.NONE
 
 
 ## Best-guess LAN IPv4 for this machine, preferring home-router ranges (192.168.x.x),
@@ -440,8 +497,15 @@ func recycle_dedicated_lobby() -> void:
 	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if enet != null:
 		enet.refuse_new_connections = false
+	# v0.3.2 (Finding #8): actually end the previous match on the server. Without this the
+	# MatchManager clock kept ticking (and could even broadcast _rpc_end_match into the new
+	# lobby) whenever the last player left mid-match, and the arena scene stayed loaded.
+	_stop_server_match()
 	_set_match_state(MatchState.LOBBY)
-	_rpc_return_to_lobby.rpc()
+	# Remote peers return to the lobby via RPC; the server unloaded its own arena above
+	# (rpc() with call_local would queue a second, redundant scene change here).
+	for peer_id in multiplayer.get_peers():
+		_rpc_return_to_lobby.rpc_id(peer_id)
 	_broadcast_roster()
 	print("[BioMech War] Dedicated server recycled to LOBBY (accepting new connections).")
 	# v0.3.1 (Finding #6): players who stayed connected never re-register, so nothing used
@@ -451,6 +515,22 @@ func recycle_dedicated_lobby() -> void:
 	if _dedicated_start_players > 0 and players.size() >= _dedicated_start_players:
 		print("[BioMech War] %d player(s) still connected - next match in %.0fs." % [players.size(), DEDICATED_LOBBY_COUNTDOWN])
 	_ensure_dedicated_autostart_poll()
+
+
+## v0.3.2 (Finding #8): server-side teardown of the finished / abandoned match: stop the
+## MatchManager clock, unpause, and unload the arena back to the lobby (menu) scene so
+## bots, wave directors and projectiles from the old match stop ticking.
+func _stop_server_match() -> void:
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("stop_match"):
+		mm.stop_match()
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+	tree.paused = false
+	var current: Node = tree.current_scene
+	if current == null or current.scene_file_path != MENU_SCENE:
+		tree.call_deferred("change_scene_to_file", MENU_SCENE)
 
 
 ## Re-send our profile after the player edits Callsign / Man-Woman / Skin / Primary
@@ -759,9 +839,17 @@ func _on_room_created(code: String, address: String, port: int) -> void:
 
 
 func _on_room_resolved(code: String, address: String, port: int, host_name: String) -> void:
+	_room_lookups_in_flight = maxi(0, _room_lookups_in_flight - 1)
 	if _room_request != RoomRequest.JOINING:
 		return  # Stale reply (e.g. the player started hosting meanwhile).
+	# v0.3.2 (Finding #9): an older overlapping lookup answered — never join its session.
+	if RoomCodeClientScript.normalize_code(code) != _room_lookup_code:
+		print("[BioMech War] Ignoring stale room lookup reply for %s (latest lookup is %s)." % [
+			code, _room_lookup_code])
+		_flush_deferred_lookup_error()
+		return
 	_room_request = RoomRequest.NONE
+	_room_lookup_deferred_error = ""
 	print("[BioMech War] Room %s -> %s:%d (host %s)" % [code, address, port, host_name])
 	var err: Error = join_game(address, port)
 	if err != OK:
@@ -770,12 +858,71 @@ func _on_room_resolved(code: String, address: String, port: int, host_name: Stri
 
 
 func _on_room_error(message: String) -> void:
-	if _room_request == RoomRequest.NONE:
+	# While HOSTING the error belongs to the room registration; otherwise it is a lookup
+	# reply (current or cancelled), so it leaves the in-flight count either way.
+	if _room_request != RoomRequest.HOSTING:
+		_room_lookups_in_flight = maxi(0, _room_lookups_in_flight - 1)
+	if _room_request == RoomRequest.JOINING:
+		# v0.3.2 (Finding #9): RoomCodeClient errors do not say which lookup failed. If
+		# other lookups are still in flight and the message does not name the latest code,
+		# hold it: the latest lookup may still resolve. It is reported once nothing is left.
+		var names_latest: bool = _room_lookup_code != "" and message.contains(_room_lookup_code)
+		if _room_lookups_in_flight > 0 and not names_latest:
+			_room_lookup_deferred_error = message
+			if _room_lookup_error_timer != null:
+				_room_lookup_error_timer.start(RoomCodeClientScript.REQUEST_TIMEOUT + 2.0)
+			return
+	elif _room_request == RoomRequest.NONE:
 		return
 	_room_request = RoomRequest.NONE
+	_room_lookup_deferred_error = ""
 	if is_dedicated_server:
 		print("[BioMech War] Room code unavailable: %s  (LAN / direct-IP join still works)" % message)
 	room_code_failed.emit(message)
+
+
+## v0.3.2 (Finding #9): every lookup has answered but none of them was the latest one's
+## success — report the held error as the latest lookup's failure.
+func _on_room_lookup_error_timeout() -> void:
+	_room_lookups_in_flight = 0
+	_flush_deferred_lookup_error()
+
+
+func _flush_deferred_lookup_error() -> void:
+	if _room_lookups_in_flight > 0 or _room_request != RoomRequest.JOINING:
+		return
+	var message: String = _room_lookup_deferred_error
+	if message == "":
+		return
+	_room_lookup_deferred_error = ""
+	_room_request = RoomRequest.NONE
+	room_code_failed.emit(message)
+
+
+## v0.3.2 (Finding #5): background heartbeat / directory failures. A heartbeat 404 means
+## the room server already forgot our code (TTL lapsed while the host was asleep, KV
+## eviction, server redeploy...). Stop advertising it and try to register a fresh one.
+func _on_room_request_failed(message: String) -> void:
+	var code: String = GameConfig.active_room_code
+	if code == "" or not message.contains("(heartbeat 404)") or not message.contains(code):
+		return
+	_handle_room_code_expired(code)
+
+
+func _handle_room_code_expired(code: String) -> void:
+	GameConfig.active_room_code = ""
+	if _heartbeat_timer != null:
+		_heartbeat_timer.stop()
+	if room_client != null and room_client.has_method("clear_host_token"):
+		room_client.clear_host_token(code)
+	var still_hosting: bool = is_multiplayer_active() and multiplayer.is_server()
+	var reregistering: bool = still_hosting and _room_request == RoomRequest.NONE
+	print("[BioMech War] Room code %s expired on the room server%s." % [
+		code, " - requesting a fresh code" if reregistering else ""])
+	if reregistering:
+		_room_request = RoomRequest.HOSTING
+		_register_room_with_metadata(_get_host_display_name(), _get_best_advertised_address(), _hosted_port)
+	room_code_expired.emit(code, reregistering)
 
 
 func _on_rooms_listed(rooms: Array) -> void:
