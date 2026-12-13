@@ -9,6 +9,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Planned
 - **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
 
+## [0.2.1] - 2026-12-13
+
+### Fixed
+- **Multiplayer Co-op Wave Replication & Squad Lives (#5)**:
+  - Host now reliably replicates wave bot spawns, state updates, and despawns to all connected clients (eliminating `Node not found` RPC errors).
+  - Non-host client deaths now atomically deduct shared squad lives on the host and replicate the respawn/defeat outcome to all peers.
+- **Host-Authoritative Combat, Scoring & Stable Entity IDs (#5)**:
+  - Restricted combat resolution, scoring, and match-end RPCs to host authority so clients cannot spoof damage, kills, or match outcomes.
+  - Replaced callsign-based scoreboard keys with stable peer/entity IDs and automatic visual disambiguation for duplicate callsigns (e.g. `OPERATOR #2`).
+- **Zero-Config Public Address, Room Ownership Auth & Dedicated Lifecycle (#3)**:
+  - Preserved explicit and UPnP-discovered public addresses across `_reset_peer()` and heartbeat metadata allowlists.
+  - Enforced private `host_token` ownership on room heartbeats/updates/deletes, request size caps, and per-IP registration quotas across both `relay-server/server.js` and `relay-server/worker.js`.
+  - Added explicit dedicated-server match states (`LOBBY` / `LOADING` / `PLAYING` / `POST_MATCH`), automatic post-match lobby recycling, and full 8-player dedicated capacity.
+- **Headshot Hit-Regions, Pickup Collision Layers & Honest Hitmarkers (#4)**:
+  - Separated movement collision from dedicated headshot/body damage regions so horizontal headshots register reliably across all player cosmetics and bot tiers.
+  - Moved pickups onto a dedicated non-combat collision layer (disabled while respawning) so inactive pickups never intercept bullets, made pickup claims host-authoritative, and tied hitmarkers to accepted damage.
+- **720p Menu Layout, Browser Error Recovery & 8+ Player Spawns (#2)**:
+  - Added a scrollable selector panel with a sticky Deploy/Settings footer and initial keyboard/controller focus so the Start Menu fits cleanly at `1280×720` across all modes.
+  - Fixed Public Server Browser error/timeout handling so Refresh always recovers cleanly.
+  - Expanded all four arenas (`Sector 7 Ruins`, `Bio Vault`, `Deadlock Bridge`, `Foundry 09`) to 10 distinct validated spawn points.
+- **macOS `.app` Notarization & Stapling (#1)**:
+  - Desktop release workflow now notarizes, staples, and validates `BioMech War.app` before DMG packaging and fails loudly if Apple notarization credentials are missing.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

@@ -83,7 +83,7 @@ const STATUS_OK := Color(0.45, 0.95, 0.6)
 const STATUS_AMBER := Color(1.0, 0.74, 0.28)
 const STATUS_ERROR := Color(1.0, 0.4, 0.35)
 ## v0.2.0 menu version badge (matches release tag even before Track A bumps GameConfig).
-const MENU_VERSION_BADGE: String = "v0.2.0"
+const MENU_VERSION_BADGE: String = "v0.2.1"
 
 var _subtitle_label: Label
 var _gender_btn: OptionButton
