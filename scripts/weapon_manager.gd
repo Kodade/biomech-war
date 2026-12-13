@@ -252,6 +252,8 @@ var _cooldown: float = 0.0
 var _reloading: bool = false
 var _reload_remaining: float = 0.0
 var _viewmodel_root: Node3D
+var _shot_pool: FxManagerScript.ShotPool
+var _port: Node3D
 var _active_muzzle: Node3D = null
 var _previous_view := Basis.IDENTITY
 var _view_lag := Vector3.ZERO
@@ -299,6 +301,9 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	_viewmodel_root = Node3D.new()
 	_viewmodel_root.name = "ViewmodelRoot"
 	add_child(_viewmodel_root)
+
+	_shot_pool = FxManagerScript.ShotPool.new()
+	add_child(_shot_pool)
 
 	# Muzzle flash light attached to the weapon rig (flashes briefly on hitscan fire)
 	_muzzle_light = OmniLight3D.new()
@@ -593,6 +598,7 @@ func _fire_once(w: Dictionary) -> void:
 					am.broadcast_gunshot_3d(w["name"], muzzle_pos)
 			_fire_shotgun(w)
 		"rocket":
+			_trigger_muzzle_flash()
 			if am != null:
 				am.play_gunshot(w["name"])
 				if am.has_method("broadcast_gunshot_3d"):
@@ -637,6 +643,7 @@ func _fire_plasma(w: Dictionary) -> void:
 		am.play_gunshot(w["name"])
 		if am.has_method("broadcast_gunshot_3d"):
 			am.broadcast_gunshot_3d(w["name"], _get_muzzle_world_position())
+	_trigger_muzzle_flash()
 	_spawn_plasma_bolt(w)
 
 	if float(w["heat"]) >= 100.0:
@@ -752,6 +759,12 @@ func _trigger_muzzle_flash() -> void:
 	if _muzzle_light == null:
 		return
 	_sync_muzzle_light_position()
+	var id: String = weapons[current_slot]["model_id"]
+	_muzzle_light.light_color = Color(0.24, 0.85, 1.0) if id == "plasma_rifle" else Color(1.0, 0.78, 0.35)
+	if _shot_pool != null and is_inside_tree():
+		var port := _port.global_position if is_instance_valid(_port) else to_global(Vector3(0.03, 0.02, 0))
+		var floor_y := owner_player.global_position.y if is_instance_valid(owner_player) else global_position.y - 1.4
+		_shot_pool.emit_shot(id, _get_muzzle_world_position(), port, global_basis, floor_y)
 	_muzzle_light.visible = true
 	_muzzle_light.light_energy = 13.0
 	_muzzle_flash_timer = 0.05
@@ -1073,6 +1086,10 @@ func _refresh_viewmodel() -> void:
 	var model_id: String = w["model_id"]
 	var model: Node3D = WeaponModelsScript.build_weapon_model(model_id)
 	_viewmodel_root.add_child(model)
+	_port = model.find_child("CaseExit", true, false) as Node3D
+	# Player creates FPSleeves just after setup. Keep its scope/death visibility
+	# logic intact by toggling only the two legacy arm children.
+	_sync_sleeves.call_deferred()
 
 	# Locate the model's "Muzzle" Marker3D (also accepts Node3D empties from .glb overrides)
 	var muzzle_node := model.find_child("Muzzle", true, false)
@@ -1082,6 +1099,16 @@ func _refresh_viewmodel() -> void:
 	_hip_pos = w["hip_pos"]
 	_ads_pos = w["ads_pos"]
 	_sync_muzzle_light_position()
+
+
+func _sync_sleeves() -> void:
+	if not is_instance_valid(camera):
+		return
+	var sleeves := camera.get_node_or_null("FPSleeves")
+	if sleeves != null:
+		var use_legacy := _viewmodel_root.find_child("Gloves", true, false) == null
+		for arm in sleeves.get_children():
+			arm.visible = use_legacy
 
 
 func get_current_weapon_name() -> String:
