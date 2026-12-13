@@ -66,9 +66,23 @@ var gamepad_sensitivity: float = 2.6          # Right-stick look speed multiplie
 var gamepad_deadzone: float = 0.16            # Stick deadzone; smaller tilts are ignored (0.05 .. 0.35)
 var invert_y: bool = false                    # Invert vertical look (mouse + right stick)
 
+# v0.2.2 camera motion setting (edited in SETTINGS, saved by ProfileManager).
+# Scales every "feel" camera effect in player.gd: landing compression, sprint sway and the
+# directional damage nudge. 0.0 = rock-steady camera (motion-sensitive players), 1.0 = full.
+# It never changes aim, recoil, hitboxes or movement — purely presentation.
+const CAMERA_SHAKE_MIN: float = 0.0
+const CAMERA_SHAKE_MAX: float = 1.0
+var camera_shake_scale: float = 1.0           # 0.0 (off) .. 1.0 (full camera motion)
+
 
 func _ready() -> void:
 	_ensure_input_actions()
+
+
+## v0.2.2: the camera-motion multiplier, always clamped to 0.0 .. 1.0 (safe if a profile
+## file was hand-edited to something silly).
+func get_camera_shake_scale() -> float:
+	return clampf(camera_shake_scale, CAMERA_SHAKE_MIN, CAMERA_SHAKE_MAX)
 
 
 ## True while the current / upcoming match is Team Deathmatch.
@@ -197,9 +211,12 @@ func _ensure_input_actions() -> void:
 	_add_joy_button_action("reload", JOY_BUTTON_X)
 	_add_joy_button_action("scoreboard", JOY_BUTTON_BACK)
 	_add_joy_button_action("toggle_flashlight", JOY_BUTTON_DPAD_UP)
-	_add_joy_button_action("throw_frag", JOY_BUTTON_DPAD_RIGHT)
-	_add_joy_button_action("throw_flash", JOY_BUTTON_DPAD_LEFT)
-	_add_joy_button_action("throw_smoke", JOY_BUTTON_DPAD_DOWN)
+	# v0.2.2 (Bug #11): grenades bind to the SAME quick_* actions weapon_manager.gd reads,
+	# so the D-pad throws exactly like [G] / [Q] / [F] on the keyboard. (They used to bind to
+	# throw_* actions that nothing listened to, so controller grenades did nothing.)
+	_add_joy_button_action("quick_frag", JOY_BUTTON_DPAD_RIGHT)
+	_add_joy_button_action("quick_flash", JOY_BUTTON_DPAD_LEFT)
+	_add_joy_button_action("quick_smoke", JOY_BUTTON_DPAD_DOWN)
 	# New v0.1.9 actions (gamepad-only for now): cycle weapons + open the pause menu.
 	_add_joy_button_action("weapon_next", JOY_BUTTON_RIGHT_SHOULDER)
 	_add_joy_button_action("weapon_prev", JOY_BUTTON_LEFT_SHOULDER)
