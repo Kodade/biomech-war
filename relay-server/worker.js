@@ -20,6 +20,9 @@
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // excludes O, 0, I, 1
 const TTL_SECONDS = 1800; // 30 minutes
+const MAX_BODY_BYTES = 16 * 1024; // 16 KB
+const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute per-IP registration window
+const MAX_REGISTRATIONS_PER_IP = 10; // max room creations per IP per window
 const MAX_LISTED_ROOMS = 50;
 const MAX_LIST_PAGES = 5; // safety cap: 5 x 1000 keys
 const HEALTH_CACHE_MS = 60 * 1000; // /health is polled by the landing page; cache the count
@@ -28,23 +31,28 @@ const DEFAULT_HOST_NAME = "OPERATOR";
 const DEFAULT_MAP_ID = "sector7_ruins";
 const DEFAULT_GAME_MODE = "ffa";
 const DEFAULT_BOT_DIFFICULTY = "veteran";
+const DEFAULT_MATCH_STATE = "lobby";
+const VALID_MATCH_STATES = new Set(["lobby", "loading", "playing", "post_match"]);
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Host-Token",
 };
 
 // Isolate-local cache for the /health public room count (best effort only).
 let healthCache = { at: 0, count: 0 };
+// Isolate-local per-IP registration timestamps (avoids burning KV write quota).
+const registrationsByIp = new Map();
 
-function json(data, status = 200) {
+function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
       ...CORS_HEADERS,
+      ...extraHeaders,
     },
   });
 }
@@ -99,6 +107,65 @@ function cleanAddress(value) {
   return value.trim().replace(/[^A-Za-z0-9.:\-\[\]]/g, "").slice(0, 64);
 }
 
+/** Match lifecycle state: lobby | loading | playing | post_match. */
+function cleanState(value, fallback) {
+  if (typeof value !== "string") return fallback;
+  const state = value.trim().toLowerCase();
+  return VALID_MATCH_STATES.has(state) ? state : fallback;
+}
+
+/** Generate a 24-byte random hex host management token. */
+function generateHostToken() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Extract bearer or X-Host-Token secret from request headers. */
+function extractHostToken(request) {
+  const auth = request.headers.get("Authorization");
+  if (typeof auth === "string") {
+    const match = auth.match(/^Bearer\s+(.+)$/i);
+    if (match && match[1]) {
+      return match[1].trim();
+    }
+  }
+  const headerToken = request.headers.get("X-Host-Token");
+  if (typeof headerToken === "string" && headerToken.trim()) {
+    return headerToken.trim();
+  }
+  return "";
+}
+
+/** Constant-time token comparison. */
+function tokensMatch(expected, actual) {
+  if (typeof expected !== "string" || typeof actual !== "string" || !expected || !actual) {
+    return false;
+  }
+  if (expected.length !== actual.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= expected.charCodeAt(i) ^ actual.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function checkRegistrationQuota(ip, now = Date.now()) {
+  const key = ip || "unknown";
+  const cutoff = now - RATE_LIMIT_WINDOW_MS;
+  const recent = (registrationsByIp.get(key) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= MAX_REGISTRATIONS_PER_IP) {
+    registrationsByIp.set(key, recent);
+    const retryAfterSec = Math.max(1, Math.ceil((recent[0] + RATE_LIMIT_WINDOW_MS - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  recent.push(now);
+  registrationsByIp.set(key, recent);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
 /**
  * Applies optional metadata from `body` onto `room`. With `isCreate`, missing fields
  * get their defaults; otherwise only fields present in `body` change (heartbeat/PUT).
@@ -109,17 +176,24 @@ function applyMetadata(room, body, isCreate) {
   if (isCreate || has("map_id")) room.map_id = cleanId(body.map_id, isCreate ? DEFAULT_MAP_ID : room.map_id);
   if (isCreate || has("game_mode")) room.game_mode = cleanId(body.game_mode, isCreate ? DEFAULT_GAME_MODE : room.game_mode);
   if (isCreate || has("bot_difficulty")) room.bot_difficulty = cleanId(body.bot_difficulty, isCreate ? DEFAULT_BOT_DIFFICULTY : room.bot_difficulty);
-  if (isCreate || has("max_players")) room.max_players = clampInt(body.max_players, 2, 8, isCreate ? 8 : room.max_players);
-  if (isCreate || has("players")) room.players = clampInt(body.players, 1, 8, isCreate ? 1 : room.players);
-  if (isCreate || has("public")) room.public = toBool(body.public, isCreate ? false : room.public);
   if (isCreate || has("is_dedicated")) room.is_dedicated = toBool(body.is_dedicated, isCreate ? false : room.is_dedicated);
+  if (isCreate || has("max_players")) room.max_players = clampInt(body.max_players, 2, 8, isCreate ? 8 : room.max_players);
+  if (isCreate || has("players")) room.players = clampInt(body.players, 0, 8, isCreate ? (room.is_dedicated ? 0 : 1) : room.players);
+  if (isCreate || has("public")) room.public = toBool(body.public, isCreate ? false : room.public);
   if (isCreate || has("internet_ready")) room.internet_ready = toBool(body.internet_ready, isCreate ? false : room.internet_ready);
+  if (isCreate || has("state")) room.state = cleanState(body.state, isCreate ? DEFAULT_MATCH_STATE : (room.state || DEFAULT_MATCH_STATE));
+  if (isCreate || has("joinable")) {
+    const defaultJoinable = room.state === DEFAULT_MATCH_STATE && room.players < room.max_players;
+    room.joinable = toBool(body.joinable, isCreate ? defaultJoinable : room.joinable);
+  } else if (has("state") || has("players") || has("max_players")) {
+    room.joinable = room.state === DEFAULT_MATCH_STATE && room.players < room.max_players;
+  }
   if (has("lan_ip")) room.lan_ip = cleanAddress(body.lan_ip);
   if (has("public_ip")) room.public_ip = cleanAddress(body.public_ip);
   return room;
 }
 
-/** Public-directory view of a room (never includes address / IPs). */
+/** Public-directory view of a room (never includes address / IPs / host_token). */
 function publicSummary(room) {
   return {
     code: room.code,
@@ -131,9 +205,17 @@ function publicSummary(room) {
     max_players: room.max_players,
     is_dedicated: room.is_dedicated,
     internet_ready: room.internet_ready,
+    state: room.state || DEFAULT_MATCH_STATE,
+    joinable: typeof room.joinable === "boolean" ? room.joinable : true,
     updated_at: room.updated_at,
     public: room.public === true,
   };
+}
+
+/** JSON view of a room as returned by POST/GET/heartbeat (internal auth fields hidden). */
+function roomView(room) {
+  const { host_token: _hostToken, ...view } = room;
+  return view;
 }
 
 async function saveRoom(env, room) {
@@ -167,14 +249,39 @@ function nowSeconds() {
   return Math.floor(Date.now() / 1000);
 }
 
-async function readBody(request) {
-  try {
-    const body = await request.json();
-    if (body === null || typeof body !== "object" || Array.isArray(body)) return null;
-    return body;
-  } catch {
-    return null;
+async function readJsonBody(request, { allowEmpty = false } = {}) {
+  const contentLength = Number(request.headers.get("Content-Length") || 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return { error: "Request body too large", status: 413 };
   }
+  const buffer = await request.arrayBuffer();
+  if (buffer.byteLength > MAX_BODY_BYTES) {
+    return { error: "Request body too large", status: 413 };
+  }
+  const text = new TextDecoder().decode(buffer).trim();
+  if (!text) {
+    return allowEmpty ? { body: {} } : { error: "Invalid JSON body", status: 400 };
+  }
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { error: "Request body must be a JSON object", status: 400 };
+    }
+    return { body: parsed };
+  } catch {
+    return { error: "Invalid JSON body", status: 400 };
+  }
+}
+
+function verifyRoomOwnership(request, room) {
+  const token = extractHostToken(request);
+  if (!token) {
+    return json({ error: "Missing host token" }, 401);
+  }
+  if (!tokensMatch(room.host_token, token)) {
+    return json({ error: "Invalid host token" }, 403);
+  }
+  return null;
 }
 
 export default {
@@ -219,20 +326,30 @@ export default {
     }
 
     if (request.method === "POST" && path === "/rooms") {
-      const body = await readBody(request);
-      if (!body) {
-        return json({ error: "Invalid JSON body" }, 400);
+      const clientIp =
+        request.headers.get("CF-Connecting-IP") ||
+        request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+        "";
+      const quota = checkRegistrationQuota(clientIp);
+      if (!quota.allowed) {
+        return json(
+          { error: "Too many room registrations from this IP; please wait and try again" },
+          429,
+          { "Retry-After": String(quota.retryAfterSec) },
+        );
       }
+
+      const parsedBody = await readJsonBody(request, { allowEmpty: true });
+      if (parsedBody.error) {
+        return json({ error: parsedBody.error }, parsedBody.status);
+      }
+      const body = parsedBody.body;
 
       const port = Number(body.port || 7777);
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
         return json({ error: "Invalid port" }, 400);
       }
 
-      const clientIp =
-        request.headers.get("CF-Connecting-IP") ||
-        request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
-        "";
       // `host` is accepted as an alias for `address`.
       const address = cleanAddress(body.address) || cleanAddress(body.host) || clientIp;
       if (!address) {
@@ -258,11 +375,16 @@ export default {
       }
 
       const now = nowSeconds();
-      const room = applyMetadata({ code, address, port, created_at: now, updated_at: now }, body, true);
+      const hostToken = generateHostToken();
+      const room = applyMetadata(
+        { code, address, port, host_token: hostToken, created_at: now, updated_at: now },
+        body,
+        true,
+      );
       if (!room.public_ip && clientIp) room.public_ip = cleanAddress(clientIp);
       await saveRoom(env, room);
 
-      return json({ ...room, expires_in: TTL_SECONDS }, 201);
+      return json({ ...roomView(room), host_token: room.host_token, expires_in: TTL_SECONDS }, 201);
     }
 
     // POST /rooms/:code/heartbeat — refresh TTL + optionally update metadata.
@@ -276,32 +398,32 @@ export default {
       if (!raw) {
         return json({ error: "Room not found or expired" }, 404);
       }
-      let body = {};
-      const text = (await request.text()).trim();
-      if (text) {
-        try {
-          const parsed = JSON.parse(text);
-          if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
-          body = parsed;
-        } catch {
-          return json({ error: "Invalid JSON body" }, 400);
-        }
-      }
-
       let room;
       try {
         room = JSON.parse(raw);
       } catch {
         return json({ error: "Room record corrupted" }, 500);
       }
+
+      const authError = verifyRoomOwnership(request, room);
+      if (authError) {
+        return authError;
+      }
+
+      const parsedBody = await readJsonBody(request, { allowEmpty: true });
+      if (parsedBody.error) {
+        return json({ error: parsedBody.error }, parsedBody.status);
+      }
+      const body = parsedBody.body;
+
       // Fill defaults for rooms registered by pre-v0.2.0 clients.
       room = { ...applyMetadata({ ...room }, {}, true), ...room };
       applyMetadata(room, body, false);
-      const newAddress = cleanAddress(body.host) || cleanAddress(body.address);
+      const newAddress = cleanAddress(body.address) || cleanAddress(body.host);
       if (newAddress) room.address = newAddress;
       room.updated_at = nowSeconds();
       await saveRoom(env, room);
-      return json({ ok: true, ...room, expires_in: TTL_SECONDS }, 200);
+      return json({ ok: true, ...roomView(room), expires_in: TTL_SECONDS }, 200);
     }
 
     if (heartbeatMatch) {
@@ -316,10 +438,24 @@ export default {
         if (!raw) {
           return json({ error: "Room not found or expired" }, 404);
         }
-        return json(JSON.parse(raw), 200);
+        return json(roomView(JSON.parse(raw)), 200);
       }
 
       if (request.method === "DELETE") {
+        const raw = await env.ROOMS.get(code);
+        if (!raw) {
+          return json({ error: "Room not found or expired" }, 404);
+        }
+        let room;
+        try {
+          room = JSON.parse(raw);
+        } catch {
+          return json({ error: "Room record corrupted" }, 500);
+        }
+        const authError = verifyRoomOwnership(request, room);
+        if (authError) {
+          return authError;
+        }
         await env.ROOMS.delete(code);
         return json({ ok: true }, 200);
       }
