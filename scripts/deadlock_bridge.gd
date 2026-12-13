@@ -92,6 +92,7 @@ func _ready() -> void:
 	_build_bridge_structure()
 	_build_convoy_and_cover()
 	_build_flares()
+	_build_landmark_cues()
 	# Start the match before spawning bots/players so their register_combatant() calls persist on the scoreboard.
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("start_match"):
@@ -232,25 +233,69 @@ func _make_emissive(color: Color, energy: float) -> StandardMaterial3D:
 	return mat
 
 
+## Reads the atmospheric quality preset ("low", "medium", "high") from GameConfig,
+## defaulting safely to "medium" if not configured.
+func _get_atmosphere_quality() -> String:
+	var cfg: Node = get_node_or_null("/root/GameConfig")
+	if cfg != null:
+		if cfg.has_method("get_atmosphere_quality"):
+			var raw_q: Variant = cfg.call("get_atmosphere_quality")
+			if raw_q is String and String(raw_q).strip_edges() != "":
+				return _normalize_atmosphere_quality(String(raw_q))
+		for prop_name: String in ["atmosphere_quality", "atmospheric_quality", "graphics_quality"]:
+			var raw_val: Variant = cfg.get(prop_name)
+			if raw_val is String and String(raw_val).strip_edges() != "":
+				return _normalize_atmosphere_quality(String(raw_val))
+	return "medium"
+
+
+func _normalize_atmosphere_quality(value: String) -> String:
+	var q: String = value.strip_edges().to_lower()
+	if q == "low" or q == "medium" or q == "high":
+		return q
+	return "medium"
+
+
 func _build_atmosphere() -> void:
+	var quality: String = _get_atmosphere_quality()
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.02, 0.04, 0.09)        # #0A0F1A
-	sky_mat.sky_horizon_color = Color(0.07, 0.11, 0.19)
-	sky_mat.ground_bottom_color = Color(0.01, 0.02, 0.04)
-	sky_mat.ground_horizon_color = Color(0.05, 0.08, 0.14)
+	sky_mat.sky_top_color = Color(0.03, 0.055, 0.115)       # night sky with readable horizon lift
+	sky_mat.sky_horizon_color = Color(0.095, 0.15, 0.25)
+	sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.055)
+	sky_mat.ground_horizon_color = Color(0.065, 0.10, 0.175)
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.24, 0.34, 0.50)
-	env.ambient_light_energy = 0.86
+	env.ambient_light_color = Color(0.28, 0.39, 0.56)
+	env.ambient_light_energy = 1.02 if quality == "low" else 0.94
+
+	# Long-span visibility: crisp fog & controlled bloom so distant deck silhouettes read cleanly.
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.11, 0.17, 0.28)
-	env.fog_density = 0.0077
-	env.glow_enabled = true
-	env.glow_intensity = 0.65
+	env.fog_light_color = Color(0.13, 0.20, 0.32)
+	if quality == "low":
+		env.fog_density = 0.0040
+		env.volumetric_fog_enabled = false
+		env.glow_enabled = false
+	elif quality == "high":
+		env.fog_density = 0.0070
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = 0.0042
+		env.volumetric_fog_albedo = Color(0.55, 0.68, 0.88)
+		env.glow_enabled = true
+		env.glow_intensity = 0.54
+		env.glow_bloom = 0.12
+		env.glow_hdr_threshold = 1.15
+	else:
+		# Medium (default): clear long-range bridge sightlines without bloom washout.
+		env.fog_density = 0.0062
+		env.volumetric_fog_enabled = false
+		env.glow_enabled = true
+		env.glow_intensity = 0.44
+		env.glow_bloom = 0.08
+		env.glow_hdr_threshold = 1.18
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
@@ -258,16 +303,16 @@ func _build_atmosphere() -> void:
 
 	# Cold blue 2029 moonlight raking across the span.
 	var moon := DirectionalLight3D.new()
-	moon.light_color = MOON_BLUE
-	moon.light_energy = 1.58
+	moon.light_color = Color(0.62, 0.78, 1.0)
+	moon.light_energy = 1.62
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-36, 28, 0)
 	add_child(moon)
 
-	# Subtle shadowless opposite rim/fill light so under-bridge catwalks and convoy cover stay readable.
+	# Opposite shadowless rim/fill light so under-bridge catwalks and convoy cover stay readable.
 	var rim := DirectionalLight3D.new()
-	rim.light_color = Color(0.46, 0.64, 0.90)
-	rim.light_energy = 0.45
+	rim.light_color = Color(0.50, 0.68, 0.94)
+	rim.light_energy = 0.60
 	rim.shadow_enabled = false
 	rim.rotation_degrees = Vector3(-26, -152, 0)
 	add_child(rim)
@@ -516,6 +561,61 @@ func _add_flare(base: Vector3, phase: float) -> void:
 	light.position = base + Vector3(0, 0.5, 0)
 	add_child(light)
 	_flicker_lights.append([light, 2.4, phase])
+
+
+# =========================================================================
+#  DESIGN #7A: VISUAL LANDMARK CUES (NO COLLISION CHANGES)
+# =========================================================================
+
+## Instant bridge orientation from any spawn:
+## - North Tower & Plaza: ice-blue beacon strips on tower crossbeam + abutment stencil
+## - South Tower & Plaza: warm amber beacon strips on tower crossbeam + abutment stencil
+## - Under-bridge ramp entries: cyan threshold bars flanking all 4 catwalk ramp mouths
+## - Mid-span convoy RPG pocket: amber floor guide bar between the two burnt trucks
+func _build_landmark_cues() -> void:
+	var north_blue := Color(0.35, 0.78, 1.0)
+	var south_amber := Color(1.0, 0.62, 0.18)
+	var ramp_cyan := Color(0.45, 0.90, 1.0)
+
+	var north_mat := _make_emissive(north_blue, 2.2)
+	var south_mat := _make_emissive(south_amber, 2.2)
+	var ramp_mat := _make_emissive(ramp_cyan, 2.0)
+
+	# Tower crossbeam orientation beacons (visible from the entire highway span)
+	_add_visual_box(Vector3(0, 23.8, 32.65), Vector3(26.0, 0.35, 0.12), north_mat)
+	_add_visual_box(Vector3(0, 23.8, -32.65), Vector3(26.0, 0.35, 0.12), south_mat)
+
+	# North & South Plaza abutment signage
+	_add_visual_box(Vector3(0, 3.2, ARENA_HALF_LENGTH - 0.04), Vector3(16.0, 0.14, 0.06), north_mat)
+	_add_landmark_sign(Vector3(0, 2.4, ARENA_HALF_LENGTH - 0.08), Vector3(0, 180, 0), "NORTH PLAZA // TOWER A", north_blue)
+
+	_add_visual_box(Vector3(0, 3.2, -ARENA_HALF_LENGTH + 0.04), Vector3(16.0, 0.14, 0.06), south_mat)
+	_add_landmark_sign(Vector3(0, 2.4, -ARENA_HALF_LENGTH + 0.08), Vector3(0, 0, 0), "SOUTH PLAZA // TOWER B", south_amber)
+
+	# Catwalk ramp entry guide strips at all 4 plaza ramp mouths
+	for zs: float in [-1.0, 1.0]:
+		for xs: float in [-1.0, 1.0]:
+			var rx: float = RAMP_CENTER_X * xs
+			var rz: float = (DECK_HALF_LENGTH + 0.45) * zs
+			_add_visual_box(Vector3(rx, 0.02, rz), Vector3(RAMP_WIDTH - 0.4, 0.03, 0.18), ramp_mat)
+
+	# Mid-span RPG pocket marker between the two burnt trucks
+	_add_visual_box(Vector3(0, 0.02, 1.5), Vector3(2.2, 0.025, 0.22), south_mat)
+	_add_visual_box(Vector3(0, 0.02, -1.5), Vector3(2.2, 0.025, 0.22), ramp_mat)
+
+
+func _add_landmark_sign(pos: Vector3, rot_deg: Vector3, text: String, color: Color) -> void:
+	var lbl := Label3D.new()
+	lbl.text = text
+	lbl.position = pos
+	lbl.rotation_degrees = rot_deg
+	lbl.font_size = 56
+	lbl.pixel_size = 0.012
+	lbl.outline_size = 10
+	lbl.modulate = color
+	lbl.shaded = false
+	lbl.double_sided = false
+	add_child(lbl)
 
 
 # =========================================================================

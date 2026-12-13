@@ -58,6 +58,7 @@ func _ready() -> void:
 	_build_arena_geometry()
 	_build_wreckage_props()
 	_build_warning_lights()
+	_build_landmark_cues()
 	# Start the match before spawning bots/players so their register_combatant() calls persist on the scoreboard.
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("start_match"):
@@ -169,25 +170,69 @@ func _init_materials() -> void:
 	_ember_mat.emission_energy_multiplier = 4.0
 
 
+## Reads the atmospheric quality preset ("low", "medium", "high") from GameConfig,
+## defaulting safely to "medium" if not configured.
+func _get_atmosphere_quality() -> String:
+	var cfg: Node = get_node_or_null("/root/GameConfig")
+	if cfg != null:
+		if cfg.has_method("get_atmosphere_quality"):
+			var raw_q: Variant = cfg.call("get_atmosphere_quality")
+			if raw_q is String and String(raw_q).strip_edges() != "":
+				return _normalize_atmosphere_quality(String(raw_q))
+		for prop_name: String in ["atmosphere_quality", "atmospheric_quality", "graphics_quality"]:
+			var raw_val: Variant = cfg.get(prop_name)
+			if raw_val is String and String(raw_val).strip_edges() != "":
+				return _normalize_atmosphere_quality(String(raw_val))
+	return "medium"
+
+
+func _normalize_atmosphere_quality(value: String) -> String:
+	var q: String = value.strip_edges().to_lower()
+	if q == "low" or q == "medium" or q == "high":
+		return q
+	return "medium"
+
+
 func _build_atmosphere() -> void:
+	var quality: String = _get_atmosphere_quality()
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.02, 0.04, 0.09)
-	sky_mat.sky_horizon_color = Color(0.07, 0.11, 0.19)
-	sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.05)
-	sky_mat.ground_horizon_color = Color(0.05, 0.08, 0.14)
+	sky_mat.sky_top_color = Color(0.03, 0.055, 0.115)
+	sky_mat.sky_horizon_color = Color(0.095, 0.145, 0.245)
+	sky_mat.ground_bottom_color = Color(0.025, 0.035, 0.06)
+	sky_mat.ground_horizon_color = Color(0.065, 0.10, 0.175)
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.24, 0.34, 0.50)
-	env.ambient_light_energy = 0.85
+	env.ambient_light_color = Color(0.28, 0.39, 0.56)
+	env.ambient_light_energy = 1.02 if quality == "low" else 0.94
+
+	# Tuned fog + glow so dark character silhouettes read crisply against ruined concrete.
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.11, 0.17, 0.28)
-	env.fog_density = 0.0098
-	env.glow_enabled = true
-	env.glow_intensity = 0.6
+	env.fog_light_color = Color(0.13, 0.20, 0.32)
+	if quality == "low":
+		env.fog_density = 0.0048
+		env.volumetric_fog_enabled = false
+		env.glow_enabled = false
+	elif quality == "high":
+		env.fog_density = 0.0082
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = 0.0048
+		env.volumetric_fog_albedo = Color(0.55, 0.68, 0.88)
+		env.glow_enabled = true
+		env.glow_intensity = 0.52
+		env.glow_bloom = 0.12
+		env.glow_hdr_threshold = 1.15
+	else:
+		# Medium (default): crisp silhouette contrast without heavy volumetric scatter.
+		env.fog_density = 0.0072
+		env.volumetric_fog_enabled = false
+		env.glow_enabled = true
+		env.glow_intensity = 0.42
+		env.glow_bloom = 0.08
+		env.glow_hdr_threshold = 1.18
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
@@ -195,16 +240,16 @@ func _build_atmosphere() -> void:
 
 	# Cold blue 2029 moonlight
 	var moon := DirectionalLight3D.new()
-	moon.light_color = Color(0.58, 0.75, 1.0)
-	moon.light_energy = 1.55
+	moon.light_color = Color(0.62, 0.78, 1.0)
+	moon.light_energy = 1.62
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-42, 32, 0)
 	add_child(moon)
 
-	# Subtle shadowless opposite rim/fill light so cover silhouettes never crush to black
+	# Opposite shadowless rim/fill light so dark silhouettes separate cleanly from cover
 	var rim := DirectionalLight3D.new()
-	rim.light_color = Color(0.45, 0.62, 0.88)
-	rim.light_energy = 0.45
+	rim.light_color = Color(0.50, 0.68, 0.94)
+	rim.light_energy = 0.60
 	rim.shadow_enabled = false
 	rim.rotation_degrees = Vector3(-28, -148, 0)
 	add_child(rim)
@@ -429,6 +474,95 @@ func _add_warning_light(pos: Vector3, phase: float) -> void:
 	light.position = pos + Vector3(0, -0.3, 0)
 	add_child(light)
 	_warning_lights.append([light, mat, phase])
+
+
+# =========================================================================
+#  DESIGN #7A: VISUAL LANDMARK CUES (NO COLLISION CHANGES)
+# =========================================================================
+
+## Strengthens spawn orientation without altering collision geometry:
+## - North Courtyard (ice-blue) vs. South Ruins (warm amber) perimeter beacons & stencils
+## - Cyan ramp entry guide strips flanking the West & East ramps to the Broken Overpass
+## - Overpass edge trim + RPG pad ring so high ground reads cleanly from the floor
+## - Crimson threshold strips at the North & South Bunker Tunnel mouths
+func _build_landmark_cues() -> void:
+	var north_blue := Color(0.35, 0.78, 1.0)
+	var south_amber := Color(1.0, 0.62, 0.18)
+	var ramp_cyan := Color(0.45, 0.90, 1.0)
+	var tunnel_red := Color(1.0, 0.18, 0.14)
+
+	var north_mat := _make_landmark_emissive(north_blue, 2.0)
+	var south_mat := _make_landmark_emissive(south_amber, 2.0)
+	var ramp_mat := _make_landmark_emissive(ramp_cyan, 2.2)
+	var tunnel_mat := _make_landmark_emissive(tunnel_red, 2.0)
+
+	# North vs. South perimeter wall orientation stripes & zone callout stencils
+	_add_visual_box(Vector3(0, 4.6, 29.18), Vector3(18.0, 0.16, 0.08), north_mat)
+	_add_landmark_sign(Vector3(0, 5.4, 29.12), Vector3(0, 180, 0), "NORTH COURTYARD // SECTOR 07-N", north_blue)
+
+	_add_visual_box(Vector3(0, 4.6, -29.18), Vector3(18.0, 0.16, 0.08), south_mat)
+	_add_landmark_sign(Vector3(0, 5.4, -29.12), Vector3(0, 0, 0), "SOUTH RUINS // SECTOR 07-S", south_amber)
+
+	# Overpass silhouette edge strips & central RPG landing pad ring
+	_add_visual_box(Vector3(0, 4.42, 3.72), Vector3(35.0, 0.06, 0.08), ramp_mat)
+	_add_visual_box(Vector3(0, 4.42, -3.72), Vector3(35.0, 0.06, 0.08), ramp_mat)
+	var rpg_ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 1.15
+	torus.outer_radius = 1.32
+	rpg_ring.mesh = torus
+	rpg_ring.material_override = south_mat
+	rpg_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rpg_ring.position = Vector3(0, 4.43, 0)
+	add_child(rpg_ring)
+
+	# West & East overpass ramp entry floor strips + overhead signage
+	for side: float in [-1.0, 1.0]:
+		var rx: float = 25.6 * side
+		_add_visual_box(Vector3(rx, 0.02, -2.5), Vector3(1.6, 0.03, 0.14), ramp_mat)
+		_add_visual_box(Vector3(rx, 0.02, 2.5), Vector3(1.6, 0.03, 0.14), ramp_mat)
+		var ramp_lbl: String = "EAST RAMP // OVERPASS" if side > 0.0 else "WEST RAMP // OVERPASS"
+		var yaw: float = -90.0 if side > 0.0 else 90.0
+		_add_landmark_sign(Vector3(29.12 * side, 4.5, 0.0), Vector3(0, yaw, 0), ramp_lbl, ramp_cyan)
+
+	# Bunker Tunnel threshold strips (North & South tunnel mouths)
+	_add_visual_box(Vector3(0, 0.02, 3.85), Vector3(16.0, 0.03, 0.16), tunnel_mat)
+	_add_visual_box(Vector3(0, 0.02, -3.85), Vector3(16.0, 0.03, 0.16), tunnel_mat)
+
+
+func _make_landmark_emissive(color: Color, energy: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = energy
+	return mat
+
+
+func _add_visual_box(pos: Vector3, size: Vector3, mat: Material) -> void:
+	var mesh := MeshInstance3D.new()
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = size
+	mesh.mesh = box_mesh
+	mesh.material_override = mat
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mesh.position = pos
+	add_child(mesh)
+
+
+func _add_landmark_sign(pos: Vector3, rot_deg: Vector3, text: String, color: Color) -> void:
+	var lbl := Label3D.new()
+	lbl.text = text
+	lbl.position = pos
+	lbl.rotation_degrees = rot_deg
+	lbl.font_size = 56
+	lbl.pixel_size = 0.012
+	lbl.outline_size = 10
+	lbl.modulate = color
+	lbl.shaded = false
+	lbl.double_sided = false
+	add_child(lbl)
 
 
 ## Solid rotated box prop (StaticBody3D so bullets & players collide with it).

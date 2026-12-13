@@ -79,6 +79,7 @@ func _ready() -> void:
 	_build_overhead_gantries()
 	_build_beacons()
 	_build_steam_vents()
+	_build_landmark_cues()
 	# Start the match before spawning bots/players so their register_combatant() calls persist on the scoreboard.
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("start_match"):
@@ -237,30 +238,72 @@ func _make_emissive(color: Color, energy: float) -> StandardMaterial3D:
 	return mat
 
 
+## Reads the atmospheric quality preset ("low", "medium", "high") from GameConfig,
+## defaulting safely to "medium" if not configured.
+func _get_atmosphere_quality() -> String:
+	var cfg: Node = get_node_or_null("/root/GameConfig")
+	if cfg != null:
+		if cfg.has_method("get_atmosphere_quality"):
+			var raw_q: Variant = cfg.call("get_atmosphere_quality")
+			if raw_q is String and String(raw_q).strip_edges() != "":
+				return _normalize_atmosphere_quality(String(raw_q))
+		for prop_name: String in ["atmosphere_quality", "atmospheric_quality", "graphics_quality"]:
+			var raw_val: Variant = cfg.get(prop_name)
+			if raw_val is String and String(raw_val).strip_edges() != "":
+				return _normalize_atmosphere_quality(String(raw_val))
+	return "medium"
+
+
+func _normalize_atmosphere_quality(value: String) -> String:
+	var q: String = value.strip_edges().to_lower()
+	if q == "low" or q == "medium" or q == "high":
+		return q
+	return "medium"
+
+
 func _build_atmosphere() -> void:
+	var quality: String = _get_atmosphere_quality()
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.02, 0.04, 0.09)        # #0A0F1A night void
-	sky_mat.sky_horizon_color = Color(0.06, 0.1, 0.17)
-	sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.05)
-	sky_mat.ground_horizon_color = Color(0.05, 0.08, 0.13)
+	sky_mat.sky_top_color = Color(0.03, 0.055, 0.11)        # night sky visible through skylights
+	sky_mat.sky_horizon_color = Color(0.08, 0.13, 0.22)
+	sky_mat.ground_bottom_color = Color(0.025, 0.035, 0.06)
+	sky_mat.ground_horizon_color = Color(0.06, 0.095, 0.16)
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.22, 0.30, 0.46)
-	env.ambient_light_energy = 0.84
-	# Regular fog works in every renderer; volumetric fog adds light shafts in Forward+
-	# (it is silently ignored by the Compatibility renderer).
+	env.ambient_light_color = Color(0.26, 0.36, 0.54)
+	env.ambient_light_energy = 1.04 if quality == "low" else 0.96
+
+	# Regular fog works in every renderer; volumetric fog adds skylight shafts in Forward+
+	# (silently ignored by Compatibility and disabled on Low quality).
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.10, 0.16, 0.26)
-	env.fog_density = 0.0126
-	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.0175
-	env.volumetric_fog_albedo = Color(0.55, 0.68, 0.9)
-	env.glow_enabled = true
-	env.glow_intensity = 0.75
+	env.fog_light_color = Color(0.12, 0.19, 0.30)
+	if quality == "low":
+		env.fog_density = 0.0052
+		env.volumetric_fog_enabled = false
+		env.glow_enabled = false
+	elif quality == "high":
+		env.fog_density = 0.0098
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = 0.0102
+		env.volumetric_fog_albedo = Color(0.55, 0.68, 0.90)
+		env.glow_enabled = true
+		env.glow_intensity = 0.56
+		env.glow_bloom = 0.12
+		env.glow_hdr_threshold = 1.15
+	else:
+		# Medium (default): cleaner haze & bloom so dark silhouettes pop across catwalks and vats.
+		env.fog_density = 0.0084
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = 0.0072
+		env.volumetric_fog_albedo = Color(0.54, 0.66, 0.88)
+		env.glow_enabled = true
+		env.glow_intensity = 0.46
+		env.glow_bloom = 0.09
+		env.glow_hdr_threshold = 1.18
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
@@ -268,16 +311,16 @@ func _build_atmosphere() -> void:
 
 	# Steep cold moonlight: the roof blocks most of it, so it only pours in through the skylights.
 	var moon := DirectionalLight3D.new()
-	moon.light_color = Color(0.58, 0.75, 1.0)
-	moon.light_energy = 1.45
+	moon.light_color = Color(0.62, 0.78, 1.0)
+	moon.light_energy = 1.52
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-74, 18, 0)
 	add_child(moon)
 
-	# Subtle shadowless opposite rim/fill light for crisp factory floor readability.
+	# Opposite shadowless rim/fill light for crisp factory floor & catwalk silhouette separation.
 	var rim := DirectionalLight3D.new()
-	rim.light_color = Color(0.42, 0.58, 0.84)
-	rim.light_energy = 0.45
+	rim.light_color = Color(0.48, 0.66, 0.92)
+	rim.light_energy = 0.62
 	rim.shadow_enabled = false
 	rim.rotation_degrees = Vector3(-35, -162, 0)
 	add_child(rim)
@@ -546,6 +589,56 @@ func _build_steam_vents() -> void:
 		steam.scale_amount_min = 0.6
 		steam.scale_amount_max = 1.6
 		add_child(steam)
+
+
+# =========================================================================
+#  DESIGN #7A: VISUAL LANDMARK CUES (NO COLLISION CHANGES)
+# =========================================================================
+
+## Instant factory orientation on spawn:
+## - North Loading Bay (steel-blue stripe + stencil) vs. South Loading Bay (amber stripe + stencil)
+## - West & East Smelter wall stencils beside the molten vats
+## - Cyan floor guide bars at the foot of all 4 catwalk ramps
+func _build_landmark_cues() -> void:
+	var north_blue := Color(0.35, 0.78, 1.0)
+	var south_amber := Color(1.0, 0.62, 0.18)
+	var ramp_cyan := Color(0.45, 0.90, 1.0)
+	var smelter_red := Color(1.0, 0.34, 0.14)
+
+	var north_mat := _make_emissive(north_blue, 2.0)
+	var south_mat := _make_emissive(south_amber, 2.0)
+	var ramp_mat := _make_emissive(ramp_cyan, 2.0)
+
+	# North vs. South Loading Bay wall stripes & stencils
+	_add_visual_box(Vector3(0, 6.4, HALF_SIZE - 0.82), Vector3(20.0, 0.18, 0.06), north_mat)
+	_add_landmark_sign(Vector3(0, 7.3, HALF_SIZE - 0.86), Vector3(0, 180, 0), "NORTH BAY // ASSEMBLY A", north_blue)
+
+	_add_visual_box(Vector3(0, 6.4, -HALF_SIZE + 0.82), Vector3(20.0, 0.18, 0.06), south_mat)
+	_add_landmark_sign(Vector3(0, 7.3, -HALF_SIZE + 0.86), Vector3(0, 0, 0), "SOUTH BAY // ASSEMBLY B", south_amber)
+
+	# West & East Molten Smelter callout signs
+	_add_landmark_sign(Vector3(-HALF_SIZE + 0.86, 6.6, 0.0), Vector3(0, 90, 0), "WEST SMELTER // VAT 01", smelter_red)
+	_add_landmark_sign(Vector3(HALF_SIZE - 0.86, 6.6, 0.0), Vector3(0, -90, 0), "EAST SMELTER // VAT 02", smelter_red)
+
+	# Floor guide strips at the foot of all 4 catwalk ramps
+	var ramp_foot_x: float = 16.0 + CATWALK_Y / tan(deg_to_rad(RAMP_ANGLE_DEG)) + 0.6
+	for zs: float in [-1.0, 1.0]:
+		for xs: float in [-1.0, 1.0]:
+			_add_visual_box(Vector3(ramp_foot_x * xs, 0.015, 14.0 * zs), Vector3(0.22, 0.025, 3.2), ramp_mat)
+
+
+func _add_landmark_sign(pos: Vector3, rot_deg: Vector3, text: String, color: Color) -> void:
+	var lbl := Label3D.new()
+	lbl.text = text
+	lbl.position = pos
+	lbl.rotation_degrees = rot_deg
+	lbl.font_size = 56
+	lbl.pixel_size = 0.012
+	lbl.outline_size = 10
+	lbl.modulate = color
+	lbl.shaded = false
+	lbl.double_sided = false
+	add_child(lbl)
 
 
 # =========================================================================

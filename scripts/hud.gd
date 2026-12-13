@@ -29,6 +29,13 @@ const BRAND_AMBER: Color = Color(1.0, 0.74, 0.28, 1.0)
 ## TDM Team Accent Colors (Resistance #47C2FF / Biomech #FF2A1F).
 const TEAM_BLUE: Color = Color(0.278, 0.761, 1.0, 1.0)         # #47C2FF
 const TEAM_RED: Color = BRAND_CRIMSON                          # #FF2A1F
+## Player-relative friendliness colors (Design #5: allies are ALWAYS friendly blue/cyan,
+## enemies are ALWAYS hostile red/orange regardless of cosmetic faction choice).
+const ALLY_COLOR: Color = Color(0.278, 0.780, 1.0, 1.0)        # #47C7FF friendly cyan-blue
+const ENEMY_COLOR: Color = Color(1.0, 0.275, 0.145, 1.0)       # #FF4625 high-contrast hostile red-orange
+const MARKER_OUTLINE_COLOR: Color = Color(0.03, 0.05, 0.09, 0.92)
+const WORLD_MARKER_ALLY_RANGE: float = 75.0
+const WORLD_MARKER_ENEMY_LOS_RANGE: float = 48.0
 ## Bot AI Difficulty Pill Accent Colors (Recruit green / Veteran ice-blue / Terminator crimson).
 const DIFF_RECRUIT_COLOR: Color = Color(0.28, 0.88, 0.56, 1.0)
 const DIFF_VETERAN_COLOR: Color = BRAND_CYAN
@@ -68,6 +75,7 @@ var damage_overlay: ColorRect
 var kill_feed_box: VBoxContainer
 
 # v0.1.6 tactical HUD widgets
+var _world_indicators_overlay: Control = null
 var _damage_dir_overlay: Control = null
 var _damage_indicators: Array[Dictionary] = []  # [{"pos": Vector3, "time": float}]
 var _radar_control: Control = null
@@ -108,6 +116,8 @@ var _coop_wave_bar: PanelContainer = null
 var _coop_wave_label: Label = null
 var _coop_hostiles_label: Label = null
 var _coop_lives_label: Label = null
+var _coop_hint_label: Label = null
+var _coop_wave_hint_text: String = ""
 var _wave_banner_panel: PanelContainer = null
 var _wave_banner_title: Label = null
 var _wave_banner_subtitle: Label = null
@@ -344,6 +354,60 @@ func _get_node_team(node: Node) -> String:
 	return ""
 
 
+## Player-relative friendliness check: true only in team modes (TDM / Co-op) when the
+## target shares the local player's active team_id. Cosmetic skin/gender never affects this.
+func _is_target_friendly(node: Node) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+	if not (_is_tdm() or _is_coop()):
+		return false
+	var local_team: String = _get_local_player_team()
+	if local_team == "":
+		return false
+	var target_team: String = _get_node_team(node)
+	return target_team != "" and target_team == local_team
+
+
+func _get_friendliness_color(is_friendly: bool) -> Color:
+	return ALLY_COLOR if is_friendly else ENEMY_COLOR
+
+
+func _get_combatant_display_name(node: Node) -> String:
+	if node == null or not is_instance_valid(node):
+		return ""
+	if node.has_method("get_scoreboard_label"):
+		var raw_lbl: Variant = node.call("get_scoreboard_label")
+		if raw_lbl is String and String(raw_lbl) != "":
+			return String(raw_lbl)
+	if "display_name" in node:
+		var raw_dn: Variant = node.get("display_name")
+		if raw_dn is String and String(raw_dn) != "":
+			return String(raw_dn)
+	if "bot_name" in node:
+		var raw_bn: Variant = node.get("bot_name")
+		if raw_bn is String and String(raw_bn) != "":
+			return String(raw_bn)
+	return String(node.name)
+
+
+func _is_boss_target(node: Node) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+	if "bot_tier" in node:
+		return String(node.get("bot_tier")).to_lower() == "juggernaut"
+	return false
+
+
+func _is_combatant_dead(node: Node) -> bool:
+	if node == null or not is_instance_valid(node):
+		return true
+	if node.has_method("is_dead") and bool(node.call("is_dead")):
+		return true
+	if "_dead" in node and bool(node.get("_dead")):
+		return true
+	return false
+
+
 func _get_match_kill_limit(mm: Node) -> int:
 	if mm != null and mm.has_method("get_kill_limit"):
 		return int(mm.call("get_kill_limit"))
@@ -466,8 +530,15 @@ func _process(delta: float) -> void:
 	# Update directional damage arcs
 	_update_damage_indicators(delta)
 
-	# Update tactical motion radar, reload bar, spawn shield pill, and flashlight tag
+	# Update world-space team callsign colors + colorblind-friendly overhead indicators
 	var local_player: Node3D = _get_local_player()
+	_sync_world_callsigns(local_player)
+	if _world_indicators_overlay != null:
+		_world_indicators_overlay.visible = hud_combat_visible and local_player != null
+		if _world_indicators_overlay.visible:
+			_world_indicators_overlay.queue_redraw()
+
+	# Update tactical motion radar, reload bar, spawn shield pill, and flashlight tag
 	if _radar_control != null:
 		_radar_control.visible = hud_combat_visible and local_player != null
 		if _radar_control.visible:
@@ -563,6 +634,9 @@ func _build_ui() -> void:
 	damage_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	damage_overlay.color = Color(0.85, 0.08, 0.08, 0)
 	add_child(damage_overlay)
+
+	# Player-relative world-projected team/hostile shape indicators (Design #5)
+	_build_world_indicators_overlay()
 
 	# M24 sniper scope overlay (hidden until set_sniper_scope(true))
 	_build_sniper_scope()
@@ -1000,7 +1074,7 @@ func _draw_radar() -> void:
 	var player_pos: Vector3 = player.global_position
 	var tree: SceneTree = get_tree()
 	if tree != null:
-		# Nearby pickups (cyan for vest, amber for ammo/power crate)
+		# Nearby pickups (colorblind-distinct small square for ammo/RPG, plus-square for vest)
 		for raw_pickup in tree.get_nodes_in_group("pickup"):
 			if not (raw_pickup is Node3D) or not is_instance_valid(raw_pickup):
 				continue
@@ -1015,18 +1089,17 @@ func _draw_radar() -> void:
 			var blip_pos: Vector2 = center + Vector2(px, py) * (radius - 6.0)
 			var p_type: int = int(raw_pickup.get("pickup_type")) if "pickup_type" in raw_pickup else 2
 			var dot_col: Color = BRAND_CYAN if p_type == 1 else BRAND_AMBER
-			_radar_control.draw_circle(blip_pos, 2.8, dot_col)
+			_draw_radar_pickup_marker(blip_pos, dot_col, p_type == 1)
 
 		# Combatants ("damageable" excluding local player):
-		# In TDM / Co-op, teammates glow cyan-blue (#47C2FF) and enemies glow crimson (#FF2A1F).
-		var radar_teams: bool = _is_tdm() or _is_coop()
-		var local_team: String = _get_local_player_team() if radar_teams else ""
+		# Design #5: ALWAYS player-relative colors (allies = friendly blue/cyan,
+		# enemies = hostile red/orange) + colorblind-friendly shapes (ally circle+ring
+		# vs enemy diamond).
 		for raw_target in tree.get_nodes_in_group("damageable"):
 			if raw_target == player or not (raw_target is Node3D) or not is_instance_valid(raw_target):
 				continue
-			if raw_target.has_method("is_dead") and bool(raw_target.call("is_dead")):
-				continue
-			if "_dead" in raw_target and bool(raw_target.get("_dead")):
+			var target_node: Node = raw_target as Node
+			if _is_combatant_dead(target_node):
 				continue
 			var delta_e: Vector3 = (raw_target as Node3D).global_position - player_pos
 			delta_e.y = 0.0
@@ -1035,13 +1108,12 @@ func _draw_radar() -> void:
 			var ex: float = right.dot(delta_e) / RADAR_RANGE
 			var ey: float = -fwd.dot(delta_e) / RADAR_RANGE
 			var blip_pos: Vector2 = center + Vector2(ex, ey) * (radius - 6.0)
-			var is_friendly: bool = false
-			if radar_teams and local_team != "":
-				var target_team: String = _get_node_team(raw_target as Node)
-				is_friendly = target_team != "" and target_team == local_team
-			var blip_col: Color = TEAM_BLUE if is_friendly else TEAM_RED
-			_radar_control.draw_circle(blip_pos, 6.0, Color(blip_col.r, blip_col.g, blip_col.b, 0.28))
-			_radar_control.draw_circle(blip_pos, 3.2, blip_col)
+			var is_friendly: bool = _is_target_friendly(target_node)
+			var blip_col: Color = _get_friendliness_color(is_friendly)
+			if is_friendly:
+				_draw_radar_ally_marker(blip_pos, blip_col)
+			else:
+				_draw_radar_enemy_marker(blip_pos, blip_col, _is_boss_target(target_node))
 
 	# Perimeter steel-blue ring (#8CB8FF)
 	_radar_control.draw_arc(center, radius, 0.0, TAU, 64, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.85), 2.0, true)
@@ -1053,6 +1125,211 @@ func _draw_radar() -> void:
 		center + Vector2(4.0, 4.0),
 	])
 	_radar_control.draw_colored_polygon(tri, BRAND_CYAN)
+
+
+## Colorblind-friendly radar marker for pickups: small hollow-outlined square (or plus for Vest).
+func _draw_radar_pickup_marker(pos: Vector2, col: Color, is_vest: bool) -> void:
+	if is_vest:
+		_radar_control.draw_line(pos + Vector2(-3.0, 0.0), pos + Vector2(3.0, 0.0), col, 1.8)
+		_radar_control.draw_line(pos + Vector2(0.0, -3.0), pos + Vector2(0.0, 3.0), col, 1.8)
+	else:
+		_radar_control.draw_rect(Rect2(pos - Vector2(2.4, 2.4), Vector2(4.8, 4.8)), MARKER_OUTLINE_COLOR)
+		_radar_control.draw_rect(Rect2(pos - Vector2(1.7, 1.7), Vector2(3.4, 3.4)), col)
+
+
+## Colorblind-friendly radar marker for allies: cyan-blue circle with crisp dark outline & bright core.
+func _draw_radar_ally_marker(pos: Vector2, col: Color) -> void:
+	_radar_control.draw_circle(pos, 6.2, Color(col.r, col.g, col.b, 0.25))
+	_radar_control.draw_circle(pos, 4.1, MARKER_OUTLINE_COLOR)
+	_radar_control.draw_circle(pos, 3.2, col)
+	_radar_control.draw_circle(pos, 1.2, Color(0.92, 0.98, 1.0, 0.95))
+
+
+## Colorblind-friendly radar marker for enemies: sharp 4-point diamond (double-diamond for bosses).
+func _draw_radar_enemy_marker(pos: Vector2, col: Color, is_boss: bool) -> void:
+	var r: float = 5.2 if is_boss else 4.1
+	var halo_r: float = 8.0 if is_boss else 6.0
+	_radar_control.draw_circle(pos, halo_r, Color(col.r, col.g, col.b, 0.28))
+	var outer: PackedVector2Array = PackedVector2Array([
+		pos + Vector2(0.0, -(r + 1.0)),
+		pos + Vector2(r + 1.0, 0.0),
+		pos + Vector2(0.0, r + 1.0),
+		pos + Vector2(-(r + 1.0), 0.0),
+	])
+	var inner: PackedVector2Array = PackedVector2Array([
+		pos + Vector2(0.0, -r),
+		pos + Vector2(r, 0.0),
+		pos + Vector2(0.0, r),
+		pos + Vector2(-r, 0.0),
+	])
+	_radar_control.draw_colored_polygon(outer, MARKER_OUTLINE_COLOR)
+	_radar_control.draw_colored_polygon(inner, col)
+	if is_boss:
+		var core: PackedVector2Array = PackedVector2Array([
+			pos + Vector2(0.0, -2.0),
+			pos + Vector2(2.0, 0.0),
+			pos + Vector2(0.0, 2.0),
+			pos + Vector2(-2.0, 0.0),
+		])
+		_radar_control.draw_colored_polygon(core, Color(1.0, 0.92, 0.72, 0.95))
+
+
+# =========================================================================
+#  DESIGN #5: WORLD-SPACE TEAM CALLSIGN SYNC & COLORBLIND SHAPE INDICATORS
+# =========================================================================
+
+func _build_world_indicators_overlay() -> void:
+	_world_indicators_overlay = Control.new()
+	_world_indicators_overlay.name = "WorldIndicatorsOverlay"
+	_world_indicators_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_world_indicators_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_world_indicators_overlay.draw.connect(_draw_world_indicators)
+	_world_indicators_overlay.resized.connect(_world_indicators_overlay.queue_redraw)
+	add_child(_world_indicators_overlay)
+
+
+## Keeps every 3D CallsignLabel on remote players/bots strictly synced to player-relative
+## friendliness colors (allies = ALLY_COLOR, enemies = ENEMY_COLOR), fixing faction-color
+## inversion when playing as Biomech in TDM.
+func _sync_world_callsigns(local_player: Node3D) -> void:
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+	for raw_target in tree.get_nodes_in_group("damageable"):
+		if raw_target == local_player or not (raw_target is Node3D) or not is_instance_valid(raw_target):
+			continue
+		var target_node: Node3D = raw_target as Node3D
+		var callsign_lbl: Node = target_node.get_node_or_null("CallsignLabel")
+		if callsign_lbl is Label3D:
+			var is_friendly: bool = _is_target_friendly(target_node)
+			(callsign_lbl as Label3D).modulate = _get_friendliness_color(is_friendly)
+
+
+## Raycasts from the player camera to an enemy's upper body so enemy shape markers
+## are only shown when the target is actually visible (no wallhacks).
+func _has_enemy_line_of_sight(cam: Camera3D, local_player: Node3D, target: Node3D) -> bool:
+	var world: World3D = cam.get_world_3d()
+	if world == null:
+		return false
+	var space_state: PhysicsDirectSpaceState3D = world.direct_space_state
+	if space_state == null:
+		return false
+	var aim_height: float = 1.65 if _is_boss_target(target) else 1.35
+	var to_pos: Vector3 = target.global_position + Vector3(0.0, aim_height, 0.0)
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(cam.global_position, to_pos, 1)
+	var exclude_rids: Array[RID] = []
+	if local_player is CollisionObject3D:
+		exclude_rids.append((local_player as CollisionObject3D).get_rid())
+	if target is CollisionObject3D:
+		exclude_rids.append((target as CollisionObject3D).get_rid())
+	query.exclude = exclude_rids
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+	var hit: Dictionary = space_state.intersect_ray(query)
+	if hit.is_empty():
+		return true
+	var collider: Object = hit.get("collider")
+	return collider == target
+
+
+func _draw_world_indicators() -> void:
+	if _world_indicators_overlay == null:
+		return
+	var local_player: Node3D = _get_local_player()
+	var cam: Camera3D = _get_player_camera(local_player)
+	if local_player == null or cam == null:
+		return
+	var view: Vector2 = _world_indicators_overlay.size
+	if view.x <= 0.0 or view.y <= 0.0:
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+
+	var cam_pos: Vector3 = cam.global_position
+	var screen_rect: Rect2 = Rect2(Vector2(-24.0, -24.0), view + Vector2(48.0, 48.0))
+
+	for raw_target in tree.get_nodes_in_group("damageable"):
+		if raw_target == local_player or not (raw_target is Node3D) or not is_instance_valid(raw_target):
+			continue
+		var target_node: Node3D = raw_target as Node3D
+		if _is_combatant_dead(target_node):
+			continue
+
+		var is_friendly: bool = _is_target_friendly(target_node)
+		var dist: float = cam_pos.distance_to(target_node.global_position)
+		var max_dist: float = WORLD_MARKER_ALLY_RANGE if is_friendly else WORLD_MARKER_ENEMY_LOS_RANGE
+		if dist > max_dist or dist < 1.2:
+			continue
+
+		var is_boss: bool = _is_boss_target(target_node)
+		var head_offset_y: float = 2.85 if is_boss else 2.28
+		var marker_world: Vector3 = target_node.global_position + Vector3(0.0, head_offset_y, 0.0)
+		if cam.is_position_behind(marker_world):
+			continue
+		var screen_pos: Vector2 = cam.unproject_position(marker_world)
+		if not screen_rect.has_point(screen_pos):
+			continue
+
+		if not is_friendly and not _has_enemy_line_of_sight(cam, local_player, target_node):
+			continue
+
+		var col: Color = _get_friendliness_color(is_friendly)
+		var dist_alpha: float = clampf(1.0 - (dist / max_dist) * 0.45, 0.45, 0.96)
+		var draw_col: Color = Color(col.r, col.g, col.b, dist_alpha)
+		var outline_col: Color = Color(MARKER_OUTLINE_COLOR.r, MARKER_OUTLINE_COLOR.g, MARKER_OUTLINE_COLOR.b, dist_alpha)
+
+		if is_friendly:
+			# Ally world shape: downward chevron + small circle pip above head
+			var chev_pts: PackedVector2Array = PackedVector2Array([
+				screen_pos + Vector2(-7.0, -5.0),
+				screen_pos + Vector2(0.0, 2.5),
+				screen_pos + Vector2(7.0, -5.0),
+			])
+			_world_indicators_overlay.draw_polyline(chev_pts, outline_col, 4.2, true)
+			_world_indicators_overlay.draw_polyline(chev_pts, draw_col, 2.2, true)
+			_world_indicators_overlay.draw_circle(screen_pos + Vector2(0.0, -8.0), 3.2, outline_col)
+			_world_indicators_overlay.draw_circle(screen_pos + Vector2(0.0, -8.0), 2.1, draw_col)
+
+			# Draw callsign above allied bots (remote players already display synced CallsignLabel)
+			if target_node.get_node_or_null("CallsignLabel") == null and _font_mono != null:
+				var ally_name: String = _get_combatant_display_name(target_node)
+				if ally_name != "":
+					var font_sz: int = 11
+					var text_pos: Vector2 = screen_pos + Vector2(-60.0, -15.0)
+					_world_indicators_overlay.draw_string(
+						_font_mono, text_pos + Vector2(1.0, 1.0), ally_name,
+						HORIZONTAL_ALIGNMENT_CENTER, 120.0, font_sz, outline_col
+					)
+					_world_indicators_overlay.draw_string(
+						_font_mono, text_pos, ally_name,
+						HORIZONTAL_ALIGNMENT_CENTER, 120.0, font_sz, draw_col
+					)
+		else:
+			# Enemy world shape: hostile diamond (larger double-diamond for Juggernaut boss)
+			var r: float = 7.5 if is_boss else 5.2
+			var outer_d: PackedVector2Array = PackedVector2Array([
+				screen_pos + Vector2(0.0, -(r + 1.5)),
+				screen_pos + Vector2(r + 1.5, 0.0),
+				screen_pos + Vector2(0.0, r + 1.5),
+				screen_pos + Vector2(-(r + 1.5), 0.0),
+			])
+			var inner_d: PackedVector2Array = PackedVector2Array([
+				screen_pos + Vector2(0.0, -r),
+				screen_pos + Vector2(r, 0.0),
+				screen_pos + Vector2(0.0, r),
+				screen_pos + Vector2(-r, 0.0),
+			])
+			_world_indicators_overlay.draw_colored_polygon(outer_d, outline_col)
+			_world_indicators_overlay.draw_colored_polygon(inner_d, draw_col)
+			if is_boss:
+				var core_d: PackedVector2Array = PackedVector2Array([
+					screen_pos + Vector2(0.0, -2.8),
+					screen_pos + Vector2(2.8, 0.0),
+					screen_pos + Vector2(0.0, 2.8),
+					screen_pos + Vector2(-2.8, 0.0),
+				])
+				_world_indicators_overlay.draw_colored_polygon(core_d, Color(1.0, 0.92, 0.72, dist_alpha))
 
 
 func _build_reload_bar() -> void:
@@ -1375,11 +1652,17 @@ func _build_coop_wave_hud(coop_active: bool) -> void:
 	)
 	add_child(_coop_wave_bar)
 
+	var coop_vbox := VBoxContainer.new()
+	coop_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	coop_vbox.add_theme_constant_override("separation", 3)
+	coop_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_coop_wave_bar.add_child(coop_vbox)
+
 	var coop_row := HBoxContainer.new()
 	coop_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	coop_row.add_theme_constant_override("separation", 16)
 	coop_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_coop_wave_bar.add_child(coop_row)
+	coop_vbox.add_child(coop_row)
 
 	_coop_wave_label = Label.new()
 	_coop_wave_label.text = "WAVE 1 / %d" % COOP_MAX_WAVES
@@ -1427,6 +1710,18 @@ func _build_coop_wave_hud(coop_active: bool) -> void:
 	coop_row.add_child(sep_3)
 
 	coop_row.add_child(_make_difficulty_pill("", 11))
+
+	# Upcoming wave composition hint (shown during Co-op intermission when WaveDirector exposes it)
+	_coop_hint_label = Label.new()
+	_coop_hint_label.name = "CoopWaveHintLabel"
+	_coop_hint_label.text = ""
+	_coop_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_mono_font(_coop_hint_label)
+	_coop_hint_label.add_theme_font_size_override("font_size", 11)
+	_coop_hint_label.add_theme_color_override("font_color", BRAND_AMBER)
+	_coop_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_coop_hint_label.visible = false
+	coop_vbox.add_child(_coop_hint_label)
 
 	# Dramatic center-screen Wave Banner (Boss Waves in crimson, standard/cleared in ice-blue).
 	_wave_banner_panel = PanelContainer.new()
@@ -1504,6 +1799,72 @@ func _on_wave_changed(
 			"font_color",
 			BRAND_CRIMSON if _coop_squad_lives <= 1 else BRAND_CYAN
 		)
+	_update_coop_wave_hint()
+
+
+## Queries WaveDirector safely via has_method() for an upcoming wave composition hint
+## during Co-op intermissions (supporting string or dictionary hint methods).
+func _update_coop_wave_hint() -> void:
+	if _coop_hint_label == null or _coop_wave_bar == null:
+		return
+	if not _is_coop() or _coop_intermission_left <= 0.05:
+		_coop_wave_hint_text = ""
+		_coop_hint_label.visible = false
+		_coop_wave_bar.offset_bottom = 58
+		return
+	var next_wave: int = mini(COOP_MAX_WAVES, _coop_wave_num + 1)
+	var hint: String = _fetch_upcoming_wave_hint(next_wave)
+	_coop_wave_hint_text = hint
+	if hint != "":
+		_coop_hint_label.text = "INCOMING WAVE %d: %s" % [next_wave, hint]
+		_coop_hint_label.visible = true
+		_coop_wave_bar.offset_bottom = 78
+	else:
+		_coop_hint_label.visible = false
+		_coop_wave_bar.offset_bottom = 58
+
+
+func _find_wave_director() -> Node:
+	var tree: SceneTree = get_tree()
+	if tree != null and tree.current_scene != null:
+		var wd: Node = tree.current_scene.get_node_or_null("WaveDirector")
+		if wd != null:
+			return wd
+	var local_player: Node3D = _get_local_player()
+	if local_player != null and local_player.get_parent() != null:
+		return local_player.get_parent().get_node_or_null("WaveDirector")
+	return null
+
+
+func _fetch_upcoming_wave_hint(next_wave: int) -> String:
+	var wd: Node = _find_wave_director()
+	if wd == null or not is_instance_valid(wd):
+		return ""
+	var raw_hint: Variant = null
+	if wd.has_method("get_upcoming_wave_hint"):
+		raw_hint = wd.call("get_upcoming_wave_hint")
+	elif wd.has_method("get_next_wave_hint"):
+		raw_hint = wd.call("get_next_wave_hint")
+	elif wd.has_method("get_wave_composition_hint"):
+		raw_hint = wd.call("get_wave_composition_hint", next_wave)
+	elif wd.has_method("get_next_wave_composition"):
+		raw_hint = wd.call("get_next_wave_composition")
+	if raw_hint is String:
+		return String(raw_hint).strip_edges().to_upper()
+	if raw_hint is Dictionary:
+		var comp: Dictionary = raw_hint as Dictionary
+		var parts: Array[String] = []
+		var std_n: int = int(comp.get("standard", 0))
+		var enf_n: int = int(comp.get("enforcer", 0))
+		var jug_n: int = int(comp.get("juggernaut", 0))
+		if std_n > 0:
+			parts.append("%d T-800" % std_n)
+		if enf_n > 0:
+			parts.append("%d ENFORCER" % enf_n)
+		if jug_n > 0:
+			parts.append("%d JUGGERNAUT BOSS" % jug_n)
+		return " · ".join(parts)
+	return ""
 
 
 func _on_wave_banner(title: String, subtitle: String) -> void:
