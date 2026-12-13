@@ -64,6 +64,33 @@ var _anim_time: float = 0.0
 var _is_dead: bool = false
 var _death_tween: Tween
 
+# --- v0.2.2 combat readability overlays (VISUAL ONLY, never touch simulation) ---
+# These layer on top of the walk / idle pose computed in update_locomotion():
+#   aim     -> acquisition stance: shoulders squared, rifle raised to eye line, head sighting
+#   windup  -> pre-attack telegraph: glowing muzzle charge + eye/core emissive pulse
+#   recover -> short post-burst pose: rifle dips, torso settles
+#   flinch  -> directional upper-body snap when a hit is CONFIRMED by the host
+#   hitstop -> the rig's own pose easing freezes for a few frames (simulation keeps ticking)
+var _aim_target: float = 0.0        # 1 while acquiring / firing, 0 otherwise
+var _aim_weight: float = 0.0        # smoothed version of _aim_target
+var _windup_timer: float = 0.0
+var _windup_duration: float = 0.3
+var _recover_timer: float = 0.0
+var _recover_duration: float = 0.3
+var _recoil: float = 0.0            # decays quickly after each shot
+var _flinch_rot: Vector3 = Vector3.ZERO  # additive torso offset (pitch, yaw, roll)
+var _flinch_head: Vector3 = Vector3.ZERO
+var _hitstop_timer: float = 0.0
+var _muzzle_charge: MeshInstance3D
+var _muzzle_charge_mat: StandardMaterial3D
+# Juggernaut identity: heavy stride and enraged ("overclocked") emissive phase.
+var _heavy_gait: bool = false
+var _overclock: float = 0.0         # smoothed 0..1
+var _overclock_target: float = 0.0
+var _telegraph_timer: float = 0.0
+var _telegraph_duration: float = 1.0
+const OVERCLOCK_COLOR := Color(1.0, 0.55, 0.08)
+
 # Procedural body root (hidden when a Mixamo .glb replaces it)
 var _body_root: Node3D
 var _mixamo_model: Node3D
@@ -72,6 +99,7 @@ var _mixamo_anim: AnimationPlayer
 # Base arm pose: holding the rifle at the ready in front of the chest.
 const ARM_READY_PITCH: float = 1.05
 const FOREARM_READY_PITCH: float = 0.55
+const RIFLE_BASE := Vector3(0.04, 0.27, -0.36)
 
 
 func _process(delta: float) -> void:
@@ -87,10 +115,23 @@ func _process(delta: float) -> void:
 				mat.emission_energy_multiplier = 2.5 * k
 			else:
 				mat.emission_enabled = false
-	# Gentle pulse on the crimson eyes / power core / amber visor.
-	var pulse := 1.0 + 0.18 * sin(_anim_time * 3.2)
+	_update_combat_timers(delta)
+	# Gentle pulse on the crimson eyes / power core / amber visor. During a wind-up
+	# the pulse speeds up and brightens sharply so the shot is readable in advance;
+	# the overclocked boss phase shifts the glow toward a hot orange.
+	_overclock = move_toward(_overclock, _overclock_target, delta * 2.0)
+	var pulse_rate: float = 3.2 + 5.0 * _overclock
+	var pulse := 1.0 + (0.18 + 0.2 * _overclock) * sin(_anim_time * pulse_rate)
+	var windup_k: float = get_windup_progress()
+	if windup_k > 0.0:
+		pulse += windup_k * (1.6 + 0.6 * sin(_anim_time * (18.0 + 30.0 * windup_k)))
+	if _telegraph_timer > 0.0:
+		pulse += 2.5 * (0.5 + 0.5 * sin(_anim_time * 14.0))
 	for g in _glow_materials:
-		g.emission_energy_multiplier = g.get_meta("base_energy", 3.0) * pulse
+		var base_col: Color = g.get_meta("base_color", g.emission)
+		g.emission = base_col.lerp(OVERCLOCK_COLOR, _overclock)
+		g.emission_energy_multiplier = g.get_meta("base_energy", 3.0) * (1.0 + 0.6 * _overclock) * pulse
+	_update_muzzle_charge(windup_k)
 
 
 # =========================================================================
@@ -137,6 +178,9 @@ func _clear() -> void:
 	_mixamo_model = null
 	_mixamo_anim = null
 	_flash_timer = 0.0
+	_muzzle_charge = null
+	_muzzle_charge_mat = null
+	clear_combat_pose()
 
 
 func _find_animation_player(node: Node) -> AnimationPlayer:
@@ -264,7 +308,7 @@ func _build_procedural_body() -> void:
 			right_forearm = fore
 
 	# ---------------- RIFLE PROP (held in front of chest) ----------------
-	rifle = _pivot(torso, "rifle", Vector3(0.04, 0.27, -0.36))
+	rifle = _pivot(torso, "rifle", RIFLE_BASE)
 	var gun_mat := _mat(Color(0.13, 0.14, 0.15), 0.6, 0.4)
 	var gun_accent := _mat(Color(0.25, 0.26, 0.24), 0.3, 0.6)
 	_flash_materials.append(gun_mat)
@@ -275,6 +319,16 @@ func _build_procedural_body() -> void:
 	_box(rifle, Vector3(0.035, 0.12, 0.05), Vector3(0, -0.09, -0.08), gun_mat)   # magazine
 	_box(rifle, Vector3(0.03, 0.04, 0.1), Vector3(0, 0.065, -0.02), gun_accent)  # optic
 	_sphere(rifle, 0.008, Vector3(0, 0.065, -0.075), glow)                       # optic glint
+	# Wind-up telegraph orb at the muzzle (hidden until a bot starts charging a burst).
+	_muzzle_charge_mat = StandardMaterial3D.new()
+	_muzzle_charge_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_muzzle_charge_mat.albedo_color = accent_color
+	_muzzle_charge_mat.emission_enabled = true
+	_muzzle_charge_mat.emission = accent_color
+	_muzzle_charge_mat.emission_energy_multiplier = 6.0
+	_muzzle_charge = _sphere(rifle, 0.05, Vector3(0, 0.01, -0.5), _muzzle_charge_mat)
+	_muzzle_charge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_muzzle_charge.visible = false
 
 	# ---------------- LEGS (hip + knee pivots) ----------------
 	left_leg = _pivot(_body_root, "left_leg", Vector3(-hip_half, HIP_HEIGHT, 0))
@@ -326,30 +380,213 @@ func update_locomotion(delta: float, move_speed: float, is_stunned: bool) -> voi
 		_lerp_rot(right_leg, Vector3(-wobble, 0, 0), blend)
 		_lerp_rot(left_shin, Vector3(-0.35, 0, 0), blend)
 		_lerp_rot(right_shin, Vector3(-0.35, 0, 0), blend)
+		if rifle:
+			rifle.position = rifle.position.lerp(RIFLE_BASE, blend)
+			rifle.rotation = rifle.rotation.lerp(Vector3.ZERO, blend)
 		return
 
 	_stun_time = 0.0
-	_walk_phase += delta * (2.0 + move_speed * 2.2) * (1.0 if moving > 0.05 else 0.0)
-	var swing := sin(_walk_phase) * 0.6 * moving
-	var knee_l := maxf(0.0, -cos(_walk_phase)) * 0.7 * moving
-	var knee_r := maxf(0.0, cos(_walk_phase)) * 0.7 * moving
+	# Visual-only hitstop: hold the freshly snapped flinch pose for a few frames.
+	# Only this rig's pose easing pauses; movement, AI and networking keep ticking.
+	if _hitstop_timer > 0.0:
+		return
+
+	if _telegraph_timer > 0.0:
+		_apply_entry_telegraph_pose(blend)
+		return
+
+	# --- Walk cycle (Juggernaut: slower, longer, heavier stride) ---
+	var cadence: float = 0.72 if _heavy_gait else 1.0
+	var stride: float = 0.78 if _heavy_gait else 0.6
+	var knee_amt: float = 0.9 if _heavy_gait else 0.7
+	_walk_phase += delta * (2.0 + move_speed * 2.2) * cadence * (1.0 if moving > 0.05 else 0.0)
+	var swing := sin(_walk_phase) * stride * moving
+	var knee_l := maxf(0.0, -cos(_walk_phase)) * knee_amt * moving
+	var knee_r := maxf(0.0, cos(_walk_phase)) * knee_amt * moving
 	var breathe := sin(_anim_time * 1.6) * 0.02  # idle breathing
+	var sway_roll: float = 0.0
+	var bob: float = absf(sin(_walk_phase)) * 0.03 * moving
+	if _heavy_gait:
+		# Weight transfer: the torso rolls over the planted leg and drops hard on
+		# each footfall (sharp pow curve = "stomp" instead of a smooth bob).
+		sway_roll = sin(_walk_phase) * 0.09 * moving
+		bob = (0.02 * absf(sin(_walk_phase)) + 0.07 * pow(absf(sin(_walk_phase)), 4.0)) * moving
+
+	# --- Combat overlay weights ---
+	var aim: float = _aim_weight
+	var windup: float = get_windup_progress()
+	var recover: float = 0.0
+	if _recover_timer > 0.0:
+		recover = sin(PI * (1.0 - _recover_timer / _recover_duration))  # ease in, then out
+	var walk_scale: float = 1.0 - 0.6 * aim  # aiming steadies the upper body
 
 	_lerp_rot(left_leg, Vector3(swing, 0, 0), blend)
 	_lerp_rot(right_leg, Vector3(-swing, 0, 0), blend)
-	_lerp_rot(left_shin, Vector3(-knee_l, 0, 0), blend)
-	_lerp_rot(right_shin, Vector3(-knee_r, 0, 0), blend)
-	_lerp_rot(torso, Vector3(-0.1 * moving + breathe, sin(_walk_phase) * 0.06 * moving, 0), blend)
-	_lerp_rot(head_pivot, Vector3(0.08 * moving, 0, 0), blend)
-	# Arms stay on the rifle but bob slightly with the stride.
-	var arm_bob := sin(_walk_phase * 2.0) * 0.05 * moving
-	_lerp_rot(left_arm, Vector3(ARM_READY_PITCH + arm_bob, -0.45, 0.0), blend)
-	_lerp_rot(right_arm, Vector3(ARM_READY_PITCH - arm_bob, 0.3, 0.0), blend)
-	_lerp_rot(left_forearm, Vector3(FOREARM_READY_PITCH + 0.25, 0, 0), blend)
-	_lerp_rot(right_forearm, Vector3(FOREARM_READY_PITCH, 0, 0), blend)
-	# Feet stay planted: lower the body a touch on each stride.
+	_lerp_rot(left_shin, Vector3(-knee_l - 0.12 * windup, 0, 0), blend)
+	_lerp_rot(right_shin, Vector3(-knee_r - 0.12 * windup, 0, 0), blend)
+
+	# Torso: walk lean/twist fades out while aiming (shoulders square to the target),
+	# leans into the shot during wind-up, settles back upright during recovery.
+	var torso_pitch: float = (-0.1 * moving + breathe) * walk_scale - 0.05 * aim - 0.07 * windup \
+		+ 0.06 * recover + 0.05 * _recoil
+	var torso_yaw: float = sin(_walk_phase) * 0.06 * moving * walk_scale
+	var torso_roll: float = sway_roll * (1.0 - 0.4 * aim)
+	_lerp_rot(torso, Vector3(torso_pitch, torso_yaw, torso_roll) + _flinch_rot, blend)
+
+	# Head: sights down the rifle while aiming (aligned with the shoulders), counter-rolls
+	# against the heavy sway so the optics stay level.
+	var head_pitch: float = 0.08 * moving * walk_scale - 0.1 * aim + 0.08 * recover
+	_lerp_rot(head_pivot, Vector3(head_pitch, 0.0, -sway_roll * 0.6) + _flinch_head, blend)
+
+	# Arms stay on the rifle; they rise to the eye line while aiming and dip after a burst.
+	var arm_bob := sin(_walk_phase * 2.0) * 0.05 * moving * walk_scale
+	var arm_raise: float = 0.32 * aim - 0.28 * recover
+	_lerp_rot(left_arm, Vector3(ARM_READY_PITCH + arm_bob + arm_raise, -0.45 + 0.12 * aim, 0.0), blend)
+	_lerp_rot(right_arm, Vector3(ARM_READY_PITCH - arm_bob + arm_raise, 0.3 - 0.08 * aim, 0.0), blend)
+	_lerp_rot(left_forearm, Vector3(FOREARM_READY_PITCH + 0.25 - 0.1 * aim, 0, 0), blend)
+	_lerp_rot(right_forearm, Vector3(FOREARM_READY_PITCH - 0.1 * aim, 0, 0), blend)
+	if rifle:
+		var rifle_target: Vector3 = RIFLE_BASE + Vector3(0.0, 0.1 * aim - 0.07 * recover, 0.06 * aim + 0.05 * _recoil)
+		rifle.position = rifle.position.lerp(rifle_target, blend)
+		rifle.rotation = rifle.rotation.lerp(Vector3(-0.25 * recover + 0.12 * _recoil, 0, 0), blend)
+	# Feet stay planted: lower the body a touch on each stride (and crouch into a wind-up).
 	if torso:
-		torso.position.y = lerpf(torso.position.y, HIP_HEIGHT - absf(sin(_walk_phase)) * 0.03 * moving, blend)
+		torso.position.y = lerpf(torso.position.y, HIP_HEIGHT - bob - 0.035 * windup, blend)
+
+
+# =========================================================================
+#  v0.2.2 COMBAT READABILITY API (visual only)
+# =========================================================================
+
+## Acquisition stance on/off: shoulders square up, rifle rises to the eye line, head sights in.
+func set_aiming(active: bool) -> void:
+	_aim_target = 1.0 if active else 0.0
+
+
+## Pre-attack telegraph: the muzzle charges and the eyes/core pulse for `duration` seconds.
+## Also enters the aiming stance.
+func start_windup(duration: float) -> void:
+	_aim_target = 1.0
+	_windup_duration = maxf(duration, 0.05)
+	_windup_timer = _windup_duration
+	_recover_timer = 0.0
+
+
+## 0 when not winding up, rising to 1 right before the burst fires.
+func get_windup_progress() -> float:
+	if _windup_timer <= 0.0:
+		return 0.0
+	return clampf(1.0 - _windup_timer / _windup_duration, 0.0, 1.0)
+
+
+## One shot left the barrel: ends any wind-up and adds a small recoil kick.
+func mark_shot() -> void:
+	_windup_timer = 0.0
+	_recoil = 1.0
+
+
+## Short post-burst recovery pose (rifle dips, torso settles) for `duration` seconds.
+func start_recovery(duration: float) -> void:
+	_windup_timer = 0.0
+	_recover_duration = maxf(duration, 0.05)
+	_recover_timer = _recover_duration
+
+
+## Drops every combat overlay (target lost, stunned, died, respawned).
+func clear_combat_pose() -> void:
+	_aim_target = 0.0
+	_windup_timer = 0.0
+	_recover_timer = 0.0
+	_recoil = 0.0
+
+
+## Directional upper-body flinch for a host-CONFIRMED hit.
+## `local_dir` points from this character toward the attacker in rig space
+## (-Z = in front, +X = to the right). The torso is pushed away from the shot.
+## Includes a tiny visual hitstop (pose easing freezes ~50-90 ms; never the simulation).
+func play_hit_flinch(local_dir: Vector3, strength: float, is_headshot: bool) -> void:
+	if _is_dead or torso == null:
+		return
+	var d := Vector3(local_dir.x, 0.0, local_dir.z)
+	if d.length_squared() < 0.0001:
+		d = Vector3(0, 0, -1)
+	d = d.normalized()
+	var s: float = clampf(strength, 0.2, 1.5)
+	if _heavy_gait:
+		s *= 0.55  # the Juggernaut barely rocks
+	var kick := Vector3(-d.z * 0.32 * s, -d.x * 0.25 * s, d.x * 0.28 * s)
+	_flinch_rot = (_flinch_rot + kick).limit_length(0.6)
+	_flinch_head = Vector3(0.18 * s + (0.3 if is_headshot else 0.0), -d.x * 0.2 * s, 0.0)
+	# Snap the offset in right now so the hitstop freezes the impact frame.
+	torso.rotation += kick
+	head_pivot.rotation += _flinch_head
+	_hitstop_timer = clampf(0.045 + 0.03 * s + (0.02 if is_headshot else 0.0), 0.04, 0.09)
+
+
+## Juggernaut: slower, heavier stride with hip sway and footfall drop.
+func set_heavy_gait(active: bool) -> void:
+	_heavy_gait = active
+
+
+## Juggernaut enraged phase: glow shifts to hot orange and pulses faster.
+func set_overclock(active: bool) -> void:
+	_overclock_target = 1.0 if active else 0.0
+
+
+func is_overclocked() -> bool:
+	return _overclock_target > 0.5
+
+
+## Boss entry telegraph: crouched power-up that rises into a roar, glow surging.
+func play_entry_telegraph(duration: float) -> void:
+	_telegraph_duration = maxf(duration, 0.1)
+	_telegraph_timer = _telegraph_duration
+	clear_combat_pose()
+
+
+func _apply_entry_telegraph_pose(blend: float) -> void:
+	var p: float = 1.0 - _telegraph_timer / _telegraph_duration
+	var crouch: float = 1.0 - smoothstep(0.35, 0.85, p)
+	var roar: float = smoothstep(0.6, 0.9, p) * (1.0 - smoothstep(0.95, 1.0, p))
+	_lerp_rot(torso, Vector3(-0.45 * crouch + 0.15 * roar, 0, 0), blend)
+	_lerp_rot(head_pivot, Vector3(-0.2 * crouch + 0.35 * roar, 0, 0), blend)
+	_lerp_rot(left_leg, Vector3(0.55 * crouch, 0, -0.08 * crouch), blend)
+	_lerp_rot(right_leg, Vector3(0.55 * crouch, 0, 0.08 * crouch), blend)
+	_lerp_rot(left_shin, Vector3(-1.0 * crouch, 0, 0), blend)
+	_lerp_rot(right_shin, Vector3(-1.0 * crouch, 0, 0), blend)
+	_lerp_rot(left_arm, Vector3(lerpf(ARM_READY_PITCH, 0.4, crouch), -0.45, -0.9 * roar), blend)
+	_lerp_rot(right_arm, Vector3(lerpf(ARM_READY_PITCH, 0.4, crouch), 0.3, 0.9 * roar), blend)
+	if torso:
+		torso.position.y = lerpf(torso.position.y, HIP_HEIGHT - 0.22 * crouch, blend)
+
+
+func _update_combat_timers(delta: float) -> void:
+	_aim_weight = move_toward(_aim_weight, _aim_target, delta * 5.0)
+	_windup_timer = maxf(0.0, _windup_timer - delta)
+	_recover_timer = maxf(0.0, _recover_timer - delta)
+	_telegraph_timer = maxf(0.0, _telegraph_timer - delta)
+	_recoil = move_toward(_recoil, 0.0, delta * 9.0)
+	if _hitstop_timer > 0.0:
+		_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
+		return  # flinch holds during the hitstop, then eases back
+	var decay: float = clampf(delta * 6.0, 0.0, 1.0)
+	_flinch_rot = _flinch_rot.lerp(Vector3.ZERO, decay)
+	_flinch_head = _flinch_head.lerp(Vector3.ZERO, decay)
+
+
+func _update_muzzle_charge(windup_k: float) -> void:
+	if _muzzle_charge == null or not is_instance_valid(_muzzle_charge):
+		return
+	var show: bool = windup_k > 0.0 and not _is_dead
+	_muzzle_charge.visible = show
+	if not show:
+		return
+	var flicker: float = 0.85 + 0.15 * sin(_anim_time * 40.0)
+	_muzzle_charge.scale = Vector3.ONE * (0.25 + 1.1 * windup_k) * flicker
+	var col: Color = accent_color.lerp(OVERCLOCK_COLOR, _overclock)
+	_muzzle_charge_mat.albedo_color = col
+	_muzzle_charge_mat.emission = col
+	_muzzle_charge_mat.emission_energy_multiplier = 4.0 + 10.0 * windup_k
 
 
 ## Brief emissive flash on hit: red for headshots, orange for body shots.
@@ -372,6 +609,11 @@ func play_death_collapse() -> void:
 	if _is_dead:
 		return
 	_is_dead = true
+	clear_combat_pose()
+	_telegraph_timer = 0.0
+	_hitstop_timer = 0.0
+	if _muzzle_charge != null and is_instance_valid(_muzzle_charge):
+		_muzzle_charge.visible = false
 	if _mixamo_anim != null and _mixamo_anim.has_animation("Death"):
 		_mixamo_anim.play("Death")
 	if _death_tween and _death_tween.is_valid():
@@ -394,6 +636,12 @@ func reset_pose() -> void:
 	_is_dead = false
 	_stun_time = 0.0
 	_walk_phase = 0.0
+	clear_combat_pose()
+	_aim_weight = 0.0
+	_flinch_rot = Vector3.ZERO
+	_flinch_head = Vector3.ZERO
+	_hitstop_timer = 0.0
+	_telegraph_timer = 0.0
 	rotation = Vector3.ZERO
 	position = Vector3.ZERO
 	if torso == null:
@@ -409,6 +657,8 @@ func reset_pose() -> void:
 	right_leg.rotation = Vector3.ZERO
 	left_shin.rotation = Vector3.ZERO
 	right_shin.rotation = Vector3.ZERO
+	rifle.position = RIFLE_BASE
+	rifle.rotation = Vector3.ZERO
 	if _mixamo_anim != null and _mixamo_anim.has_animation("Idle"):
 		_mixamo_anim.play("Idle")
 
@@ -500,5 +750,6 @@ func _glow_mat(color: Color, energy: float) -> StandardMaterial3D:
 	m.emission = color
 	m.emission_energy_multiplier = energy
 	m.set_meta("base_energy", energy)
+	m.set_meta("base_color", color)
 	_glow_materials.append(m)
 	return m
