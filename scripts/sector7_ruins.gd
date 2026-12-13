@@ -15,6 +15,8 @@ extends Node3D
 ## - get_player_spawn_points() for safe player respawns
 ## - Starts the match through the shared MatchManager autoload (if present)
 
+const PBR = preload("res://scripts/pbr_materials.gd")
+
 const ArenaSessionScript := preload("res://scripts/arena_session.gd")
 const PickupScript := preload("res://scripts/pickup.gd")
 
@@ -58,6 +60,7 @@ func _ready() -> void:
 	_build_atmosphere()
 	_build_arena_geometry()
 	_build_wreckage_props()
+	_build_industrial_details()
 	_build_warning_lights()
 	_build_landmark_cues()
 	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
@@ -90,27 +93,11 @@ func _process(delta: float) -> void:
 
 
 func _init_materials() -> void:
-	_asphalt_mat = StandardMaterial3D.new()
-	_asphalt_mat.albedo_color = Color(0.11, 0.12, 0.14)
-	_asphalt_mat.roughness = 0.92
-
-	_concrete_mat = StandardMaterial3D.new()
-	_concrete_mat.albedo_color = Color(0.24, 0.26, 0.29)
-	_concrete_mat.roughness = 0.85
-
-	_dark_metal_mat = StandardMaterial3D.new()
-	_dark_metal_mat.albedo_color = Color(0.16, 0.19, 0.23)
-	_dark_metal_mat.metallic = 0.78
-	_dark_metal_mat.roughness = 0.35
-
-	_scorched_metal_mat = StandardMaterial3D.new()
-	_scorched_metal_mat.albedo_color = Color(0.07, 0.065, 0.06)
-	_scorched_metal_mat.metallic = 0.65
-	_scorched_metal_mat.roughness = 0.7
-
-	_rubble_mat = StandardMaterial3D.new()
-	_rubble_mat.albedo_color = Color(0.2, 0.21, 0.22)
-	_rubble_mat.roughness = 0.95
+	_asphalt_mat = PBR.surface("floor", Color("393c40"), 0.08, 0.94)
+	_concrete_mat = PBR.surface("concrete", Color("57534c"), 0.0, 0.95)
+	_dark_metal_mat = PBR.surface("trim", Color("535964"), 0.62, 0.54)
+	_scorched_metal_mat = PBR.surface("rust", Color("78665b"), 0.55, 0.82)
+	_rubble_mat = PBR.surface("concrete", Color("615c55"), 0.0, 0.97)
 
 	_ember_mat = StandardMaterial3D.new()
 	_ember_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -161,6 +148,7 @@ func _build_atmosphere() -> void:
 		env.glow_bloom = 0.08
 		env.glow_hdr_threshold = 1.18
 
+	PBR.grade(env, quality)
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
@@ -168,7 +156,7 @@ func _build_atmosphere() -> void:
 	# Cold blue 2029 moonlight
 	var moon := DirectionalLight3D.new()
 	moon.light_color = Color(0.62, 0.78, 1.0)
-	moon.light_energy = 1.62
+	moon.light_energy = 2.35
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-42, 32, 0)
 	add_child(moon)
@@ -176,7 +164,7 @@ func _build_atmosphere() -> void:
 	# Opposite shadowless rim/fill light so dark silhouettes separate cleanly from cover
 	var rim := DirectionalLight3D.new()
 	rim.light_color = Color(0.50, 0.68, 0.94)
-	rim.light_energy = 0.60
+	rim.light_energy = 0.36
 	rim.shadow_enabled = false
 	rim.rotation_degrees = Vector3(-28, -148, 0)
 	add_child(rim)
@@ -467,7 +455,7 @@ func _make_landmark_emissive(color: Color, energy: float) -> StandardMaterial3D:
 	return mat
 
 
-func _add_visual_box(pos: Vector3, size: Vector3, mat: Material) -> void:
+func _add_visual_box(pos: Vector3, size: Vector3, mat: Material, tilt := 0.0) -> void:
 	var mesh := MeshInstance3D.new()
 	var box_mesh := BoxMesh.new()
 	box_mesh.size = size
@@ -475,6 +463,7 @@ func _add_visual_box(pos: Vector3, size: Vector3, mat: Material) -> void:
 	mesh.material_override = mat
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mesh.position = pos
+	mesh.rotation.z = tilt
 	add_child(mesh)
 
 
@@ -557,3 +546,49 @@ func _get_bot_spawns() -> Array:
 			Vector3(0, 0, 10), Vector3(0, 0, 5), Vector3(6, 0, 0), Vector3(0, 0, -5),
 		]],
 	]
+
+
+## Cosmetic details only. Keep the original cover and traversal bounds.
+func _build_industrial_details() -> void:
+	var paint := PBR.surface("trim", Color("db922e"), 0.12, 0.83)
+	for side in [-1.0, 1.0]:
+		# Steel skirting and recessed hazard placards on the courtyard barriers.
+		for x in [-12, 0, 12]:
+			var z: float = side * (15.0 if x == 0 else 13.0)
+			var width := 4.0 if x == 0 else 5.5
+			var depth := 1.2 if x == 0 else 1.0
+			_add_visual_box(Vector3(x, 0.18, z), Vector3(width + 0.06, 0.36, depth + 0.08), _dark_metal_mat)
+			var face: float = z + side * (depth * 0.5 + 0.02)
+			_add_visual_box(Vector3(x, 1.88, face), Vector3(width, 0.36, 0.04), _scorched_metal_mat)
+			for i in range(-4, 5):
+				_add_visual_box(Vector3(x + i * 0.4, 1.88, face + side * 0.025), Vector3(0.19, 0.29, 0.012), paint, -0.45)
+			for edge in [-1, 1]:
+				_add_visual_box(Vector3(x + edge * (width * 0.5 - 0.16), 1.05, face), Vector3(0.11, 1.5, 0.06), _dark_metal_mat)
+			for rod in 3:
+				_add_visual_box(Vector3(x + 1.0 + rod * 0.23, 2.4 if x == 0 else 2.8, z), Vector3(0.032, 0.55 + rod * 0.18, 0.032), _scorched_metal_mat, 0.3 - rod * 0.24)
+
+		# Service conduits tucked below the overpass lip.
+		for y in [3.25, 3.47]:
+			var pipe := MeshInstance3D.new()
+			var tube := CylinderMesh.new()
+			tube.radial_segments = 10
+			tube.top_radius = 0.09
+			tube.bottom_radius = 0.09
+			tube.height = 35.5
+			pipe.mesh = tube
+			pipe.material_override = _scorched_metal_mat
+			pipe.rotation.z = PI / 2.0
+			pipe.position = Vector3(0, y, side * 3.72)
+			add_child(pipe)
+		for x in range(-16, 17, 4):
+			_add_visual_box(Vector3(x, 3.42, side * 3.72), Vector3(0.12, 0.56, 0.25), _dark_metal_mat)
+		for lane in [-4, 4]:
+			for dash in 5:
+				_add_visual_box(Vector3(lane, 0.006, side * (8 + 4 * dash)), Vector3(0.11, 0.01, 2.4), paint)
+
+		# Distant broken towers beyond the playable perimeter.
+		for i in 9:
+			var height := 9.0 + (i * 7) % 13
+			var center := Vector3(i * 9 - 36, height * 0.5, side * (43 + (i % 3) * 6))
+			_add_visual_box(center, Vector3(7, height, 8), _dark_metal_mat)
+			_add_visual_box(center + Vector3(1, height * 0.5, 0), Vector3(3, 3, 5), _scorched_metal_mat)

@@ -365,17 +365,48 @@ class ImpactPool extends Node3D:
 	## Monotonic counter so "oldest" light can be stolen when all are busy.
 	var _light_stamp: PackedInt64Array = PackedInt64Array()
 	var _stamp_counter: int = 0
+	var _scorches: Array[MeshInstance3D] = []
+	var _next_scorch := 0
+	var _scorch_mesh: PlaneMesh
 
 	func _ready() -> void:
 		set_process(false)
 
 	func emit_impact(pos: Vector3, dir: Vector3, is_metal: bool, with_light: bool) -> void:
+		if not is_metal and DisplayServer.get_name() != "headless":
+			_mark_surface(pos - dir * 0.016, dir)
 		var emitter: GPUParticles3D = _acquire_emitter(is_metal)
 		emitter.global_transform = Transform3D(FxManager._basis_from_up(dir), pos)
 		emitter.restart()
 		emitter.emitting = true
 		if with_light:
 			_flash_light(pos, is_metal)
+
+	# A shared soft-edged decal works in Compatibility as well as Forward+.
+	# Metal hits include moving actors, so only stamp static dust impacts.
+	func _mark_surface(pos: Vector3, normal: Vector3) -> void:
+		if _scorch_mesh == null:
+			var mask := GradientTexture2D.new()
+			mask.fill = GradientTexture2D.FILL_RADIAL
+			mask.fill_from = Vector2(0.5, 0.5)
+			mask.fill_to = Vector2(1, 0.5)
+			mask.gradient = Gradient.new()
+			mask.gradient.offsets = PackedFloat32Array([0.0, 0.28, 1.0])
+			mask.gradient.colors = PackedColorArray([Color.BLACK, Color(0.07, 0.045, 0.03, 0.85), Color.TRANSPARENT])
+			var mat := StandardMaterial3D.new()
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_texture = mask
+			_scorch_mesh = PlaneMesh.new()
+			_scorch_mesh.size = Vector2(0.22, 0.22)
+			_scorch_mesh.material = mat
+		if _scorches.size() < 48:
+			var mark := MeshInstance3D.new()
+			mark.mesh = _scorch_mesh
+			mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mark)
+			_scorches.append(mark)
+		_scorches[_next_scorch].global_transform = Transform3D(FxManager._basis_from_up(normal), pos)
+		_next_scorch = (_next_scorch + 1) % 48
 
 	func _acquire_emitter(is_metal: bool) -> GPUParticles3D:
 		var list: Array[GPUParticles3D] = _metal_emitters if is_metal else _dust_emitters

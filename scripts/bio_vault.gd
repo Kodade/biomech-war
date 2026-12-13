@@ -26,6 +26,8 @@ extends Node3D
 ## - Bots spawn in solo, or in multiplayer only when GameConfig.include_bots_in_mp is true
 ## - get_player_spawn_points() returns 10 safe ground-level respawn spots
 
+const PBR = preload("res://scripts/pbr_materials.gd")
+
 const ArenaSessionScript := preload("res://scripts/arena_session.gd")
 const PickupScript := preload("res://scripts/pickup.gd")
 
@@ -139,11 +141,11 @@ func _physics_process(_delta: float) -> void:
 
 func _init_materials() -> void:
 	# Slightly lifted floor/wall/rack values so dark character silhouettes read crisply underground.
-	_floor_mat = _make_mat(Color(0.13, 0.15, 0.18), 0.18, 0.88)
-	_concrete_mat = _make_mat(Color(0.22, 0.25, 0.29), 0.0, 0.90)
-	_steel_mat = _make_mat(Color(0.21, 0.24, 0.29), 0.78, 0.36)     # #353D4A
-	_rack_mat = _make_mat(Color(0.11, 0.125, 0.155), 0.65, 0.42)    # charcoal server racks (readable silhouette contrast)
-	_pipe_mat = _make_mat(Color(0.17, 0.20, 0.24), 0.82, 0.40)
+	_floor_mat = PBR.surface("floor", Color(0.13, 0.15, 0.18).lightened(0.19), 0.18, 0.88)
+	_concrete_mat = PBR.surface("concrete", Color(0.22, 0.25, 0.29).lightened(0.19), 0.0, 0.90)
+	_steel_mat = PBR.surface("trim", Color(0.21, 0.24, 0.29).lightened(0.19), 0.78, 0.36)
+	_rack_mat = PBR.surface("grate", Color(0.11, 0.125, 0.155).lightened(0.19), 0.65, 0.42)
+	_pipe_mat = PBR.surface("trim", Color(0.17, 0.20, 0.24).lightened(0.19), 0.82, 0.40)
 
 	_glass_mat = StandardMaterial3D.new()
 	_glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -158,14 +160,6 @@ func _init_materials() -> void:
 	_strip_mat = _make_emissive(COLD_BLUE, 2.2)
 	_red_trim_mat = _make_emissive(CRIMSON, 2.5)
 	_led_mat = _make_emissive(Color(0.4, 0.95, 0.85), 2.8)
-
-
-func _make_mat(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.metallic = metallic
-	mat.roughness = roughness
-	return mat
 
 
 func _make_emissive(color: Color, energy: float) -> StandardMaterial3D:
@@ -214,6 +208,7 @@ func _build_atmosphere() -> void:
 		env.glow_bloom = 0.08
 		env.glow_hdr_threshold = 1.18
 
+	PBR.grade(env, quality)
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
@@ -221,7 +216,7 @@ func _build_atmosphere() -> void:
 	# Underground ceiling-bounce key light (shadowless so the bunker roof does not occlude the lab).
 	var key_light := DirectionalLight3D.new()
 	key_light.light_color = Color(0.60, 0.80, 1.0)
-	key_light.light_energy = 1.52
+	key_light.light_energy = 1.4
 	key_light.shadow_enabled = false
 	key_light.rotation_degrees = Vector3(-60, 25, 0)
 	add_child(key_light)
@@ -229,7 +224,7 @@ func _build_atmosphere() -> void:
 	# Opposite rim/fill light to separate silhouettes in server racks, cryo tubes and corridors.
 	var rim := DirectionalLight3D.new()
 	rim.light_color = Color(0.45, 0.72, 0.94)
-	rim.light_energy = 0.64
+	rim.light_energy = 0.36
 	rim.shadow_enabled = false
 	rim.rotation_degrees = Vector3(-30, -155, 0)
 	add_child(rim)
@@ -244,6 +239,9 @@ func _build_shell() -> void:
 	_add_block(Vector3(0, -0.5, 0), Vector3(size, 1, size), _floor_mat)
 	_add_block(Vector3(0, CEILING_Y + 0.25, 0), Vector3(size, 0.5, size), _concrete_mat)
 
+	for side in [-1, 1]:
+		_add_visual_box(Vector3(0, 0.21, side * (HALF_SIZE - 0.42)), Vector3(size, 0.42, 0.12), _steel_mat)
+		_add_visual_box(Vector3(side * (HALF_SIZE - 0.42), 0.21, 0), Vector3(0.12, 0.42, size), _steel_mat)
 	var h: float = CEILING_Y
 	_add_block(Vector3(0, h * 0.5, -HALF_SIZE), Vector3(size, h, 0.8), _concrete_mat)
 	_add_block(Vector3(0, h * 0.5, HALF_SIZE), Vector3(size, h, 0.8), _concrete_mat)
@@ -258,7 +256,8 @@ func _build_shell() -> void:
 		var lp: Vector3 = p
 		var strip_light := OmniLight3D.new()
 		strip_light.light_color = COLD_BLUE
-		strip_light.light_energy = 0.9
+		strip_light.light_energy = 1.6
+		strip_light.shadow_enabled = lp.x == 0.0 and _session.get_atmosphere_quality() == "high"
 		strip_light.omni_range = 9.0
 		strip_light.position = Vector3(lp.x, CEILING_Y - 0.4, lp.z)
 		add_child(strip_light)

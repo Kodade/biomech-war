@@ -11,6 +11,8 @@ extends Area3D
 ## the consumption to everyone, then tells the winner to apply the benefit. Two players
 ## touching the crate on the same frame can therefore never both collect it.
 
+const PBR = preload("res://scripts/pbr_materials.gd")
+
 enum PickupType { RPG, VEST, AMMO }
 
 @export var pickup_type: PickupType = PickupType.AMMO
@@ -89,13 +91,22 @@ func _build_visuals() -> void:
 	mat.emission_enabled = true
 	mat.emission = glow_color
 	mat.emission_energy_multiplier = 1.6
-	_mesh.material_override = mat
+	_mesh.material_override = PBR.surface("polymer", Color("515760"), 0.48, 0.58)
+	for y in [-0.16, 0.16]:
+		var band := MeshInstance3D.new()
+		var strip := BoxMesh.new()
+		strip.size = Vector3(0.756, 0.035, 0.756)
+		band.mesh = strip
+		band.position.y = y
+		band.material_override = mat
+		_mesh.add_child(band)
 	add_child(_mesh)
 
 	_light = OmniLight3D.new()
 	_light.position = Vector3(0, 0.8, 0)
 	_light.light_color = glow_color
-	_light.light_energy = 1.8
+	_light.light_energy = 0.48
+	_light.light_cull_mask = 1
 	_light.omni_range = 5.0
 	add_child(_light)
 

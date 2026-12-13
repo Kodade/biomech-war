@@ -252,6 +252,8 @@ var _cooldown: float = 0.0
 var _reloading: bool = false
 var _viewmodel_root: Node3D
 var _active_muzzle: Node3D = null
+var _previous_view := Basis.IDENTITY
+var _view_lag := Vector3.ZERO
 var _muzzle_light: OmniLight3D
 var _muzzle_flash_timer: float = 0.0
 var _hip_pos: Vector3 = Vector3(0.24, -0.20, -0.44)
@@ -278,6 +280,7 @@ var _pellet_tracer_hit_target: Array[bool] = []
 
 func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	camera = p_camera
+	_previous_view = camera.global_basis
 	owner_player = p_player
 
 	# Equip the player's chosen starting primary (AR-15 / MP5 / M870 / M24)
@@ -297,7 +300,7 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	# Muzzle flash light attached to the weapon rig (flashes briefly on hitscan fire)
 	_muzzle_light = OmniLight3D.new()
 	_muzzle_light.light_color = Color(1.0, 0.78, 0.35)
-	_muzzle_light.light_energy = 6.5
+	_muzzle_light.light_energy = 13.0
 	_muzzle_light.omni_range = 7.0
 	_muzzle_light.position = Vector3(0.0, 0.04, -0.45)
 	_muzzle_light.visible = false
@@ -321,26 +324,33 @@ func _process(delta: float) -> void:
 	# Turn off muzzle flash light after its ~0.05s burst
 	if _muzzle_flash_timer > 0.0:
 		_muzzle_flash_timer -= delta
+		_muzzle_light.light_energy = 13.0 * maxf(0.0, _muzzle_flash_timer / 0.05)
 		if _muzzle_flash_timer <= 0.0 and _muzzle_light:
 			_muzzle_light.visible = false
 
 	# Smooth ADS interpolation, recoil recovery, and reload tilt animation
 	var is_ads := Input.is_action_pressed("ads") and not _reloading
 	var target_pos := _ads_pos if is_ads else _hip_pos
-	_base_pos = _base_pos.lerp(target_pos, delta * 14.0)
+	_base_pos = _base_pos.lerp(target_pos, 1.0 - exp(-delta * 14.0))
 
-	_recoil_offset = _recoil_offset.lerp(Vector3.ZERO, delta * 16.0)
-	_recoil_rot = _recoil_rot.lerp(Vector3.ZERO, delta * 14.0)
+	_recoil_offset = _recoil_offset.lerp(Vector3.ZERO, 1.0 - exp(-delta * 16.0))
+	_recoil_rot = _recoil_rot.lerp(Vector3.ZERO, 1.0 - exp(-delta * 14.0))
 
 	var target_reload := 1.0 if _reloading else 0.0
-	_reload_blend = lerp(_reload_blend, target_reload, delta * 10.0)
+	_reload_blend = lerp(_reload_blend, target_reload, 1.0 - exp(-delta * 10.0))
 
 	# Reload tilts the weapon down-left smoothly while swapping magazines
 	var reload_pos := Vector3(-0.08, -0.11, 0.05) * _reload_blend
 	var reload_rot := Vector3(deg_to_rad(-22.0), deg_to_rad(18.0), deg_to_rad(28.0)) * _reload_blend
 
 	position = _base_pos + reload_pos + _recoil_offset
-	rotation = reload_rot + _recoil_rot
+	# Local view delta covers both mouse and controller. Only move the model.
+	if is_instance_valid(camera):
+		var view := camera.global_basis
+		var turn := (view.inverse() * _previous_view).get_euler()
+		_previous_view = view
+		_view_lag = (_view_lag + turn * 0.32).limit_length(0.065) * exp(-12.0 * delta)
+	rotation = reload_rot + _recoil_rot + _view_lag * (0.0 if is_ads else GameConfig.get_camera_shake_scale())
 
 	# Sniper scope: holding ADS on a "scoped" weapon swaps to the full-screen optic overlay
 	var cur: Dictionary = weapons[current_slot]
@@ -709,7 +719,7 @@ func _trigger_muzzle_flash() -> void:
 		return
 	_sync_muzzle_light_position()
 	_muzzle_light.visible = true
-	_muzzle_light.light_energy = 6.5
+	_muzzle_light.light_energy = 13.0
 	_muzzle_flash_timer = 0.05
 
 

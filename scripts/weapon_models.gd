@@ -15,6 +15,8 @@ extends RefCounted
 ## Every firearm includes a child Marker3D named "Muzzle" at the barrel tip so
 ## WeaponManager can anchor muzzle flashes and bullet tracers accurately.
 
+const PBR = preload("res://scripts/pbr_materials.gd")
+
 const OVERRIDE_DIR := "res://assets/models/weapons/"
 
 # Fallback muzzle offsets used if a custom `.glb` override omits a "Muzzle" Marker3D.
@@ -158,6 +160,17 @@ static func _build_ar15() -> Node3D:
 	_add_box(root, Vector3(0.040, 0.006, 0.056), Vector3(0.0, 0.100, 0.01), gunmetal, Vector3.ZERO, "OpticTop")
 	_add_sphere(root, 0.0022, Vector3(0.0, 0.082, 0.002), red_dot, Vector3.ONE, "RedDotReticle")
 
+	# Blue anti-reflective glass, raised rail teeth and beveled edge highlights.
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.albedo_color = Color(0.20, 0.68, 0.87, 0.24)
+	_add_box(root, Vector3(0.028, 0.030, 0.001), Vector3(0, 0.082, -0.012), glass)
+	for tooth in 15:
+		_add_box(root, Vector3(0.03, 0.005, 0.009), Vector3(0, 0.047, 0.095 - tooth * 0.025), gunmetal)
+	for side in [-1.0, 1.0]:
+		_add_box(root, Vector3(0.006, 0.006, 0.218), Vector3(side * 0.023, 0.034, 0.02), steel, Vector3(0, 0, 45))
+		_add_box(root, Vector3(0.004, 0.13, 0.006), Vector3(side * 0.013, -0.095, -0.012), gunmetal, Vector3(14, 0, 0))
+		_add_box(root, Vector3(0.004, 0.009, 0.035), Vector3(side * 0.014, 0.014, -0.492), polymer)
 	_add_muzzle(root, DEFAULT_MUZZLE_OFFSETS["ar15"])
 	return root
 
@@ -623,15 +636,10 @@ static func _make_mat(
 	emission: Color = Color.BLACK,
 	emission_energy: float = 0.0
 ) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.metallic = metallic
-	mat.roughness = roughness
 	if emission_energy > 0.0:
-		mat.emission_enabled = true
-		mat.emission = emission
-		mat.emission_energy_multiplier = emission_energy
-	return mat
+		return _make_emissive_mat(color, emission, emission_energy)
+	var kind := "gunmetal" if metallic >= 0.4 else "polymer"
+	return PBR.surface(kind, color.lightened(0.17), metallic * 0.82, roughness)
 
 
 static func _make_emissive_mat(color: Color, emission: Color, energy: float) -> StandardMaterial3D:
@@ -663,6 +671,7 @@ static func _add_box(
 	if rot_deg != Vector3.ZERO:
 		mesh_inst.rotation_degrees = rot_deg
 	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mesh_inst.layers = PBR.VIEWMODEL_LAYER
 	parent.add_child(mesh_inst)
 	return mesh_inst
 
@@ -692,6 +701,7 @@ static func _add_cylinder(
 	if rot_deg != Vector3.ZERO:
 		mesh_inst.rotation_degrees = rot_deg
 	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mesh_inst.layers = PBR.VIEWMODEL_LAYER
 	parent.add_child(mesh_inst)
 	return mesh_inst
 
@@ -718,6 +728,7 @@ static func _add_sphere(
 	if scale_vec != Vector3.ONE:
 		mesh_inst.scale = scale_vec
 	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mesh_inst.layers = PBR.VIEWMODEL_LAYER
 	parent.add_child(mesh_inst)
 	return mesh_inst
 
