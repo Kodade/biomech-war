@@ -7,6 +7,12 @@ extends Node
 ##
 ## Headless / dedicated servers skip UPnP immediately because data-center hosts
 ## expose a public IP / firewall rule directly instead of a residential IGD router.
+##
+## v0.2.3: the main thread NEVER blocks on Thread.wait_to_finish() while a worker is
+## still discovering. Cancelled / superseded workers are "retired": they are marked
+## cancelled, finish on their own, and are reaped in _process() once is_alive() is
+## false (joining a finished thread returns immediately). Only app shutdown
+## (_exit_tree) waits, because Godot requires every started Thread to be joined.
 
 ## Fired on the main thread when UPnP discovery + port mapping finishes (or skips).
 signal upnp_finished(success: bool, external_ip: String, status_message: String)
@@ -15,7 +21,10 @@ const DISCOVER_TIMEOUT_MS: int = 2000
 const DISCOVER_TTL: int = 2
 const PORT_DESCRIPTION: String = "BioMech War"
 
+## The worker for the CURRENT request (null when idle).
 var _thread: Thread = null
+## Workers that were cancelled or superseded but may still be running discovery.
+var _retired_threads: Array[Thread] = []
 var _upnp: UPNP = null
 var _mapped_port: int = 0
 var _cancel_requested: bool = false
@@ -35,8 +44,8 @@ func map_port_async(port: int) -> void:
 		upnp_finished.emit(false, "", "Invalid UDP port for UPnP mapping")
 		return
 
-	# Ensure any previous worker thread is cleanly joined before starting a new one.
-	_join_thread_if_started()
+	# Hand any still-running previous worker to the async reaper instead of blocking.
+	_retire_current_thread()
 
 	_cancel_requested = false
 	_request_seq += 1
@@ -46,32 +55,68 @@ func map_port_async(port: int) -> void:
 	var err: Error = _thread.start(_discover_and_map_worker.bind(port, req_id))
 	if err != OK:
 		_thread = null
+		_reap_finished_threads()
 		upnp_finished.emit(false, "", "Could not start UPnP worker thread (%s)" % error_string(err))
 
 
 ## Removes the active UDP port mapping from the router, if one was created.
+## Any in-flight discovery is cancelled without waiting for it to finish.
 func unmap_port() -> void:
 	_cancel_requested = true
+	_retire_current_thread()
 	if _upnp != null and _mapped_port > 0:
 		_upnp.delete_port_mapping(_mapped_port, "UDP")
 	_mapped_port = 0
 	_upnp = null
+
+
+func _ready() -> void:
+	set_process(false)
+
+
+## Polls retired workers and joins only the ones that have already finished.
+func _process(_delta: float) -> void:
+	_reap_finished_threads()
 
 
 func _exit_tree() -> void:
+	# App shutdown: Godot requires every started Thread to be joined, so this is the
+	# one place we accept waiting (worker discovery is bounded by DISCOVER_TIMEOUT_MS).
 	_cancel_requested = true
-	_join_thread_if_started()
+	_retire_current_thread()
+	for t in _retired_threads:
+		if t.is_started():
+			t.wait_to_finish()
+	_retired_threads.clear()
+	set_process(false)
 	if _upnp != null and _mapped_port > 0:
 		_upnp.delete_port_mapping(_mapped_port, "UDP")
 	_mapped_port = 0
 	_upnp = null
 
 
-func _join_thread_if_started() -> void:
+## Moves the current worker (if any) to the retired list and starts the reaper.
+func _retire_current_thread() -> void:
 	if _thread != null:
 		if _thread.is_started():
-			_thread.wait_to_finish()
+			_retired_threads.append(_thread)
 		_thread = null
+	_reap_finished_threads()
+
+
+## Joins retired workers whose function has returned (instant), keeps the rest, and
+## turns per-frame polling on only while something is still running.
+func _reap_finished_threads() -> void:
+	var still_running: Array[Thread] = []
+	for t in _retired_threads:
+		if not t.is_started():
+			continue
+		if t.is_alive():
+			still_running.append(t)
+		else:
+			t.wait_to_finish()
+	_retired_threads = still_running
+	set_process(not _retired_threads.is_empty())
 
 
 ## Runs on the background Thread. Never touches SceneTree nodes directly.
@@ -85,6 +130,12 @@ func _discover_and_map_worker(port: int, req_id: int) -> void:
 	var gateway: UPNPDevice = upnp.get_gateway()
 	if gateway == null or not gateway.is_valid_gateway():
 		call_deferred("_finish_on_main_thread", req_id, false, "", "No valid UPnP Internet Gateway Device found", null, 0)
+		return
+
+	# Cancelled (or superseded) while discovery ran: exit early without touching the
+	# router. These are plain int/bool reads, which is safe enough for a hint.
+	if _cancel_requested or req_id != _request_seq:
+		call_deferred("_finish_on_main_thread", req_id, false, "", "UPnP request cancelled", null, 0)
 		return
 
 	var map_res: int = upnp.add_port_mapping(port, port, PORT_DESCRIPTION, "UDP")
@@ -110,7 +161,14 @@ func _finish_on_main_thread(
 	upnp_obj: UPNP,
 	mapped_port: int
 ) -> void:
-	_join_thread_if_started()
+	# The worker queued this call as its last action, so it is finishing (or done).
+	# Never join here directly: req_id may belong to a retired worker while _thread is
+	# a NEWER request still discovering. Retire the current worker only if this result
+	# is for it, then let the reaper join whatever has actually finished.
+	if req_id == _request_seq and _thread != null:
+		_retire_current_thread()
+	else:
+		_reap_finished_threads()
 
 	# If unmap_port() or a newer map_port_async() ran while we were discovering, clean up quietly.
 	if _cancel_requested or req_id != _request_seq:
