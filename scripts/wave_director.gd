@@ -5,7 +5,13 @@ extends Node
 ##   - T-800 ("standard"), T-850 ENFORCER ("enforcer"), and T-900 JUGGERNAUT BOSS ("juggernaut")
 ##   - Caps simultaneous active bots at MAX_ACTIVE_BOTS (8), feeding from a spawn queue as bots fall
 ##   - Runs 6.0s resupply intermissions between waves (heals living players, grants +1 squad life)
-##   - Host-authoritative in multiplayer: clients do nothing locally and receive HUD state via MatchManager
+##   - Host-authoritative in multiplayer: only the host runs the waves and judges kills; clients
+##     receive HUD state via MatchManager
+##   - v0.2.1: every wave bot the host spawns is replicated to all clients with a reliable,
+##     host-only spawn RPC (stable node name / entity id, tier, transform, initial HP & armor).
+##     Each client acknowledges the spawn, and the bot only streams movement/state to peers that
+##     acknowledged it, so no client ever receives an RPC for a node it does not have yet.
+##     Removal is replicated with a reliable despawn RPC.
 ##   - Uses node-owned Timer children (no get_tree().create_timer lambdas)
 
 const BotScene := preload("res://scenes/biomech_bot.tscn")
@@ -86,7 +92,8 @@ func _build_timers() -> void:
 
 
 ## Configures the arena spawn points, patrol routes, and parent container for wave bots.
-## In multiplayer, only the Host runs wave spawning; clients receive synced wave state via MatchManager.
+## In multiplayer, only the Host runs wave spawning; clients keep the container so they can
+## build the bots the host replicates to them, and receive wave HUD state via MatchManager.
 func setup(spawn_points: Array[Vector3], patrol_routes: Array, bot_container: Node3D) -> void:
 	_spawn_points.clear()
 	_spawn_points.assign(spawn_points)
@@ -305,8 +312,101 @@ func _spawn_next_from_queue() -> void:
 	if bot.has_signal("bot_eliminated"):
 		bot.connect("bot_eliminated", _on_bot_eliminated)
 
+	var replicate: bool = _is_multiplayer() and _is_host()
+	if replicate:
+		bot.set("replicated_spawn", true)
+		if bot.has_signal("despawning"):
+			bot.connect("despawning", _on_wave_bot_despawning)
+
 	_bot_container.add_child(bot)
 	_active_bots.append(bot)
+
+	# Replicate after add_child so the tier / difficulty stats computed in _ready() are sent.
+	if replicate:
+		_rpc_spawn_wave_bot.rpc(
+			String(bot.name),
+			tier,
+			String(bot.get("bot_name")),
+			bot.global_position,
+			bot.rotation.y,
+			route,
+			float(bot.get("hp")),
+			float(bot.get("armor"))
+		)
+
+
+# ---------------------------------------------------------------------------
+# v0.2.1 multiplayer replication (host -> clients)
+# ---------------------------------------------------------------------------
+
+## Host -> clients: create one wave bot. "authority" = only the host (peer 1) may send it.
+## The node name doubles as the bot's stable entity id on every peer.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_spawn_wave_bot(
+	node_name: String,
+	tier: String,
+	display_name: String,
+	spawn_pos: Vector3,
+	yaw: float,
+	route: Array,
+	initial_hp: float,
+	initial_armor: float
+) -> void:
+	if _is_host():
+		return
+	if _bot_container == null or not is_instance_valid(_bot_container):
+		return
+	if not node_name.begins_with("WaveBot_"):
+		return
+	if _bot_container.get_node_or_null(NodePath(node_name)) == null:
+		var bot: Node3D = BotScene.instantiate() as Node3D
+		bot.name = node_name
+		bot.set_multiplayer_authority(1)
+		bot.set("team_id", "biomech")
+		bot.set("no_respawn", true)
+		bot.set("bot_tier", tier)
+		bot.set("bot_name", display_name)
+		var typed_route: Array[Vector3] = []
+		for pt in route:
+			if pt is Vector3:
+				typed_route.append(pt as Vector3)
+		bot.set("patrol_waypoints", typed_route)
+		bot.position = spawn_pos
+		bot.rotation.y = yaw
+		_bot_container.add_child(bot)
+		bot.set("hp", initial_hp)
+		bot.set("armor", initial_armor)
+	# Tell the host this node now exists here, so it may start streaming its state to us.
+	_rpc_ack_wave_bot.rpc_id(1, node_name)
+
+
+## Client -> host: "WaveBot_x_y exists on my side". Only the host acts on it.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_ack_wave_bot(node_name: String) -> void:
+	if not _is_host() or _bot_container == null or not is_instance_valid(_bot_container):
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var bot: Node = _bot_container.get_node_or_null(NodePath(node_name))
+	if bot != null and bot.has_method("add_replica_peer"):
+		bot.call("add_replica_peer", sender)
+
+
+## Host -> clients: remove a wave bot (normally already freed by its own corpse timer).
+@rpc("authority", "call_remote", "reliable")
+func _rpc_despawn_wave_bot(node_name: String) -> void:
+	if _is_host() or _bot_container == null or not is_instance_valid(_bot_container):
+		return
+	if not node_name.begins_with("WaveBot_"):
+		return
+	var bot: Node = _bot_container.get_node_or_null(NodePath(node_name))
+	if bot != null and not bot.is_queued_for_deletion():
+		bot.queue_free()
+
+
+func _on_wave_bot_despawning(bot: Node3D) -> void:
+	if not _is_multiplayer() or not _is_host() or not is_inside_tree():
+		return
+	_rpc_despawn_wave_bot.rpc(String(bot.name))
 
 
 func _make_bot_name(tier: String, index_in_wave: int) -> String:

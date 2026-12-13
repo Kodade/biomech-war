@@ -22,6 +22,10 @@ const GAMEPAD_DEADZONE_DEFAULT: float = 0.16
 const RESPAWN_DELAY: float = 3.0
 const SPAWN_PROTECT_DURATION: float = 2.5
 const NET_SYNC_INTERVAL: float = 0.05  # ~20 Hz transform sync in multiplayer
+## v0.2.1: largest single hit the host accepts from a client (RPG direct hit = 125).
+const MAX_NET_HIT_DAMAGE: float = 130.0
+## v0.2.1: minimum seconds between client vest-pickup reports the host will honour.
+const VEST_REPORT_COOLDOWN: float = 1.0
 const REMOTE_HEAD_HEIGHT: float = 1.62
 ## Weapon viewmodel hip position (mirrors weapon_manager.gd _hip_pos). The first-person
 ## sleeves are authored relative to this so they ride along with ADS / recoil / reload.
@@ -72,6 +76,22 @@ var _net_target_pos: Vector3 = Vector3.ZERO
 var _net_target_yaw: float = 0.0
 var _net_target_pitch: float = 0.0
 var _net_move_speed: float = 0.0
+var _last_vest_report_msec: int = -100000
+
+# ---------------------------------------------------------------------------
+# v0.2.1 authority model (multiplayer)
+#   - The HOST owns every operator's hp / armor / death / respawn and all scoring.
+#     Damage dealt on a client is sent to the host as a request (rpc_take_damage); the
+#     host resolves the attacker from the sender's peer id, clamps the amount, applies the
+#     armor / HP rules, and tells the victim's machine the result (_rpc_owner_hit).
+#   - Every death is processed exactly once, on the host: it records the kill, spends a
+#     Co-op squad life (replicated to every peer), and sends the respawn-or-defeat decision
+#     to the victim (_rpc_owner_die). The host also times and triggers the respawn.
+#   - Each owner still drives its own movement / aim and plays its own hit flash, sounds
+#     and HUD effects locally, so the game stays responsive.
+#   - Host -> owner RPCs live on this node, whose multiplayer authority is the OWNER, so they
+#     are "any_peer" and verify multiplayer.get_remote_sender_id() == 1 themselves.
+# ---------------------------------------------------------------------------
 
 
 func _is_multiplayer() -> bool:
@@ -83,6 +103,21 @@ func is_local_authority() -> bool:
 	if not _is_multiplayer():
 		return true
 	return peer_id == multiplayer.get_unique_id()
+
+
+## True where combat outcomes are decided: the solo game or the multiplayer host.
+func _is_server_side() -> bool:
+	return not _is_multiplayer() or multiplayer.is_server()
+
+
+## True when a host -> owner RPC really came from the host (peer 1).
+func _sent_by_host() -> bool:
+	return multiplayer.get_remote_sender_id() == 1
+
+
+## v0.2.1: stable scoreboard id for this operator ("peer:<id>"). The callsign is display-only.
+func get_entity_id() -> String:
+	return "peer:%d" % peer_id
 
 
 func is_dead() -> bool:
@@ -219,6 +254,7 @@ func _ready() -> void:
 	_net_target_yaw = rotation.y
 	_spawn_protect_timer = SPAWN_PROTECT_DURATION
 	_resolve_team_id()
+	_register_scoreboard_entity()
 
 	if is_local_authority():
 		_build_player_nodes()
@@ -240,12 +276,31 @@ func _connect_match_manager() -> void:
 		return
 	if not mm.is_match_active():
 		mm.start_match()
-	if mm.has_method("get_team_score"):
-		mm.call("register_combatant", display_name, team_id)
-	else:
-		mm.call("register_combatant", display_name)
+		_register_scoreboard_entity()
 	if not mm.match_ended.is_connected(_on_match_ended):
 		mm.match_ended.connect(_on_match_ended)
+
+
+## v0.2.1: every operator node (local AND remote) registers its own scoreboard row keyed by
+## peer id, so two operators sharing a callsign get two rows on every peer.
+func _register_scoreboard_entity() -> void:
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if mm == null:
+		return
+	if mm.has_method("register_entity"):
+		mm.call("register_entity", get_entity_id(), display_name, team_id, peer_id)
+	else:
+		mm.call("register_combatant", display_name, team_id)
+
+
+## Scoreboard display label for this operator (disambiguated, e.g. "OPERATOR #2").
+func _get_scoreboard_label() -> String:
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("get_entity_display_name"):
+		var label: String = String(mm.call("get_entity_display_name", get_entity_id()))
+		if label != "":
+			return label
+	return display_name
 
 
 func _build_remote_nodes() -> void:
@@ -280,7 +335,7 @@ func _build_remote_nodes() -> void:
 	# Floating callsign above the remote player's head.
 	_name_label = Label3D.new()
 	_name_label.name = "CallsignLabel"
-	_name_label.text = display_name
+	_name_label.text = _get_scoreboard_label()
 	_name_label.position = Vector3(0, 2.08, 0)
 	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_name_label.no_depth_test = false
@@ -463,14 +518,16 @@ func _process(delta: float) -> void:
 		var hip_offset: Vector3 = weapon_manager.get("_hip_pos") if "_hip_pos" in weapon_manager else FP_HIP_POS
 		_fp_sleeves.transform = weapon_manager.transform * Transform3D(Basis.IDENTITY, -hip_offset)
 
-	# 3-second respawn countdown while eliminated (disabled in Co-op when squad lives are exhausted)
+	# 3-second respawn countdown while eliminated (disabled in Co-op when squad lives are exhausted).
+	# Solo / host: this timer is authoritative and triggers the respawn. Client: the host
+	# decides when we respawn (_rpc_owner_respawn); the local timer only drives the banner.
 	if _dead and not _match_ended:
 		if not _is_coop() or _coop_can_respawn:
 			_respawn_timer -= delta
-			if _respawn_timer <= 0.0:
-				_respawn()
+			if _respawn_timer <= 0.0 and _is_server_side():
+				_server_respawn()
 			elif hud != null:
-				hud.show_respawn_banner(_last_killer_name, _respawn_timer)
+				hud.show_respawn_banner(_last_killer_name, maxf(0.0, _respawn_timer))
 
 	# Broadcast local player transform & state ~20 Hz in multiplayer
 	if _is_multiplayer():
@@ -481,6 +538,16 @@ func _process(delta: float) -> void:
 
 
 func _process_remote(delta: float) -> void:
+	# v0.2.1 host: run the authoritative spawn-protection and respawn timers for this
+	# remote operator (its owner only mirrors them for HUD purposes).
+	if _is_server_side():
+		if _spawn_protect_timer > 0.0 and not _dead:
+			_spawn_protect_timer = maxf(0.0, _spawn_protect_timer - delta)
+		if _dead and not _match_ended and (not _is_coop() or _coop_can_respawn):
+			_respawn_timer -= delta
+			if _respawn_timer <= 0.0:
+				_server_respawn()
+
 	# Smoothly interpolate remote player position & yaw; snap on long teleports (respawn).
 	var blend: float = clampf(delta * 15.0, 0.0, 1.0)
 	if global_position.distance_to(_net_target_pos) > 8.0:
@@ -520,29 +587,34 @@ func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, 
 	_net_target_pitch = pitch
 	_net_move_speed = move_speed
 
+	# v0.2.1: the host owns life and death. It ignores the owner's dead flag so a client
+	# can never revive itself (or fake a death); other clients mirror it for visuals.
+	if _is_server_side():
+		return
 	if dead_state and not _dead:
-		_dead = true
-		if _collider != null:
-			_collider.set_deferred("disabled", true)
-		if _remote_head_shape != null:
-			_remote_head_shape.set_deferred("disabled", true)
+		_set_remote_dead_visual(true)
+	elif not dead_state and _dead:
+		global_position = pos
+		_set_remote_dead_visual(false)
+
+
+## Collapses / restores a REMOTE operator's third-person rig and hitboxes.
+func _set_remote_dead_visual(dead_state: bool) -> void:
+	_dead = dead_state
+	if _collider != null:
+		_collider.set_deferred("disabled", dead_state)
+	if _remote_head_shape != null:
+		_remote_head_shape.set_deferred("disabled", dead_state)
+	if dead_state:
 		if _remote_rig != null:
 			_remote_rig.play_death_collapse()
-		if _name_label != null:
-			_name_label.visible = false
-	elif not dead_state and _dead:
-		_dead = false
-		global_position = pos
-		if _collider != null:
-			_collider.set_deferred("disabled", false)
-		if _remote_head_shape != null:
-			_remote_head_shape.set_deferred("disabled", false)
+	else:
 		if _remote_rig != null:
 			_remote_rig.reset_pose()
 		if _remote_head_area != null:
 			_remote_head_area.position = Vector3(0, REMOTE_HEAD_HEIGHT, 0)
-		if _name_label != null:
-			_name_label.visible = true
+	if _name_label != null:
+		_name_label.visible = not dead_state
 
 
 func broadcast_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
@@ -720,16 +792,8 @@ func apply_recoil(amount: float) -> void:
 func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker: Node3D) -> void:
 	if _dead or _match_ended:
 		return
-
-	# Co-op Survival: always ignore friendly fire between human players.
-	if _is_coop() and attacker != null and attacker != self and attacker.is_in_group("player"):
+	if _attack_blocked_by_team_rules(attacker):
 		return
-
-	# Friendly-fire guard in TDM: ignore damage from teammates unless friendly fire is enabled.
-	if team_id != "" and not _is_friendly_fire() and attacker != null and attacker != self:
-		var attacker_team: String = _get_node_team(attacker)
-		if attacker_team != "" and attacker_team == team_id:
-			return
 
 	var attacker_name: String = "BIOMECH"
 	var weapon_name: String = "ELIMINATION"
@@ -745,80 +809,194 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	if is_explosive and weapon_name == "ELIMINATION":
 		weapon_name = "EXPLOSIVE"
 
-	# In multiplayer, damage dealt to a remote player is forwarded to that victim's
-	# authoritative peer so they compute armor/HP/death and broadcast the kill cleanly.
 	var has_attacker_pos: bool = attacker != null and is_instance_valid(attacker) and attacker is Node3D
 	var attacker_pos: Vector3 = (attacker as Node3D).global_position if has_attacker_pos else Vector3.ZERO
-	if _is_multiplayer() and not is_local_authority():
+
+	# v0.2.1: on a client, damage is only a REQUEST to the host. Play the hit flash locally
+	# for responsiveness; the host validates and applies it (see rpc_take_damage).
+	if not _is_server_side():
 		if _remote_rig != null:
 			_remote_rig.flash_damage(is_headshot)
-		rpc_take_damage.rpc_id(peer_id, amount, is_headshot, is_explosive, attacker_name, weapon_name, attacker_pos, has_attacker_pos)
+		rpc_take_damage.rpc_id(1, amount, is_headshot, is_explosive, attacker_name, weapon_name, attacker_pos, has_attacker_pos)
 		return
 
-	if _spawn_protect_timer > 0.0:
-		return
-
-	if has_attacker_pos and hud != null and hud.has_method("show_damage_direction"):
-		hud.call("show_damage_direction", attacker_pos)
-
-	_apply_local_damage(amount, is_headshot, is_explosive, attacker_name, weapon_name)
+	_server_apply_damage(amount, is_headshot, is_explosive, _attacker_entity_id(attacker), attacker_name, weapon_name, attacker_pos, has_attacker_pos)
 
 
-@rpc("any_peer", "call_local", "reliable")
+## Co-op and Team Deathmatch friendly-fire rules (also re-checked by the host for requests).
+func _attack_blocked_by_team_rules(attacker: Node) -> bool:
+	if attacker == null or not is_instance_valid(attacker) or attacker == self:
+		return false
+	# Co-op Survival: always ignore friendly fire between human players.
+	if _is_coop() and attacker.is_in_group("player"):
+		return true
+	# Friendly-fire guard in TDM: ignore damage from teammates unless friendly fire is enabled.
+	if team_id != "" and not _is_friendly_fire():
+		var attacker_team: String = _get_node_team(attacker)
+		if attacker_team != "" and attacker_team == team_id:
+			return true
+	return false
+
+
+func _attacker_entity_id(attacker: Node) -> String:
+	if attacker != null and is_instance_valid(attacker) and attacker.has_method("get_entity_id"):
+		return String(attacker.call("get_entity_id"))
+	return ""
+
+
+func _find_player_by_peer(pid: int) -> Node3D:
+	if pid <= 0:
+		return null
+	for node in get_tree().get_nodes_in_group("player"):
+		if node is Node3D and "peer_id" in node and int(node.get("peer_id")) == pid:
+			return node as Node3D
+	return null
+
+
+## Client -> Host damage request. The host never trusts the claimed attacker: the attacker
+## is always the SENDER's own operator (clients can only hurt others with their own
+## weapons, since bots and their shots run on the host). Damage is clamped per hit and the
+## friendly-fire rules are re-checked before the authoritative armor / HP rules run.
+@rpc("any_peer", "call_remote", "reliable")
 func rpc_take_damage(
 	amount: float,
 	is_headshot: bool,
 	is_explosive: bool,
-	attacker_name: String,
+	_claimed_attacker_name: String,
 	weapon_name: String,
 	attacker_pos: Vector3 = Vector3.ZERO,
 	has_attacker_pos: bool = false
 ) -> void:
-	if not is_local_authority():
+	if not _is_multiplayer() or not multiplayer.is_server():
 		return
-	if _spawn_protect_timer > 0.0:
+	var sender: int = multiplayer.get_remote_sender_id()
+	var attacker: Node3D = _find_player_by_peer(sender)
+	if attacker == null:
 		return
-	if has_attacker_pos and hud != null and hud.has_method("show_damage_direction"):
-		hud.call("show_damage_direction", attacker_pos)
-	_apply_local_damage(amount, is_headshot, is_explosive, attacker_name, weapon_name)
+	if _dead or _match_ended or _attack_blocked_by_team_rules(attacker):
+		return
+	var safe_amount: float = clampf(amount, 0.0, MAX_NET_HIT_DAMAGE)
+	var safe_weapon: String = weapon_name.strip_edges().left(24)
+	if safe_weapon.is_empty():
+		safe_weapon = "ELIMINATION"
+	var attacker_name: String = String(attacker.get("display_name"))
+	_server_apply_damage(safe_amount, is_headshot, is_explosive, _attacker_entity_id(attacker), attacker_name, safe_weapon, attacker_pos, has_attacker_pos)
 
 
-func _apply_local_damage(
+## Solo / host only: the authoritative armor + HP calculation for this operator.
+func _server_apply_damage(
 	amount: float,
 	is_headshot: bool,
 	is_explosive: bool,
+	attacker_id: String,
 	attacker_name: String,
-	weapon_name: String
+	weapon_name: String,
+	attacker_pos: Vector3,
+	has_attacker_pos: bool
 ) -> void:
 	if _dead or _match_ended or _spawn_protect_timer > 0.0:
 		return
 
 	var dmg: float = amount * (2.0 if is_headshot else 1.0)
+	var absorbed: float = 0.0
 	if not is_headshot and armor > 0.0:
 		var absorb_ratio: float = 0.40 if is_explosive else 0.65
-		var absorbed: float = minf(armor, dmg * absorb_ratio)
+		absorbed = minf(armor, dmg * absorb_ratio)
 		armor -= absorbed
 		dmg -= absorbed
-		if absorbed > 0.0:
-			var broke: bool = armor <= 0.0
-			var am := get_node_or_null("/root/AudioManager")
-			if am != null:
-				am.play_armor_hit(broke)
-
+	var armor_broke: bool = absorbed > 0.0 and armor <= 0.0
 	hp = maxf(0.0, hp - dmg)
+
+	if is_local_authority():
+		_play_local_hit_feedback(absorbed > 0.0, armor_broke, attacker_pos, has_attacker_pos)
+	else:
+		if _remote_rig != null:
+			_remote_rig.flash_damage(is_headshot)
+		_rpc_owner_hit.rpc_id(peer_id, hp, armor, absorbed > 0.0, armor_broke, attacker_pos, has_attacker_pos)
+
+	if hp <= 0.0:
+		_server_process_death(attacker_id, attacker_name, weapon_name, is_headshot)
+
+
+## Owner-side hit effects: HUD vitals, damage flash, direction marker, rumble, armor sound.
+func _play_local_hit_feedback(armor_hit: bool, armor_broke: bool, attacker_pos: Vector3, has_attacker_pos: bool) -> void:
+	if armor_hit:
+		var am := get_node_or_null("/root/AudioManager")
+		if am != null:
+			am.play_armor_hit(armor_broke)
 	_rumble(0.25, 0.55, 0.16)
 	if hud != null:
+		if has_attacker_pos and hud.has_method("show_damage_direction"):
+			hud.call("show_damage_direction", attacker_pos)
 		hud.update_vitals(hp, armor)
 		hud.trigger_damage_flash()
 
-	if hp <= 0.0:
-		_die(attacker_name, is_headshot, weapon_name)
+
+## Host -> owner: the authoritative result of a hit on us.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_owner_hit(
+	new_hp: float,
+	new_armor: float,
+	armor_hit: bool,
+	armor_broke: bool,
+	attacker_pos: Vector3,
+	has_attacker_pos: bool
+) -> void:
+	if not _sent_by_host() or not is_local_authority():
+		return
+	hp = clampf(new_hp, 0.0, 100.0)
+	armor = clampf(new_armor, 0.0, 100.0)
+	_play_local_hit_feedback(armor_hit, armor_broke, attacker_pos, has_attacker_pos)
 
 
-func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = "ELIMINATION") -> void:
+## Solo / host only: process this operator's death exactly once. Records the kill,
+## spends a Co-op squad life (MatchManager replicates the new total to every peer), then
+## sends the respawn-or-defeat decision to the victim's machine.
+func _server_process_death(killer_id: String, killer_name: String, weapon_name: String, is_headshot: bool) -> void:
+	if _dead:
+		return
 	_dead = true
 	_respawn_timer = RESPAWN_DELAY
-	_coop_can_respawn = true
+	velocity = Vector3.ZERO
+
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	var killer_label: String = killer_name
+	if mm != null:
+		if killer_id != "" and mm.has_method("record_kill_by_id"):
+			var resolved: String = String(mm.call("get_entity_display_name", killer_id))
+			if resolved != "":
+				killer_label = resolved
+			mm.call("record_kill_by_id", killer_id, get_entity_id(), weapon_name, is_headshot)
+		else:
+			mm.record_kill(killer_name, get_entity_id(), weapon_name, is_headshot)
+
+	var can_respawn: bool = true
+	if _is_coop() and mm != null and mm.has_method("consume_squad_life"):
+		can_respawn = bool(mm.call("consume_squad_life"))
+	_coop_can_respawn = can_respawn
+	_last_killer_name = killer_label
+
+	if is_local_authority():
+		_die(killer_label, is_headshot, weapon_name, can_respawn)
+	else:
+		_set_remote_dead_visual(true)
+		_rpc_owner_die.rpc_id(peer_id, killer_label, is_headshot, weapon_name, can_respawn)
+
+
+## Host -> owner: we died; `can_respawn` is the host's Co-op squad-life decision.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_owner_die(killer_name: String, is_headshot: bool, weapon_name: String, can_respawn: bool) -> void:
+	if not _sent_by_host() or not is_local_authority():
+		return
+	_die(killer_name, is_headshot, weapon_name, can_respawn)
+
+
+## Owner-side death presentation (the outcome was already decided by the host / solo game).
+func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = "ELIMINATION", can_respawn: bool = true) -> void:
+	_dead = true
+	hp = 0.0
+	_respawn_timer = RESPAWN_DELAY
+	_coop_can_respawn = can_respawn
 	_last_killer_name = killer_name
 	GameConfig.deaths += 1
 	velocity = Vector3.ZERO
@@ -832,11 +1010,8 @@ func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = 
 	if _flashlight != null:
 		_flashlight.visible = false
 
-	var mm: Node = get_node_or_null("/root/MatchManager")
-	if _is_coop() and mm != null and mm.has_method("consume_squad_life"):
-		_coop_can_respawn = bool(mm.call("consume_squad_life"))
-
 	if hud != null:
+		hud.update_vitals(hp, armor)
 		if _is_coop() and not _coop_can_respawn:
 			if hud.has_method("show_eliminated_no_lives"):
 				hud.call("show_eliminated_no_lives", _last_killer_name)
@@ -847,29 +1022,51 @@ func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = 
 
 	if _is_multiplayer():
 		# Immediately notify remote peers so our rig collapses without waiting for the next tick.
+		# (The kill itself was already recorded by the host.)
 		_broadcast_state()
-		if mm != null:
-			mm.record_kill(killer_name, display_name, weapon_name, is_headshot)
-	else:
-		if hud != null:
-			hud.add_kill_feed_entry(killer_name, weapon_name, "YOU", is_headshot)
-		if mm != null:
-			mm.record_kill(killer_name, "YOU", weapon_name, is_headshot)
+	elif hud != null:
+		hud.add_kill_feed_entry(killer_name, weapon_name, "YOU", is_headshot)
 
 
-func _respawn() -> void:
+## Solo / host only: bring this operator back (authoritative), then tell its owner.
+func _server_respawn() -> void:
 	var mm := get_node_or_null("/root/MatchManager")
 	if _match_ended or (mm != null and not mm.is_match_active()):
 		return
 	if _is_coop() and not _coop_can_respawn:
 		return
+	if not _dead:
+		return
+	var pos: Vector3 = _pick_respawn_position()
+	_dead = false
+	_spawn_protect_timer = SPAWN_PROTECT_DURATION
+	hp = 100.0
+	armor = 0.0
+	if is_local_authority():
+		_respawn(pos)
+	else:
+		global_position = pos
+		_net_target_pos = pos
+		_set_remote_dead_visual(false)
+		_rpc_owner_respawn.rpc_id(peer_id, pos)
 
+
+## Host -> owner: respawn now at `pos`.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_owner_respawn(pos: Vector3) -> void:
+	if not _sent_by_host() or not is_local_authority():
+		return
+	_respawn(pos)
+
+
+## Owner-side respawn (position chosen by the host / solo game).
+func _respawn(pos: Vector3) -> void:
 	_dead = false
 	_spawn_protect_timer = SPAWN_PROTECT_DURATION
 	hp = 100.0
 	armor = 0.0
 	velocity = Vector3.ZERO
-	global_position = _pick_respawn_position()
+	global_position = pos
 
 	if weapon_manager != null:
 		weapon_manager.visible = true
@@ -1001,27 +1198,29 @@ func _apply_local_flashbang(origin: Vector3, intensity: float) -> void:
 
 
 ## Co-op Wave Survival: heals living operators between waves up to max 100 HP / 100 Armor.
+## v0.2.1: applied to the host's authoritative copy, then the result is sent to the owner.
 func heal_between_waves(hp_gain: float, armor_gain: float) -> void:
-	if _dead or _match_ended:
-		return
-	if _is_multiplayer() and not is_local_authority():
-		_rpc_heal_between_waves.rpc_id(peer_id, hp_gain, armor_gain)
-		return
-	_apply_wave_heal(hp_gain, armor_gain)
-
-
-@rpc("any_peer", "call_local", "reliable")
-func _rpc_heal_between_waves(hp_gain: float, armor_gain: float) -> void:
-	if not is_local_authority():
-		return
-	_apply_wave_heal(hp_gain, armor_gain)
-
-
-func _apply_wave_heal(hp_gain: float, armor_gain: float) -> void:
-	if _dead or _match_ended:
+	if _dead or _match_ended or not _is_server_side():
 		return
 	hp = minf(100.0, hp + maxf(0.0, hp_gain))
 	armor = minf(100.0, armor + maxf(0.0, armor_gain))
+	if is_local_authority():
+		_show_wave_heal(hp_gain, armor_gain)
+	else:
+		_rpc_owner_heal.rpc_id(peer_id, hp, armor, hp_gain, armor_gain)
+
+
+## Host -> owner: authoritative vitals after a between-waves resupply.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_owner_heal(new_hp: float, new_armor: float, hp_gain: float, armor_gain: float) -> void:
+	if not _sent_by_host() or not is_local_authority() or _dead:
+		return
+	hp = clampf(new_hp, 0.0, 100.0)
+	armor = clampf(new_armor, 0.0, 100.0)
+	_show_wave_heal(hp_gain, armor_gain)
+
+
+func _show_wave_heal(hp_gain: float, armor_gain: float) -> void:
 	if hud != null:
 		hud.update_vitals(hp, armor)
 		hud.show_toast("RESUPPLIED: +%d HP / +%d ARMOR" % [int(hp_gain), int(armor_gain)], 2.5)
@@ -1044,6 +1243,9 @@ func collect_pickup(pickup_type: String) -> bool:
 			hud.update_vitals(hp, armor)
 			hud.show_toast("BULLETPROOF VEST EQUIPPED (+100 ARMOR)")
 			collected = true
+			# v0.2.1: the host owns armor, so tell it about the vest.
+			if not _is_server_side():
+				_rpc_report_vest.rpc_id(1)
 		"rpg":
 			weapon_manager.grant_rpg()
 			hud.show_toast("POWER WEAPONS ACQUIRED (RPG-7 + PHASE-40 PLASMA)!")
@@ -1059,6 +1261,21 @@ func collect_pickup(pickup_type: String) -> bool:
 	return collected
 
 
+## Client -> Host: "I picked up a vest". The host only accepts it for the sender's own,
+## living operator and rate-limits it (residual trust: pickups are still client-detected).
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_report_vest() -> void:
+	if not _is_multiplayer() or not multiplayer.is_server():
+		return
+	if multiplayer.get_remote_sender_id() != peer_id or _dead or _match_ended:
+		return
+	var now: int = Time.get_ticks_msec()
+	if now - _last_vest_report_msec < int(VEST_REPORT_COOLDOWN * 1000.0):
+		return
+	_last_vest_report_msec = now
+	armor = 100.0
+
+
 ## Records the weapon & headshot flag right before dealing damage so notify_kill()
 ## can populate the HUD Kill Feed even when called with only bot_name.
 func set_last_attack_context(weapon_name: String, is_headshot: bool) -> void:
@@ -1066,7 +1283,9 @@ func set_last_attack_context(weapon_name: String, is_headshot: bool) -> void:
 	_last_attack_headshot = is_headshot
 
 
-func notify_kill(bot_name: String, weapon_name: String = "", is_headshot: bool = false) -> void:
+## Solo only: the local operator eliminated a bot. `victim_id` is the bot's entity id so
+## kill credit lands on the right row even when several bots share a callsign.
+func notify_kill(bot_name: String, weapon_name: String = "", is_headshot: bool = false, victim_id: String = "") -> void:
 	if not is_local_authority():
 		return
 	GameConfig.kills += 1
@@ -1081,4 +1300,7 @@ func notify_kill(bot_name: String, weapon_name: String = "", is_headshot: bool =
 
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null:
-		mm.record_kill("YOU", bot_name, used_weapon, was_headshot)
+		if victim_id != "" and mm.has_method("record_kill_by_id"):
+			mm.call("record_kill_by_id", get_entity_id(), victim_id, used_weapon, was_headshot)
+		else:
+			mm.record_kill("YOU", bot_name, used_weapon, was_headshot)
