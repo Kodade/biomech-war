@@ -33,10 +33,11 @@ for who in host client solo; do
       echo "CHECK host_rejected_spoofed_rpc FAIL"; status=1
     fi
   fi
-  # Ignored: the expected spoof rejections above, and the headless dummy renderer's
+  # Ignored: the expected spoof rejections above (only _rpc_apply_kill / _rpc_end_coop_match;
+  # Godot <=4.6 prints 'Mode is 2', 4.7+ prints 'Mode is "authority"'), and the headless dummy renderer's
   # 'Parameter "m" is null' (mesh_get_surface_count) noise, which is unrelated to networking.
   errors="$(grep -E "ERROR|Node not found" "$log" \
-    | grep -v "is not allowed on node /root/MatchManager from: [0-9]*\. Mode is 2, authority is 1" \
+    | grep -Ev "RPC '_rpc_(apply_kill|end_coop_match)' is not allowed on node /root/MatchManager from: [0-9]+\. Mode is (2|\"authority\"), authority is 1\." \
     | grep -v 'Parameter "m" is null' )"
   nnf="$(grep -c "Node not found" "$log")"
   echo "Node not found errors: $nnf"
