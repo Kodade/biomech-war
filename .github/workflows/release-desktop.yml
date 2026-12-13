@@ -123,10 +123,14 @@ jobs:
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD || secrets.PPLE_NOTARY_PASSWORD }}
           APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
         run: |
           set -euo pipefail
+          if [ -z "$APPLE_NOTARY_PASSWORD" ] || [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::error::Missing Apple notarization credentials (APPLE_ID, APPLE_TEAM_ID, or APPLE_NOTARY_PASSWORD)." >&2
+            exit 1
+          fi
           APPLE_SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-Developer ID Application: Keith Bloemendaal (7J7BA9AK78)}"
           TAG="${{ inputs.release_tag }}"
           if [ -z "$TAG" ]; then
@@ -170,6 +174,19 @@ jobs:
             --sign "$APPLE_SIGN_IDENTITY" "$APP_PATH"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 
+          # Notarize and staple the .app bundle BEFORE packing the DMG
+          APP_ZIP="$WORK_DIR/BioMechWar-app.zip"
+          rm -f "$APP_ZIP"
+          ditto -c -k --keepParent "$APP_PATH" "$APP_ZIP"
+          xcrun notarytool submit "$APP_ZIP" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_NOTARY_PASSWORD" \
+            --wait
+          rm -f "$APP_ZIP"
+          xcrun stapler staple "$APP_PATH"
+          xcrun stapler validate "$APP_PATH"
+
           cp -R "$APP_PATH" "$WORK_DIR/dmg_root/BioMech War.app"
           ln -s /Applications "$WORK_DIR/dmg_root/Applications"
 
@@ -178,15 +195,14 @@ jobs:
           codesign --force --timestamp --sign "$APPLE_SIGN_IDENTITY" "$OUT_DMG"
           codesign --verify --verbose=2 "$OUT_DMG"
 
-          if [ -n "$APPLE_NOTARY_PASSWORD" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_TEAM_ID" ]; then
-            xcrun notarytool submit "$OUT_DMG" \
-              --apple-id "$APPLE_ID" \
-              --team-id "$APPLE_TEAM_ID" \
-              --password "$APPLE_NOTARY_PASSWORD" \
-              --wait
-            xcrun stapler staple "$OUT_DMG"
-            spctl -a -vv -t open --context context:primary-signature "$OUT_DMG"
-          fi
+          xcrun notarytool submit "$OUT_DMG" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_NOTARY_PASSWORD" \
+            --wait
+          xcrun stapler staple "$OUT_DMG"
+          xcrun stapler validate "$OUT_DMG"
+          spctl -a -vv -t open --context context:primary-signature "$OUT_DMG"
 
           gh release upload "$TAG" "$OUT_DMG" -R "$GITHUB_REPOSITORY" --clobber
 
