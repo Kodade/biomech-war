@@ -259,6 +259,7 @@ var _plasma_cool_delay: float = 0.0
 var _plasma_heat_shown: int = -1
 var _plasma_script: Script = null
 var _smoke_script: Script = null
+var _last_hit_feedback: Dictionary = {}
 
 
 func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
@@ -516,21 +517,28 @@ func _handle_firing() -> void:
 	weapon_fired.emit(recoil_amount)
 
 	var am := get_node_or_null("/root/AudioManager")
+	var muzzle_pos: Vector3 = _get_muzzle_world_position()
 	match w["type"]:
 		"hitscan":
 			_trigger_muzzle_flash()
 			if am != null:
 				am.play_gunshot(w["name"])
+				if am.has_method("broadcast_gunshot_3d"):
+					am.broadcast_gunshot_3d(w["name"], muzzle_pos)
 			var spread: float = 0.0 if _is_scoped else float(w.get("hip_spread_deg", 0.0))
 			_fire_hitscan(w["damage"], w["name"], spread)
 		"shotgun":
 			_trigger_muzzle_flash()
 			if am != null:
 				am.play_gunshot(w["name"])
+				if am.has_method("broadcast_gunshot_3d"):
+					am.broadcast_gunshot_3d(w["name"], muzzle_pos)
 			_fire_shotgun(w)
 		"rocket":
 			if am != null:
 				am.play_gunshot(w["name"])
+				if am.has_method("broadcast_gunshot_3d"):
+					am.broadcast_gunshot_3d(w["name"], muzzle_pos)
 			_fire_rocket()
 		"frag":
 			_throw_grenade(false)
@@ -569,6 +577,8 @@ func _fire_plasma(w: Dictionary) -> void:
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null:
 		am.play_gunshot(w["name"])
+		if am.has_method("broadcast_gunshot_3d"):
+			am.broadcast_gunshot_3d(w["name"], _get_muzzle_world_position())
 	_spawn_plasma_bolt(w)
 
 	if float(w["heat"]) >= 100.0:
@@ -615,6 +625,7 @@ func _spawn_plasma_bolt(w: Dictionary) -> void:
 
 
 ## Throws a smoke grenade. Returns false (nothing consumed) if the smoke script isn't loaded.
+## On fuse expiry, ProjectileSmoke replicates the host-owned smoke volume + 3D hiss to all peers.
 func _throw_smoke() -> bool:
 	if _smoke_script == null:
 		return false
@@ -639,19 +650,29 @@ func _fire_shotgun(w: Dictionary) -> void:
 	var any_hit: bool = false
 	var any_head: bool = false
 	var any_blocked: bool = false
+	var any_kill: bool = false
+	var any_armor_hit: bool = false
+	var any_armor_break: bool = false
+	var impact_played: bool = false
 	for i in range(pellets):
-		var result: int = _fire_hitscan(float(w["damage"]), String(w["name"]), spread, false, true)
+		var result: int = _fire_hitscan(float(w["damage"]), String(w["name"]), spread, false, true, not impact_played)
+		if bool(_last_hit_feedback.get("impacted", false)):
+			impact_played = true
 		if result > 0:
 			any_hit = true
 		if result == HIT_HEAD:
 			any_head = true
 		if result == HIT_BLOCKED:
 			any_blocked = true
+		if bool(_last_hit_feedback.get("killed", false)):
+			any_kill = true
+		if bool(_last_hit_feedback.get("armor_hit", false)):
+			any_armor_hit = true
+		if bool(_last_hit_feedback.get("armor_break", false)):
+			any_armor_break = true
 	if any_hit:
 		hit_confirmed.emit(any_head)
-		var am := get_node_or_null("/root/AudioManager")
-		if am != null:
-			am.play_hitmarker(any_head)
+		_play_hit_feedback_audio(any_head, any_armor_hit, any_armor_break, any_kill)
 	elif any_blocked:
 		hit_blocked.emit()
 
@@ -699,16 +720,24 @@ func _sync_muzzle_light_position() -> void:
 ## NOT emitted here — the caller aggregates it.
 ## Returns HIT_MISS (0), HIT_BODY (1), HIT_HEAD (2) or HIT_BLOCKED (-1).
 func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
-		emit_feedback: bool = true, pellet_mode: bool = false) -> int:
+		emit_feedback: bool = true, pellet_mode: bool = false,
+		play_impact_audio: bool = true) -> int:
 	var origin := camera.global_position
 	var forward := _spread_direction(-camera.global_transform.basis.z, spread_deg)
 	var max_range: float = SHOTGUN_MAX_RANGE if pellet_mode else 160.0
 	var target_point := origin + forward * max_range
 	var result: int = HIT_MISS
+	_last_hit_feedback = {
+		"impacted": false,
+		"armor_hit": false,
+		"armor_break": false,
+		"killed": false,
+	}
 
 	var hit: Dictionary = resolve_hitscan(origin, target_point)
 	var end_point := target_point
 	if not hit.is_empty():
+		_last_hit_feedback["impacted"] = true
 		end_point = hit["position"]
 		var hit_normal: Vector3 = hit.get("normal", Vector3.UP)
 		var target: Object = hit.get("target", null)
@@ -723,15 +752,23 @@ func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
 			is_metal = true
 			if owner_player and owner_player.has_method("set_last_attack_context"):
 				owner_player.set_last_attack_context(weapon_name, is_headshot)
+			var had_armor: bool = ("armor" in target) and float(target.get("armor")) > 0.0
+			var was_alive: bool = not (target.has_method("is_dead") and bool(target.call("is_dead")))
 			# Hit feedback is driven by whether the target ACCEPTED the damage, not by
 			# whether it happened to be alive (spawn shield / friendly fire reject it).
 			if _deal_damage(target, damage, is_headshot):
 				result = HIT_HEAD if is_headshot else HIT_BODY
+				var now_armor: float = float(target.get("armor")) if ("armor" in target) else 0.0
+				var now_dead: bool = (target.has_method("is_dead") and bool(target.call("is_dead"))) \
+						or (("hp" in target) and float(target.get("hp")) <= 0.0)
+				var killed_target: bool = was_alive and now_dead
+				var armor_broke: bool = had_armor and now_armor <= 0.0
+				_last_hit_feedback["armor_hit"] = had_armor
+				_last_hit_feedback["armor_break"] = armor_broke
+				_last_hit_feedback["killed"] = killed_target
 				if emit_feedback:
 					hit_confirmed.emit(is_headshot)
-					var am: Node = get_node_or_null("/root/AudioManager")
-					if am != null:
-						am.play_hitmarker(is_headshot)
+					_play_hit_feedback_audio(is_headshot, had_armor, armor_broke, killed_target)
 			else:
 				result = HIT_BLOCKED
 				if emit_feedback:
@@ -739,12 +776,32 @@ func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
 
 		# Spawn glowing metal sparks on bots/targets or concrete dust puffs on world geometry
 		FxManagerScript.spawn_impact_sparks(get_tree().current_scene, end_point, hit_normal, is_metal)
+		if play_impact_audio:
+			var am_impact: Node = get_node_or_null("/root/AudioManager")
+			if am_impact != null and am_impact.has_method("broadcast_impact_3d"):
+				am_impact.broadcast_impact_3d(end_point, is_metal)
 
 	var muzzle_pos: Vector3 = _get_muzzle_world_position()
 	_spawn_tracer(muzzle_pos, end_point)
 	if owner_player != null and owner_player.has_method("broadcast_tracer"):
 		owner_player.broadcast_tracer(muzzle_pos, end_point)
 	return result
+
+
+func _play_hit_feedback_audio(
+	is_headshot: bool,
+	armor_hit: bool,
+	armor_broke: bool,
+	killed_target: bool
+) -> void:
+	var am: Node = get_node_or_null("/root/AudioManager")
+	if am == null:
+		return
+	am.play_hitmarker(is_headshot)
+	if killed_target and am.has_method("play_kill_confirm"):
+		am.play_kill_confirm(is_headshot)
+	elif armor_hit and am.has_method("play_armor_hit"):
+		am.play_armor_hit(armor_broke)
 
 
 ## Resolves what a hitscan ray from `origin` to `target_point` strikes, with dedicated

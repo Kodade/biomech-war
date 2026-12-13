@@ -1,8 +1,12 @@
+class_name ProjectileSmoke
 extends RigidBody3D
 ## Physical throwable Smoke Grenade canister.
-## After `fuse_time`, emits a pressurized hiss and spawns a dense billowing smoke
-## cloud (translucent soft grey-blue spheres + GPUParticles3D haze) that drifts
-## gently upward and cleans itself up after `cloud_duration` via node-owned Timers.
+## After `fuse_time`, requests a host-authoritative smoke volume detonation so every
+## peer renders the identical dense billowing smoke cloud (translucent soft grey-blue
+## spheres + GPUParticles3D haze) and registers it in the `"smoke_volume"` node group
+## for bot line-of-sight occlusion checks.
+
+const SMOKE_VOLUME_GROUP: StringName = &"smoke_volume"
 
 var fuse_time: float = 1.6
 var cloud_radius: float = 5.5
@@ -10,6 +14,73 @@ var cloud_duration: float = 10.0
 var thrower: Node3D = null
 
 var _detonated: bool = false
+
+
+## Runtime smoke cloud volume registered in the `"smoke_volume"` node group.
+## Exposes `get_smoke_radius()` and `is_smoke_active()` so AI / LOS queries can
+## cleanly respect active smoke clouds without depending on visual child nodes.
+class SmokeVolume extends Node3D:
+	var smoke_radius: float = 5.5
+	var smoke_duration: float = 10.0
+	var expiry_msec: int = 0
+	var server_expiry_msec: int = 0
+	var _active: bool = true
+
+	func get_smoke_radius() -> float:
+		return smoke_radius
+
+	func is_smoke_active() -> bool:
+		if not _active or is_queued_for_deletion() or not is_inside_tree():
+			return false
+		if expiry_msec > 0 and Time.get_ticks_msec() >= expiry_msec:
+			return false
+		return true
+
+	func get_expiry_msec() -> int:
+		return expiry_msec
+
+	func deactivate() -> void:
+		_active = false
+		if is_in_group(&"smoke_volume"):
+			remove_from_group(&"smoke_volume")
+
+	func expire_and_free() -> void:
+		deactivate()
+		queue_free()
+
+
+## Returns true if the 3D line segment from `from_pos` to `to_pos` passes through
+## (or starts/ends inside) any currently active `"smoke_volume"` node in `tree`.
+static func blocks_segment(tree: SceneTree, from_pos: Vector3, to_pos: Vector3) -> bool:
+	if tree == null:
+		return false
+	for node: Node in tree.get_nodes_in_group(SMOKE_VOLUME_GROUP):
+		if not (node is Node3D) or not is_instance_valid(node):
+			continue
+		if node.has_method("is_smoke_active") and not bool(node.call("is_smoke_active")):
+			continue
+		var radius: float = 5.5
+		if node.has_method("get_smoke_radius"):
+			radius = float(node.call("get_smoke_radius"))
+		if radius <= 0.0:
+			continue
+		var origin: Vector3 = (node as Node3D).global_position
+		# Smoke dome sits slightly above the canister resting point on the ground.
+		var center: Vector3 = origin + Vector3(0.0, minf(radius * 0.22, 1.25), 0.0)
+		if _segment_intersects_sphere(from_pos, to_pos, center, radius):
+			return true
+	return false
+
+
+static func _segment_intersects_sphere(a: Vector3, b: Vector3, center: Vector3, radius: float) -> bool:
+	var ab: Vector3 = b - a
+	var ab_len_sq: float = ab.length_squared()
+	var r_sq: float = radius * radius
+	if ab_len_sq <= 0.000001:
+		return a.distance_squared_to(center) <= r_sq
+	var t: float = clampf((center - a).dot(ab) / ab_len_sq, 0.0, 1.0)
+	var closest: Vector3 = a + ab * t
+	return closest.distance_squared_to(center) <= r_sq
 
 
 func _ready() -> void:
@@ -96,30 +167,50 @@ func _detonate() -> void:
 	_detonated = true
 
 	var origin: Vector3 = global_position
+	var safe_radius: float = maxf(cloud_radius, 2.0)
+	var safe_duration: float = maxf(cloud_duration, 2.0)
 
-	# Play 3D pressurized smoke hiss if AudioManager is available
+	# Route detonation through AudioManager so multiplayer matches replicate the
+	# host-authoritative smoke volume + 3D hiss reliably to every peer.
 	var am: Node = get_node_or_null("/root/AudioManager")
-	if am != null and am.has_method("play_smoke_hiss"):
-		am.play_smoke_hiss(origin)
-
-	var scene_root: Node = get_tree().current_scene
-	if scene_root != null and is_instance_valid(scene_root):
-		_spawn_smoke_cloud(scene_root, origin)
+	if am != null and am.has_method("replicate_smoke_volume"):
+		am.call("replicate_smoke_volume", origin, safe_radius, safe_duration)
+	else:
+		if am != null and am.has_method("play_smoke_hiss"):
+			am.play_smoke_hiss(origin)
+		var scene_root: Node = get_tree().current_scene
+		if scene_root != null and is_instance_valid(scene_root):
+			spawn_smoke_volume(scene_root, origin, safe_radius, safe_duration)
 
 	queue_free()
 
 
-## Spawns a dense atmospheric smoke cloud made of overlapping soft grey-blue
-## translucent spheres + billowing GPUParticles3D haze, cleaned up via child Timers.
-func _spawn_smoke_cloud(parent: Node, origin: Vector3) -> void:
-	var safe_radius: float = maxf(cloud_radius, 2.0)
-	var safe_duration: float = maxf(cloud_duration, 2.0)
+## Spawns a deterministic smoke volume node registered in `"smoke_volume"`, with
+## overlapping soft grey-blue translucent spheres + billowing GPUParticles3D haze,
+## cleaned up via node-owned child Timers.
+static func spawn_smoke_volume(
+	parent: Node,
+	origin: Vector3,
+	radius: float = 5.5,
+	duration: float = 10.0,
+	server_expiry_msec: int = 0
+) -> Node3D:
+	if parent == null or not is_instance_valid(parent):
+		return null
+
+	var safe_radius: float = maxf(radius, 2.0)
+	var safe_duration: float = maxf(duration, 2.0)
 	var expand_time: float = minf(1.4, safe_duration * 0.2)
 	var fade_time: float = minf(2.2, safe_duration * 0.28)
 	var hold_time: float = maxf(safe_duration - expand_time - fade_time, 0.2)
 
-	var cloud_root := Node3D.new()
+	var cloud_root := SmokeVolume.new()
 	cloud_root.name = "SmokeCloud"
+	cloud_root.smoke_radius = safe_radius
+	cloud_root.smoke_duration = safe_duration
+	cloud_root.expiry_msec = Time.get_ticks_msec() + int(round(safe_duration * 1000.0))
+	cloud_root.server_expiry_msec = server_expiry_msec if server_expiry_msec > 0 else cloud_root.expiry_msec
+	cloud_root.add_to_group(SMOKE_VOLUME_GROUP)
 	parent.add_child(cloud_root)
 	cloud_root.global_position = origin
 
@@ -262,5 +353,6 @@ func _spawn_smoke_cloud(parent: Node, origin: Vector3) -> void:
 	lifetime_timer.one_shot = true
 	lifetime_timer.wait_time = safe_duration
 	lifetime_timer.autostart = true
-	lifetime_timer.timeout.connect(cloud_root.queue_free)
+	lifetime_timer.timeout.connect(cloud_root.expire_and_free)
 	cloud_root.add_child(lifetime_timer)
+	return cloud_root
