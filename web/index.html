@@ -27,203 +27,117 @@
   <meta name="twitter:description" content="Fight through Sector 7 Ruins in solo vs Biomech AI bots or 2–8 player multiplayer. Free &amp; open-core under GNU AGPL-3.0." />
   <meta name="twitter:image" content="https://biomechwar.kodade.com/og-image-1200x630.png" />
 
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="app.js"></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand-link" href="/" aria-label="BioMech War Home">
-        <img src="/brand/logo-horizontal-dark.svg" alt="BioMech War" height="34" />
-      </a>
-      <nav class="main-nav" aria-label="Primary">
-        <a href="#download">Download</a>
-        <a href="#arsenal">Arsenal</a>
-        <a href="#code">Open Source</a>
+  <a class="skip" href="#main">Skip to content</a>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24">
+      <path d="M12 2v13m-6-6 6 6 6-6M3 15v6h18v-6" fill="none" stroke="currentColor" stroke-width="2"/>
+    </symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#main"><img src="/brand/emblem.svg" alt="" width="42" height="42"> BioMech War</a>
+      <nav aria-label="Main">
+        <a href="#intel">Game intel</a>
+        <a href="#download">Downloads</a>
         <a href="/docs/">Docs</a>
-        <a href="https://github.com/Kodade/biomech-war" target="_blank" rel="noopener">GitHub</a>
+        <a href="#code">Open source</a>
       </nav>
-      <a href="/health" class="status-pill" id="server-status" title="Live Room-Code Matchmaker Status">
-        <span class="status-dot" id="status-dot"></span>
-        <span id="status-text">CHECKING ROOMS...</span>
-      </a>
+      <a class="version" href="https://github.com/Kodade/biomech-war/releases/tag/v0.2.3" data-release>v0.2.3</a>
     </div>
   </header>
-
-  <main>
-    <!-- Hero -->
-    <section class="hero">
-      <div class="hero-glow" aria-hidden="true"></div>
-      <div class="container hero-inner">
-        <div class="hero-mark">
-          <img src="/brand/logo-stacked-dark.svg" alt="BioMech War — Sector 7 · 2029" width="320" />
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <div class="wrap">
+        <div class="hud" aria-hidden="true">
+          <span class="rec">REC</span> BODYCAM 07 <span id="clock">00:00:00</span>
         </div>
-        <p class="eyebrow">GODOT 4 NATIVE FPS &middot; SOLO VS BOTS &middot; 2–8 PLAYER MULTIPLAYER</p>
-        <h1 class="hero-title">STEEL UNDER SKIN.<br />FIGHT FOR <span class="accent-red">SECTOR 7</span>.</h1>
-        <p class="hero-sub">
-          A dark 2029 biomechanical arena shooter built from scratch in Godot 4 as an open-core project and AI-assisted coding playbook. Play solo against 4-state T-800 AI bots or drop in with friends via LAN and <code class="mono-inline">S7-XXXX</code> room codes.
-        </p>
-        <div class="hero-actions">
-          <a href="#download" class="btn btn-primary" id="hero-download-btn">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>
-            <span id="hero-download-label">DOWNLOAD v0.2.0</span>
-          </a>
-          <a href="/docs/" class="btn btn-secondary">READ THE DOCS</a>
-          <a href="https://github.com/Kodade/biomech-war" target="_blank" rel="noopener" class="btn btn-ghost">VIEW ON GITHUB</a>
-        </div>
-        <div class="hero-meta mono">
-          <span>VERSION v0.2.0</span>
-          <span>&middot;</span>
-          <span>ROOM SERVER: biomechwar.kodade.com</span>
-          <span>&middot;</span>
-          <span class="ok-text">FREE &amp; OPEN-CORE (AGPL-3.0)</span>
+        <div class="intro">
+          <div class="kicker">Sector 7 &nbsp; // &nbsp; 2029</div>
+          <h1 id="title">BioMech <span>War</span></h1>
+          <p>A free tactical arena FPS. Fight biomechs solo, squad up for survival, or go head-to-head in 2–8 player matches.</p>
+          <div class="actions">
+            <a class="cta" id="hero-download" href="#download">
+              <svg aria-hidden="true"><use href="#arrow"/></svg>
+              <span>Download game</span>
+            </a>
+            <a class="secondary" href="#download">All platforms ↓</a>
+          </div>
+          <div class="trust" id="hero-trust">Zero-Config Online Play</div>
         </div>
       </div>
     </section>
-
-    <!-- Downloads -->
-    <section class="section" id="download">
-      <div class="container">
-        <div class="section-head">
-          <p class="eyebrow">NATIVE DESKTOP APPS &middot; v0.2.0</p>
-          <h2>DOWNLOAD BIOMECH WAR</h2>
-          <p class="section-sub">
-            True native builds exported directly from Godot 4 — no browser wrapper, pre-configured for <code class="mono-inline">https://biomechwar.kodade.com</code> room codes.
-          </p>
-        </div>
-
-        <div class="grid-3">
-          <article class="card" data-os="macos">
-            <div class="card-top">
-              <span class="tag tag-ok">SIGNED DMG</span>
-              <span class="mono muted">UNIVERSAL</span>
-            </div>
-            <h3>macOS</h3>
-            <p class="card-desc">Apple Silicon (M1–M4) &amp; Intel. Signed with Apple Developer ID (<code class="mono-inline">7J7BA9AK78</code>).</p>
-            <a class="btn btn-primary btn-full" href="https://github.com/Kodade/biomech-war/releases/download/v0.2.0/BioMechWar-v0.2.0-macOS-signed.dmg">
-              DOWNLOAD .DMG
-            </a>
-            <a class="card-sublink" href="https://github.com/Kodade/biomech-war/releases/download/v0.2.0/BioMechWar-macOS.zip">Or download .zip</a>
-          </article>
-
-          <article class="card" data-os="windows">
-            <div class="card-top">
-              <span class="tag">64-BIT</span>
-              <span class="mono muted">WINDOWS 10/11</span>
-            </div>
-            <h3>Windows</h3>
-            <p class="card-desc">Standalone <code class="mono-inline">BioMechWar.exe</code> package. Unzip and run — no Godot install required.</p>
-            <a class="btn btn-primary btn-full" href="https://github.com/Kodade/biomech-war/releases/download/v0.2.0/BioMechWar-Windows.zip">
-              DOWNLOAD .ZIP
-            </a>
-            <a class="card-sublink" href="/docs/DESKTOP_APPS/#sending-to-a-friend-first-launch-os-prompts">First-launch SmartScreen note</a>
-          </article>
-
-          <article class="card" data-os="linux">
-            <div class="card-top">
-              <span class="tag">64-BIT</span>
-              <span class="mono muted">X86_64</span>
-            </div>
-            <h3>Linux</h3>
-            <p class="card-desc">Native <code class="mono-inline">BioMechWar.x86_64</code> binary. Extract, <code class="mono-inline">chmod +x</code>, and deploy.</p>
-            <a class="btn btn-primary btn-full" href="https://github.com/Kodade/biomech-war/releases/download/v0.2.0/BioMechWar-Linux.tar.gz">
-              DOWNLOAD .TAR.GZ
-            </a>
-            <a class="card-sublink" href="https://github.com/Kodade/biomech-war/releases/tag/v0.2.0" target="_blank" rel="noopener">All release assets on GitHub</a>
-          </article>
-        </div>
-
-        <div class="room-bar">
-          <div>
-            <p class="eyebrow">MULTIPLAYER INFRASTRUCTURE</p>
-            <h3>LIVE ROOM-CODE SERVER</h3>
-            <p class="muted">Host a match to generate a 6-character <code class="mono-inline">S7-XXXX</code> code, or self-host your own server for free. Supports LAN, Tailscale, and headless dedicated servers.</p>
-          </div>
-          <div class="room-bar-actions">
-            <a href="/health" class="btn btn-secondary">CHECK /HEALTH JSON</a>
-            <a href="/docs/PLAYING_MULTIPLAYER/" class="btn btn-ghost">MULTIPLAYER GUIDE</a>
-          </div>
-        </div>
+    <div class="telemetry">
+      <div class="wrap bar">
+        <a href="https://biomechwar.kodade.com/health" id="health">Checking room server</a>
+        <span id="rooms">— public servers</span>
+        <a href="/docs/PLAYING_MULTIPLAYER/">Multiplayer guide ↗</a>
+      </div>
+    </div>
+    <section class="wrap block" id="intel">
+      <div class="kicker">01 / Field guide</div>
+      <h2>Game intel</h2>
+      <div class="grid">
+        <article>
+          <h3>4 procedural arenas</h3>
+          <p>Fight through Sector 7 Ruins, Bio Vault, Deadlock Bridge and Foundry 09. Each layout has 10 balanced spawn points.</p>
+        </article>
+        <article>
+          <h3>3 combat modes</h3>
+          <p>Play Free-For-All or Team Deathmatch, or take on 10 waves of Enforcers and Juggernaut bosses in Co-op Survival.</p>
+        </article>
+        <article>
+          <h3>Zero-Config Online Play</h3>
+          <p>Join with an S7-XXXX room code or find a match in the public server browser. Host up to 8 players with UPnP NAT traversal or run a headless dedicated server.</p>
+        </article>
+        <article id="arsenal">
+          <h3>Tactical arsenal &amp; fair PvP</h3>
+          <p>Headshots, frags, flashbangs and synchronized smoke volumes. Every cosmetic shares the same hitbox, speed and HP. Play with 3D spatial audio and full gamepad or keyboard and mouse support.</p>
+        </article>
       </div>
     </section>
-
-    <!-- Arsenal & Features -->
-    <section class="section section-alt" id="arsenal">
-      <div class="container">
-        <div class="section-head">
-          <p class="eyebrow">TACTICAL-ARCADE COMBAT &middot; FAIR PVP</p>
-          <h2>ARSENAL &amp; SECTOR 7 RUINS</h2>
-          <p class="section-sub">
-            Spawn with your primary (<strong class="frost">AR-15</strong> or <strong class="frost">MP5</strong>), <strong class="frost">1911 .45</strong>, Frag, and Flashbang. Fight over map control for the <strong class="accent-amber">RPG-7</strong>, <strong class="frost">Bulletproof Vests</strong>, and <strong class="frost">Ammo Crates</strong>.
-          </p>
-        </div>
-
-        <div class="grid-3">
-          <div class="feature-card">
-            <div class="feature-kicker mono">01 // SIX WEAPON CLASSES</div>
-            <h3>HITSCAN &amp; PROJECTILES</h3>
-            <p>AR-15, MP5, 1911 .45 with recoil, ADS, muzzle flash, and impact sparks — plus physical RPG-7 rockets, bouncing Frag Grenades, and line-of-sight Flashbangs.</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-kicker mono">02 // 100 HP + 100 VEST ARMOR</div>
-            <h3>FAIR PVP INVARIANT</h3>
-            <p>Choose <strong class="frost">Man or Woman</strong> and <strong class="moonlight">Human Resistance</strong> or <strong class="accent-red">Biomech Infiltrator</strong>. Hitboxes, speed, and HP are strictly identical for every choice.</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-kicker mono">03 // 4-STATE TERMINATOR AI</div>
-            <h3>SOLO OR 2–8 PLAYER ARENA</h3>
-            <p>Patrolling T-800 bots detect line-of-sight, chase, strafe with crimson plasma bursts, and stagger from flashbangs. Mix real players and bots in any match.</p>
-          </div>
-        </div>
+    <section class="wrap block" id="download">
+      <div class="kicker">02 / Native desktop</div>
+      <h2>Downloads</h2>
+      <a class="platform" data-os="macos" href="https://github.com/Kodade/biomech-war/releases/download/v0.2.3/BioMechWar-v0.2.3-macOS-signed.dmg">
+        <strong>macOS · Apple Silicon</strong>
+        <span>Apple Developer ID Signed &amp; Notarized</span>
+        <b>DMG <svg aria-hidden="true"><use href="#arrow"/></svg></b>
+      </a>
+      <a class="platform" data-os="windows" href="https://github.com/Kodade/biomech-war/releases/download/v0.2.3/BioMechWar-Windows.zip">
+        <strong>Windows</strong>
+        <span>Windows Authenticode Signed</span>
+        <b>ZIP <svg aria-hidden="true"><use href="#arrow"/></svg></b>
+      </a>
+      <a class="platform" data-os="linux" href="https://github.com/Kodade/biomech-war/releases/download/v0.2.3/BioMechWar-Linux.tar.gz">
+        <strong>Linux</strong>
+        <span>Extract and run the executable</span>
+        <b>TAR.GZ <svg aria-hidden="true"><use href="#arrow"/></svg></b>
+      </a>
+      <div class="links">
+        <a href="https://github.com/Kodade/biomech-war/releases/latest">All release assets ↗</a>
+        <a href="/docs/DESKTOP_APPS/">Installation guide ↗</a>
       </div>
     </section>
-
-    <!-- Open Source & Developers -->
-    <section class="section" id="code">
-      <div class="container">
-        <div class="dev-split">
-          <div>
-            <p class="eyebrow">OPEN-CORE &middot; BUILT FOR LEARNING AI CODING</p>
-            <h2>HACK, MOD, OR SELF-HOST</h2>
-            <p class="section-sub">
-              BioMech War started as a hands-on project to learn game development and AI-assisted coding from scratch. The entire Godot 4 codebase, procedural audio synthesizer, 3D weapon/character rigs, and zero-dependency room server are open under <strong>GNU AGPL-3.0</strong>.
-            </p>
-            <div class="dev-links">
-              <a href="https://github.com/Kodade/biomech-war" target="_blank" rel="noopener" class="btn btn-primary">CONTRIBUTE ON GITHUB</a>
-              <a href="/docs/ROADMAP/" class="btn btn-secondary">AI-TEACHING PLAYBOOK</a>
-              <a href="/docs/DESIGN/" class="btn btn-ghost">GAME DESIGN SPEC</a>
-              <a href="/docs/LICENSING/" class="btn btn-ghost">LICENSE &amp; MODEL</a>
-            </div>
-          </div>
-          <div class="code-box">
-            <div class="code-box-head mono">
-              <span>QUICK START // GODOT 4</span>
-              <button type="button" class="copy-btn" id="copy-clone">COPY</button>
-            </div>
-            <pre class="mono" id="clone-snippet">git clone https://github.com/Kodade/biomech-war.git
+    <section class="wrap block" id="code">
+      <div class="kicker">03 / Open source</div>
+      <h2>Build it in Godot 4</h2>
+      <div class="terminal">
+        <pre id="clone-snippet">git clone https://github.com/Kodade/biomech-war.git
 cd biomech-war
-./play.sh   # or open project.godot in Godot 4</pre>
-          </div>
-        </div>
+./play.sh</pre>
+        <button hidden id="copy-clone" type="button">Copy</button>
+      </div>
+      <div class="links">
+        <a href="https://github.com/Kodade/biomech-war">GitHub ↗</a>
+        <a href="/docs/ROADMAP/">Roadmap ↗</a>
+        <a href="/docs/DESIGN/">Design spec ↗</a>
       </div>
     </section>
   </main>
-
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <div class="footer-brand">
-        <img src="/brand/wordmark-dark.svg" alt="BioMech War" height="20" />
-        <p class="muted">&copy; 2026 ContractorKeith and Curtis Beck &middot; Licensed under GNU AGPL-3.0</p>
-      </div>
-      <div class="footer-links">
-        <a href="/docs/">Documentation</a>
-        <a href="/docs/PLAYING_MULTIPLAYER/">Multiplayer</a>
-        <a href="/docs/LICENSING/">Licensing</a>
-        <a href="/health">Room Server Health</a>
-        <a href="https://github.com/Kodade/biomech-war" target="_blank" rel="noopener">GitHub</a>
-      </div>
-    </div>
-  </footer>
-
-  <script src="/app.js"></script>
+  <footer class="wrap">© 2026 ContractorKeith and Curtis Beck · <a href="/docs/LICENSING/">GNU AGPL-3.0</a></footer>
 </body>
 </html>
