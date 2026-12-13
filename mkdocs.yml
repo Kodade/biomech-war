@@ -7,8 +7,8 @@ repo_name: Kodade/biomech-war
 
 theme:
   name: material
-  logo: assets/emblem.svg
-  favicon: assets/favicon.svg
+  logo: assets/emblem.png
+  favicon: assets/favicon.png
   palette:
     scheme: slate
     primary: custom

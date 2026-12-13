@@ -19,7 +19,7 @@
 | **Gear Economy** | **Loadout + Map Pickups Hybrid**: spawn with primary (AR-15 or MP5) + 1911 .45 + Frag + Flashbang; contest map spawns for RPG, Bulletproof Vests, and Ammo crates |
 | **Combat Feel** | Modern Tactical-Arcade: WASD + Sprint/Crouch/Jump + ADS; hitscan firearms with recoil; physical projectiles for RPG/Frag/Flashbang; 100 HP + 100 Vest Armor |
 | **First Map** | **Sector 7 Ruins (2029 Future-War Night)**: scorched concrete ruins, highway overpass, sweeping searchlights, underground bunker tunnels |
-| **Brand** | "Split Helm" emblem + Chakra Petch wordmark on a Sector 7 night palette (Void / Moonlight / Optic Red). Full spec, palette and asset paths in [Section 8](#8-brand-and-visual-identity) |
+| **Brand** | Weathered dark gunmetal biomechanical helmet with glowing amber 3-segment visor + Chakra Petch wordmark on a Sector 7 night palette (Void / Moonlight / Amber / Optic Red). Full spec, palette and asset paths in [Section 8](#8-brand-and-visual-identity) |
 
 ---
 
@@ -91,18 +91,19 @@ A compact, symmetrical-ish 2–8 player arena (~60m × 60m) with three distinct 
 
 ## 8. Brand and Visual Identity
 
-*Brand kit v1, added 2026-12-12. Design canvas: "BioMech War Brand Kit" (Claude Design artifact). Every asset listed here lives in `assets/brand/`.*
+*Brand kit v2, updated 2026-12-13 for the v0.3.0+ tactical bodycam redesign (superseding the v1 Split Helm vector kit from 2026-12-12). Every asset listed here lives in `assets/brand/`.*
 
-### 8.1 Concept: The Split Helm
+### 8.1 Concept: The Amber-Visor Tactical Helm
 
-The emblem is one helmeted face split down the middle by a torn seam, showing both sides of the war:
+The primary emblem is a weathered, battle-scarred dark gunmetal biomechanical helmet set against an obsidian night backdrop, anchored by a glowing three-segment amber-orange tactical visor slit (`muzzle_amber`). It replaces the v1 blue/red "Split Helm" geometric mark to match the gritty v0.3.0 bodycam aesthetic across desktop icons, web favicons, social banners, and documentation:
 
-| Half | Faction | Details |
-| :--- | :--- | :--- |
-| **Left** | Human Resistance | Two-tone gunmetal plates, cold-blue visor slit, horizontal respirator vents, moonlight rim edge |
-| **Right** | Biomech Infiltrator | Chrome plating, exposed vertical jaw ribs, circuit seams, glowing red optic |
+| Element | Visual Treatment |
+| :--- | :--- |
+| **Shell & Plating** | Battle-worn dark gunmetal armor plates with scorched rust patina, heavy matte specular highlights, and exposed neck cabling |
+| **Visor Slit** | Three-segment glowing amber-orange optic slit (`#FFC759` / warm tactical amber) — high-contrast focal point that stays legible down to 16 px favicons |
+| **Backdrop** | Deep obsidian/void dark ground so app icons, browser tabs, and social banners read consistently across macOS, Windows, Linux, and web |
 
-The mark is fully geometric (no skull, no copied film iconography), so it stays ownable and works at every size. Its colors are lifted from the lighting already in `sector7_ruins.gd` and `hud.gd`, so the logo, website and in-game HUD read as one product.
+Legacy v1 Split Helm vector lockups remain in `assets/brand/svg/` and `assets/brand/png/` for archival reference, while all active desktop, web, docs, and social surfaces use the v2 amber-visor helmet assets.
 
 ### 8.2 Logo Lockups
 
@@ -189,26 +190,26 @@ These formalize the patterns already in `hud.gd` and `main.gd`:
 
 ### 8.6 Asset Inventory
 
-All paths are relative to the repo root. SVG masters are the source of truth; every PNG, ICO and ICNS was rendered from them.
+All paths are relative to the repo root. Desktop, web, and social raster assets are derived from the v2 amber-visor helmet masters (`icon-1024.png` and `og-image-1200x630.png`); legacy v1 SVG lockups remain in `assets/brand/svg/`.
 
 | Folder | File(s) | Size | Used for |
 | :--- | :--- | :--- | :--- |
-| `assets/brand/svg/` | `emblem*.svg`, `logo-*.svg`, `wordmark-*.svg`, `favicon.svg`, `app-icon-*.svg` | vector | Masters for everything below |
-| `assets/brand/png/` | `logo-horizontal-{dark,light}-2000.png`, `logo-stacked-{dark,light}-1200.png`, `wordmark-*-1600.png`, `emblem-{256,512,1024}.png`, `emblem-mono-*-512.png` | various | README, press kit, video thumbnails, Godot `TextureRect` in menus |
-| `assets/brand/desktop/` | `icon.svg` | vector | Godot project icon (`config/icon`) |
-| | `icon.icns` (from `icon-macos-1024.png`) | 1024 | macOS export preset |
-| | `icon.ico` | 16, 24, 32, 48, 64, 128, 256 | Windows export preset (micro mark at 48 and below) |
-| | `icon-linux-512.png`, `icon-1024.png` | 512, 1024 | Linux `.desktop` entry, Flathub, store uploads |
-| `assets/brand/web/` | `favicon.ico`, `favicon.svg`, `favicon-{16,32,48}x*.png` | 16 to 48 | Browser tabs |
-| | `apple-touch-icon.png` | 180 | iOS home screen |
+| `assets/brand/desktop/` | `icon-1024.png` | 1024 x 1024 | Master desktop icon & Godot project icon (`config/icon`) |
+| | `icon.icns` (built from `icon-1024.png` via `sips` + `iconutil`) | 16–1024 (`@1x`/`@2x`) | macOS export preset (`.app` / `.dmg`) |
+| | `icon.ico` (built from `icon-1024.png`) | 16, 24, 32, 48, 64, 128, 256 | Windows export preset (`.exe`) |
+| | `icon-linux-512.png`, `icon-macos-1024.png` | 512, 1024 | Linux `.desktop` entry, Flathub, store uploads |
+| `assets/brand/web/` | `favicon.ico`, `favicon-{16,32,48}x*.png` | 16 to 48 | Browser tabs |
+| | `apple-touch-icon.png` | 180 | iOS home screen, website & docs navbar emblem |
 | | `android-chrome-{192,512}.png`, `maskable-512x512.png`, `site.webmanifest` | 192, 512 | Android / PWA install |
-| `assets/brand/social/` | `og-image-1200x630.png` | 1200 x 630 | `og:image` / `twitter:image` link previews |
+| `assets/brand/social/` | `og-image-1200x630.png` | 1200 x 630 | `og:image` / `twitter:image` link previews & `README.md` hero banner |
 | | `github-social-1280x640.png` | 1280 x 640 | GitHub repo Settings, Social preview |
 | | `x-header-1500x500.png` | 1500 x 500 | X (@ContractorKeith or a game account) header |
 | | `youtube-banner-2560x1440.png` | 2560 x 1440 | YouTube channel art (logo sits inside the 1546 x 423 safe area) |
 | | `itch-cover-630x500.png` | 630 x 500 | itch.io page cover |
+| `assets/brand/svg/` | `emblem*.svg`, `logo-*.svg`, `wordmark-*.svg`, `favicon.svg`, `app-icon-*.svg` | vector | Legacy v1 Split Helm vector lockups |
+| `assets/brand/png/` | `logo-horizontal-{dark,light}-2000.png`, `logo-stacked-{dark,light}-1200.png`, `wordmark-*-1600.png`, `emblem-{256,512,1024}.png`, `emblem-mono-*-512.png` | various | Legacy v1 raster lockups |
 | `assets/fonts/` | Chakra Petch 600/700, Inter 400/600, JetBrains Mono 500/700 (`.woff2`) + OFL licenses | | Godot theme and website |
-| `assets/brand/source/` | `build_logo.py`, `build_assets.py` | | Regenerates every file above (see 8.8) |
+| `assets/brand/source/` | `build_logo.py`, `build_assets.py` | | Legacy v1 vector asset generator (see 8.8) |
 
 Folders Godot does not need at runtime (`png/`, `svg/`, `web/`, `social/`, `source/`) carry a `.gdignore` so the editor skips importing them and they stay out of exported builds.
 
@@ -217,7 +218,7 @@ Folders Godot does not need at runtime (`png/`, `svg/`, `web/`, `social/`, `sour
 **Godot project icon** (`project.godot`, `[application]`):
 
 ```ini
-config/icon="res://assets/brand/desktop/icon.svg"
+config/icon="res://assets/brand/desktop/icon-1024.png"
 ```
 
 **Export presets** (`export_presets.cfg`):
@@ -231,13 +232,13 @@ application/icon="res://assets/brand/desktop/icon.ico"
 
 Windows icon embedding needs `rcedit` set under Editor Settings, Export, Windows. Without it the `.exe` keeps the default Godot icon even though the preset is set.
 
-**Docs site** (`mkdocs.yml`, MkDocs Material). Copy `assets/brand/svg/emblem.svg` and `assets/brand/web/favicon.svg` into `docs/assets/`, then:
+**Docs site** (`mkdocs.yml`, MkDocs Material). Copy `assets/brand/web/apple-touch-icon.png` to `docs/assets/emblem.png` and `assets/brand/web/favicon-48x48.png` to `docs/assets/favicon.png`, then:
 
 ```yaml
 theme:
   name: material
-  logo: assets/emblem.svg
-  favicon: assets/favicon.svg
+  logo: assets/emblem.png
+  favicon: assets/favicon.png
   palette:
     scheme: slate
     primary: custom
@@ -259,14 +260,14 @@ extra_css:
 **Website `<head>`** (`biomechwar.kodade.com`, files from `assets/brand/web/` and `social/` served at the site root):
 
 ```html
-<link rel="icon" href="/favicon.ico" sizes="48x48">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon.ico?v=030" sizes="48x48">
+<link rel="icon" href="/favicon-32x32.png?v=030" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=030">
 <link rel="manifest" href="/site.webmanifest">
 <meta name="theme-color" content="#0A0F1A">
 <meta property="og:title" content="BioMech War">
 <meta property="og:description" content="2–8 player arena FPS set in the Sector 7 Ruins, 2029. Solo vs bots, LAN and room-code multiplayer.">
-<meta property="og:image" content="https://biomechwar.kodade.com/og-image-1200x630.png">
+<meta property="og:image" content="https://biomechwar.kodade.com/og-image-1200x630.png?v=030">
 <meta name="twitter:card" content="summary_large_image">
 ```
 
