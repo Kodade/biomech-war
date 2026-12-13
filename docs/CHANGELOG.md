@@ -9,6 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Planned
 - **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
 
+## [0.2.3] - 2026-12-13
+
+### Added & Improved
+- **Performance Pooling, Pellet Batching & Non-Blocking Startup (#13)**:
+  - Pooled high-frequency impact FX with shared immutable meshes/materials and capped simultaneous dynamic impact lights in `fx_manager.gd`.
+  - Batched multi-pellet shotgun cosmetic tracers, impact FX, and remote tracer RPCs in `weapon_manager.gd` while preserving per-pellet hit detection.
+  - Skipped unnecessary procedural audio synthesis on headless/dedicated servers in `audio_manager.gd` and made UPnP worker teardown non-blocking on the main thread (`upnp_helper.gd`).
+- **Shared `ArenaSession` Refactor & Bounded HUD Radar (#12)**:
+  - Extracted duplicated player/bot spawning, team assignment, networking lifecycle, and pickup construction across all four arenas into `scripts/arena_session.gd` (~1,200 lines of duplication removed).
+  - Throttled HUD radar group scans to a bounded 15 Hz rate in `scripts/hud.gd`.
+- **Automated Headless Godot Regression Suite & CI Gate (#11)**:
+  - Added unified `tests/run_all.sh` and `.github/workflows/ci.yml` running relay smoke tests, JS/shell checks, headless Godot import, headshot/pickup hit-region tests, bot targeting/FFA tests, 720p menu & arena spawn tests, crouch/controller/8-player dedicated tests, and 2-peer ENet co-op net tests on every PR.
+- **Atomic Signed Release Workflow, Live Web Polling & Quick Play Onboarding (#10)**:
+  - Updated `.github/workflows/release-desktop.yml` to stage releases as Drafts with release notes extracted from `docs/CHANGELOG.md` and publish atomically only after macOS & Windows signing jobs succeed.
+  - Added bounded-timeout, visibility-aware 30s health polling to `web/app.js`.
+  - Surfaced a 1-click **Quick Play** action alongside **Multiplayer** and **Customize** in `scripts/main.gd`.
+
 ## [0.2.2] - 2026-12-13
 
 ### Added & Fixed

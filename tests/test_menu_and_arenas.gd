@@ -117,8 +117,10 @@ func _test_menu(gc: Node) -> void:
 		menu.queue_free()
 		return
 
+	var quick_play: Button = menu.get("_quick_play_btn")
 	var focus_owner: Control = menu.get_viewport().gui_get_focus_owner()
-	_check(focus_owner == deploy, "initial keyboard/controller focus is on DEPLOY (got %s)" %
+	_check(focus_owner == deploy or (quick_play != null and focus_owner == quick_play),
+			"initial keyboard/controller focus is on QUICK PLAY or DEPLOY (got %s)" %
 			(focus_owner.name if focus_owner != null else "nothing"))
 	_check(deploy.focus_mode == Control.FOCUS_ALL and settings.focus_mode == Control.FOCUS_ALL,
 			"DEPLOY and SETTINGS accept keyboard/controller focus")
