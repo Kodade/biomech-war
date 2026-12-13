@@ -136,7 +136,7 @@ func _physics_process(_delta: float) -> void:
 # =========================================================================
 
 func _init_materials() -> void:
-	_floor_mat = PBR.surface("floor", Color(0.11, 0.13, 0.17).lightened(0.19), 0.3, 0.85)
+	_floor_mat = PBR.surface("concrete", Color(0.11, 0.13, 0.17).lightened(0.19), 0.3, 0.85)
 	_wall_mat = PBR.surface("rust", Color(0.16, 0.19, 0.23).lightened(0.19), 0.4, 0.7)
 	_steel_mat = PBR.surface("trim", Color(0.18, 0.21, 0.25).lightened(0.19), 0.8, 0.35)
 	_grate_mat = PBR.surface("grate", Color(0.14, 0.16, 0.2).lightened(0.19), 0.85, 0.45)
@@ -203,9 +203,9 @@ func _build_atmosphere() -> void:
 		env.glow_bloom = 0.09
 		env.glow_hdr_threshold = 1.18
 
-	PBR.grade(env, quality)
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
+	PBR.grade(world_env, quality)
 	add_child(world_env)
 
 	# Steep cold moonlight: the roof blocks most of it, so it only pours in through the skylights.
@@ -398,7 +398,17 @@ func _build_floor_cover() -> void:
 		var base: Vector3 = p
 		_add_block(base + Vector3(0, 1.5, 0), Vector3(4.0, 3.0, 4.0), _steel_mat)
 		_add_visual_box(base + Vector3(0, 4.5, 0), Vector3(3.0, 3.0, 3.0), _rust_mat)
-		_add_visual_box(base + Vector3(0, 3.02, 2.01), Vector3(3.6, 0.15, 0.03), _amber_trim_mat)
+		# Face the service panel toward the play floor on both sides.
+		var face := Vector3(0, 0, -signf(base.z))
+		var panel := base + face * 2.01
+		_add_visual_box(panel + Vector3.UP * 3.02, Vector3(3.6, 0.15, 0.03), _amber_trim_mat)
+		_add_visual_box(panel + Vector3.UP * 1.55, Vector3(2.8, 1.9, 0.05), _grate_mat)
+		for x in [-1.65, 1.65]:
+			var piston := panel + Vector3(x, 1.5, 0)
+			_add_visual_cylinder(piston, 0.11, 2.98, _steel_mat)
+			for y in [-1.0, 1.0]:
+				_add_visual_cylinder(piston + Vector3.UP * y, 0.14, 0.22, _rust_mat)
+			_add_visual_cylinder(piston + Vector3.UP * 1.32, 0.12, 0.08, _amber_trim_mat)
 
 	# Parts crates near the loading bays.
 	for p in [Vector3(-5, 0, 21.5), Vector3(5, 0, 21.5), Vector3(-5, 0, -21.5), Vector3(5, 0, -21.5)]:
@@ -556,6 +566,7 @@ func _add_block(pos: Vector3, size: Vector3, mat: Material) -> void:
 ## Solid rotated box prop.
 func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Material) -> void:
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "concrete" if mat == _floor_mat else "metal")
 	body.position = pos
 	body.rotation_degrees = rot_deg
 	var col := CollisionShape3D.new()
@@ -587,6 +598,7 @@ func _add_visual_box(pos: Vector3, size: Vector3, mat: Material) -> void:
 ## Solid upright cylinder (vats, tanks).
 func _add_cylinder(pos: Vector3, radius: float, height: float, mat: Material) -> void:
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "metal")
 	body.position = pos
 	var col := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
@@ -637,6 +649,7 @@ func _add_ramp(bottom: Vector3, top: Vector3, width: float, rail_height: float) 
 	var surface_mid: Vector3 = (start + top) * 0.5
 
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "metal")
 	body.transform = Transform3D(ramp_basis, surface_mid - ramp_basis.y * (thickness * 0.5))
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -655,6 +668,7 @@ func _add_ramp(bottom: Vector3, top: Vector3, width: float, rail_height: float) 
 		return
 	for side in [-1.0, 1.0]:
 		var rail := StaticBody3D.new()
+		rail.set_meta("audio_surface", "metal")
 		var offset: Vector3 = ramp_basis.x * (width * 0.5 + 0.08) * float(side) + ramp_basis.y * (rail_height * 0.5)
 		rail.transform = Transform3D(ramp_basis, surface_mid + offset)
 		var rail_col := CollisionShape3D.new()

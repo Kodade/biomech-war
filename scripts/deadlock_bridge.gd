@@ -203,9 +203,9 @@ func _build_atmosphere() -> void:
 		env.glow_bloom = 0.08
 		env.glow_hdr_threshold = 1.18
 
-	PBR.grade(env, quality)
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
+	PBR.grade(world_env, quality)
 	add_child(world_env)
 
 	# Cold blue 2029 moonlight raking across the span.
@@ -370,10 +370,24 @@ func _build_convoy_and_cover() -> void:
 
 	# Jersey barriers across the deck centre and on the plazas.
 	for z in [-20.0, 20.0]:
-		_add_block(Vector3(0, 0.5, z), Vector3(4.0, 1.0, 0.6), _concrete_mat)
+		_add_jersey_barrier(Vector3(0, 0, z), 4.0)
 	for p in [Vector3(-6, 0, 31.5), Vector3(6, 0, 31.5), Vector3(-6, 0, -31.5), Vector3(6, 0, -31.5)]:
 		var bp: Vector3 = p
-		_add_block(bp + Vector3(0, 0.5, 0), Vector3(3.0, 1.0, 0.6), _concrete_mat)
+		_add_jersey_barrier(bp, 3.0)
+
+
+## The solid core retains the original footprint. Reflectors face both lanes.
+func _add_jersey_barrier(base: Vector3, width: float) -> void:
+	_add_block(base + Vector3.UP * 0.5, Vector3(width, 1, 0.6), _concrete_mat)
+	_add_visual_box(base + Vector3.UP * 0.10, Vector3(width, 0.20, 0.78), _concrete_mat)
+	var paint := PBR.surface("trim", Color("eaa642"), 0.1, 0.76)
+	for side in [-1.0, 1.0]:
+		var strip := base + Vector3(0, 0.71, side * 0.31)
+		_add_visual_box(strip, Vector3(width, 0.32, 0.035), _scorched_mat)
+		for edge in [-1.0, 1.0]:
+			var marker := strip + Vector3(edge * (width * 0.5 - 0.34), 0, side * 0.025)
+			_add_visual_box(marker, Vector3(0.26, 0.29, 0.025), paint, Vector3(0, 0, edge * 28))
+			_add_visual_box(marker + Vector3(0, 0.20, 0), Vector3(0.18, 0.055, 0.04), _ember_mat)
 
 
 ## Burnt military truck: chassis, cab, bent cargo ribs, wheels, embers and a glow.
@@ -537,6 +551,7 @@ func _add_block(pos: Vector3, size: Vector3, mat: Material) -> void:
 ## Solid (optionally rotated) box: StaticBody3D so bullets & players collide with it.
 func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Material, parent: Node3D = null) -> void:
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "concrete" if mat in [_asphalt_mat, _concrete_mat] else "metal")
 	body.position = pos
 	body.rotation_degrees = rot_deg
 	var col := CollisionShape3D.new()
@@ -610,6 +625,7 @@ func _add_ramp(bottom: Vector3, top: Vector3, width: float, rail_height: float) 
 	var surface_mid: Vector3 = (start + top) * 0.5
 
 	var body := StaticBody3D.new()
+	body.set_meta("audio_surface", "metal")
 	body.transform = Transform3D(ramp_basis, surface_mid - ramp_basis.y * (thickness * 0.5))
 	var col := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -628,6 +644,7 @@ func _add_ramp(bottom: Vector3, top: Vector3, width: float, rail_height: float) 
 		return
 	for side in [-1.0, 1.0]:
 		var rail := StaticBody3D.new()
+		rail.set_meta("audio_surface", "metal")
 		var offset: Vector3 = ramp_basis.x * (width * 0.5 + 0.08) * float(side) + ramp_basis.y * (rail_height * 0.5)
 		rail.transform = Transform3D(ramp_basis, surface_mid + offset)
 		var rail_col := CollisionShape3D.new()
