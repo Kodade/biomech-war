@@ -76,25 +76,80 @@ jobs:
           name: biomech-war-desktop-builds
           path: dist/*
 
-      - name: Attach desktop builds to GitHub Release
+      - name: Create or update draft GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           TAG="${{ inputs.release_tag }}"
           if [ -z "$TAG" ]; then
             TAG="${GITHUB_REF_NAME}"
           fi
+
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          TAG="$TAG" NOTES_FILE="$NOTES_FILE" python3 - << 'PY'
+          import os
+          import pathlib
+          import re
+
+          tag = os.environ["TAG"].strip()
+          version = tag[1:] if tag.startswith("v") else tag
+          out_path = pathlib.Path(os.environ["NOTES_FILE"])
+
+          section = ""
+          for candidate in (pathlib.Path("docs/CHANGELOG.md"), pathlib.Path("CHANGELOG.md")):
+              if not candidate.is_file():
+                  continue
+              text = candidate.read_text(encoding="utf-8")
+              pattern = re.compile(
+                  r"^##\s+\[?v?" + re.escape(version) + r"\]?(?:\s|$|-).*$",
+                  re.MULTILINE | re.IGNORECASE,
+              )
+              match = pattern.search(text)
+              if match:
+                  start = match.end()
+                  next_heading = re.search(r"^##\s+", text[start:], re.MULTILINE)
+                  end = start + next_heading.start() if next_heading else len(text)
+                  body = text[start:end].strip()
+                  if body:
+                      section = f"## BioMech War {tag}\n\n{body}\n"
+                      break
+
+          if not section:
+              section = (
+                  f"## BioMech War {tag}\n\n"
+                  "Desktop release builds for macOS (signed & notarized DMG), "
+                  "Windows (Authenticode-signed ZIP), and Linux (tar.gz).\n\n"
+                  "See [docs/CHANGELOG.md](https://github.com/Kodade/biomech-war/blob/main/docs/CHANGELOG.md) "
+                  "for the full changelog.\n"
+              )
+
+          out_path.write_text(section, encoding="utf-8")
+          PY
+
+          echo "--- Release notes preview ---"
+          cat "$NOTES_FILE"
+          echo "-----------------------------"
+
+          # Upload only macOS .zip and Linux .tar.gz here; signed macOS .dmg and
+          # Authenticode-signed Windows .zip are attached by their signing jobs
+          # before publish-release flips the draft live.
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            gh release upload "$TAG" dist/BioMechWar-macOS.zip dist/BioMechWar-Linux.tar.gz --clobber
           else
-            gh release create "$TAG" dist/* --title "BioMech War $TAG" --generate-notes
+            gh release create "$TAG" dist/BioMechWar-macOS.zip dist/BioMechWar-Linux.tar.gz \
+              --draft \
+              --title "BioMech War $TAG" \
+              --notes-file "$NOTES_FILE"
           fi
 
   sign-notarize-macos:
     needs: export-desktop
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: macos-latest
+    outputs:
+      signed: ${{ steps.check-secrets.outputs.enabled }}
     steps:
       - name: Check signing secrets
         id: check-secrets
@@ -216,6 +271,8 @@ jobs:
     needs: export-desktop
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: windows-latest
+    outputs:
+      signed: ${{ steps.check-secrets.outputs.enabled }}
     env:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
@@ -275,3 +332,48 @@ jobs:
           }
           Compress-Archive -Path win-sign/* -DestinationPath dist/BioMechWar-Windows.zip -Force
           gh release upload "$tag" dist/BioMechWar-Windows.zip -R "$env:GITHUB_REPOSITORY" --clobber
+
+  publish-release:
+    needs: [export-desktop, sign-notarize-macos, sign-windows]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify signed assets and atomically publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MACOS_SIGNED: ${{ needs.sign-notarize-macos.outputs.signed }}
+          WINDOWS_SIGNED: ${{ needs.sign-windows.outputs.signed }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+
+          if [ "$MACOS_SIGNED" != "true" ]; then
+            echo "::error::macOS signing/notarization was skipped; refusing to publish unsigned release $TAG." >&2
+            exit 1
+          fi
+          if [ "$WINDOWS_SIGNED" != "true" ]; then
+            echo "::error::Windows Authenticode signing was skipped; refusing to publish unsigned release $TAG." >&2
+            exit 1
+          fi
+
+          ASSETS="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          echo "Attached assets on $TAG:"
+          echo "$ASSETS"
+
+          REQUIRED_ASSETS=(
+            "BioMechWar-${TAG}-macOS-signed.dmg"
+            "BioMechWar-Windows.zip"
+            "BioMechWar-Linux.tar.gz"
+          )
+          for asset in "${REQUIRED_ASSETS[@]}"; do
+            if ! printf '%s\n' "$ASSETS" | grep -Fxq "$asset"; then
+              echo "::error::Required release asset '$asset' is missing from draft release $TAG; leaving release as draft." >&2
+              exit 1
+            fi
+          done
+
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+          echo "Published BioMech War $TAG with verified signed macOS and Windows builds."

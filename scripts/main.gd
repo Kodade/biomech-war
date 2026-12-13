@@ -86,6 +86,9 @@ const STATUS_ERROR := Color(1.0, 0.4, 0.35)
 const MENU_VERSION_BADGE: String = "v0.2.2"
 
 var _subtitle_label: Label
+var _quick_play_btn: Button
+var _quick_mp_btn: Button
+var _quick_customize_btn: Button
 var _gender_btn: OptionButton
 var _skin_btn: OptionButton
 var _primary_btn: OptionButton
@@ -94,6 +97,7 @@ var _map_summary_label: Label
 var _deploy_btn: Button
 var _settings_btn: Button
 var _menu_scroll: ScrollContainer
+var _mp_scroll: ScrollContainer
 # v0.1.7 game mode / team widgets
 var _mode_btn: OptionButton
 var _team_label: Label
@@ -225,9 +229,12 @@ func _ready() -> void:
 		NetworkManager.last_disconnect_reason = ""
 	_refresh_lobby()
 	_wire_menu_focus_neighbors()
-	# Explicit initial keyboard/controller focus on Deploy (both immediate and deferred
+	# Explicit initial keyboard/controller focus on Quick Play (both immediate and deferred
 	# so headless layout checks and live desktop launches always start with valid focus).
-	if _deploy_btn != null:
+	if _quick_play_btn != null:
+		_quick_play_btn.grab_focus()
+		_quick_play_btn.call_deferred("grab_focus")
+	elif _deploy_btn != null:
 		_deploy_btn.grab_focus()
 		_deploy_btn.call_deferred("grab_focus")
 
@@ -286,28 +293,66 @@ func _build_menu() -> void:
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 20)
 	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
 	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 7)
 	margin.add_child(vbox)
 
 	var title := Label.new()
 	title.text = "BIOMECH WAR"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_apply_heading_font(title, 36)
+	_apply_heading_font(title, 34)
 	title.add_theme_color_override("font_color", COLOR_TEXT)
 	vbox.add_child(title)
 
 	_subtitle_label = Label.new()
 	_subtitle_label.text = "SECTOR 7 RUINS  //  2029 FUTURE WAR"
 	_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_apply_heading_font(_subtitle_label, 15)
+	_apply_heading_font(_subtitle_label, 14)
 	_subtitle_label.add_theme_color_override("font_color", COLOR_CRIMSON)
 	vbox.add_child(_subtitle_label)
+
+	vbox.add_child(HSeparator.new())
+
+	# v0.2.3: First-60-seconds Quick Action bar — 1-click Quick Play into Sector 7 Ruins
+	# alongside quick jumps to Multiplayer and Customize.
+	_quick_play_btn = Button.new()
+	_quick_play_btn.text = "QUICK PLAY  —  SECTOR 7 RUINS"
+	_quick_play_btn.custom_minimum_size = Vector2(0, 44)
+	_quick_play_btn.tooltip_text = "1-click solo deploy into Sector 7 Ruins with your saved loadout"
+	_style_cta_button(_quick_play_btn)
+	_apply_heading_font(_quick_play_btn, 18)
+	_quick_play_btn.pressed.connect(_on_quick_play_pressed)
+	vbox.add_child(_quick_play_btn)
+
+	var quick_actions_row := HBoxContainer.new()
+	quick_actions_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(quick_actions_row)
+
+	_quick_mp_btn = Button.new()
+	_quick_mp_btn.text = "MULTIPLAYER"
+	_quick_mp_btn.custom_minimum_size = Vector2(0, 34)
+	_quick_mp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_quick_mp_btn.tooltip_text = "Jump to Host, Join by Code, or Public Servers"
+	_quick_mp_btn.add_theme_stylebox_override("normal", _make_box(COLOR_ICE.darkened(0.72), COLOR_ICE, 1, 4))
+	_quick_mp_btn.add_theme_stylebox_override("hover", _make_box(COLOR_ICE.darkened(0.55), COLOR_ICE.lightened(0.2), 1, 4))
+	_quick_mp_btn.add_theme_stylebox_override("pressed", _make_box(COLOR_ICE.darkened(0.8), COLOR_ICE, 1, 4))
+	_apply_heading_font(_quick_mp_btn, 15)
+	_quick_mp_btn.pressed.connect(_on_quick_multiplayer_pressed)
+	quick_actions_row.add_child(_quick_mp_btn)
+
+	_quick_customize_btn = Button.new()
+	_quick_customize_btn.text = "CUSTOMIZE"
+	_quick_customize_btn.custom_minimum_size = Vector2(0, 34)
+	_quick_customize_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_quick_customize_btn.tooltip_text = "Customize character, skin, weapon, map, mode, and difficulty"
+	_apply_heading_font(_quick_customize_btn, 15)
+	_quick_customize_btn.pressed.connect(_on_quick_customize_pressed)
+	quick_actions_row.add_child(_quick_customize_btn)
 
 	vbox.add_child(HSeparator.new())
 
@@ -426,7 +471,7 @@ func _build_menu() -> void:
 
 	_deploy_btn = Button.new()
 	_deploy_btn.text = "DEPLOY: SECTOR 7 RUINS (SOLO)"
-	_deploy_btn.custom_minimum_size = Vector2(0, 46)
+	_deploy_btn.custom_minimum_size = Vector2(0, 44)
 	_style_cta_button(_deploy_btn)
 	_deploy_btn.pressed.connect(_on_deploy_pressed)
 	footer_vbox.add_child(_deploy_btn)
@@ -438,7 +483,7 @@ func _build_menu() -> void:
 
 	_continue_btn = Button.new()
 	_continue_btn.text = "CONTINUE LAST DEPLOY"
-	_continue_btn.custom_minimum_size = Vector2(0, 40)
+	_continue_btn.custom_minimum_size = Vector2(0, 38)
 	_continue_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_continue_btn.add_theme_font_size_override("font_size", 15)
 	_continue_btn.pressed.connect(_on_continue_pressed)
@@ -446,7 +491,7 @@ func _build_menu() -> void:
 
 	_settings_btn = Button.new()
 	_settings_btn.text = "SETTINGS"
-	_settings_btn.custom_minimum_size = Vector2(120, 40)
+	_settings_btn.custom_minimum_size = Vector2(120, 38)
 	_settings_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settings_btn.add_theme_font_size_override("font_size", 15)
 	_settings_btn.pressed.connect(_open_settings)
@@ -806,6 +851,45 @@ func _on_loadout_changed() -> void:
 	NetworkManager.update_local_profile()
 
 
+## v0.2.3: 1-click Quick Play — deploys immediately into Sector 7 Ruins solo
+## with the player's saved/default loadout.
+func _on_quick_play_pressed() -> void:
+	NetworkManager.disconnect_game()
+	_apply_selections_to_config()
+	var default_map: String = MapRegistryScript.DEFAULT_MAP_ID
+	GameConfig.selected_map_id = default_map
+	_deploy_solo(default_map)
+
+
+## v0.2.3: Jumps focus straight to the Multiplayer panel (Public Servers / Host / Lobby).
+func _on_quick_multiplayer_pressed() -> void:
+	if _mp_scroll != null:
+		_mp_scroll.scroll_vertical = 0
+	if NetworkManager.is_multiplayer_active():
+		if _is_control_navigable(_start_btn):
+			_start_btn.grab_focus()
+		elif _is_control_navigable(_leave_btn):
+			_leave_btn.grab_focus()
+		return
+	if _is_control_navigable(_public_servers_btn):
+		_public_servers_btn.grab_focus()
+	elif _is_control_navigable(_host_btn):
+		_host_btn.grab_focus()
+	elif _is_control_navigable(_callsign_edit):
+		_callsign_edit.grab_focus()
+	_set_status("Ready for Multiplayer — Host a match, enter a room code, or browse Public Servers.", STATUS_INFO)
+
+
+## v0.2.3: Scrolls to and focuses the loadout / mode / map customization selectors.
+func _on_quick_customize_pressed() -> void:
+	if _menu_scroll != null:
+		_menu_scroll.scroll_vertical = 0
+	for ctrl in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _difficulty_btn]:
+		if _is_control_navigable(ctrl):
+			ctrl.grab_focus()
+			return
+
+
 func _on_deploy_pressed() -> void:
 	# Solo always runs offline: drop any lobby we were sitting in first.
 	NetworkManager.disconnect_game()
@@ -860,17 +944,17 @@ func _build_multiplayer_panel() -> PanelContainer:
 
 	# Keep multiplayer controls inside a ScrollContainer so tall lobby/setup views never
 	# push the 3-column menu row past 720p vertical bounds.
-	var mp_scroll := ScrollContainer.new()
-	mp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mp_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	mp_scroll.follow_focus = true
-	vbox.add_child(mp_scroll)
+	_mp_scroll = ScrollContainer.new()
+	_mp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_mp_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_mp_scroll.follow_focus = true
+	vbox.add_child(_mp_scroll)
 
 	var mp_body := VBoxContainer.new()
 	mp_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mp_body.add_theme_constant_override("separation", 8)
-	mp_scroll.add_child(mp_body)
+	_mp_scroll.add_child(mp_body)
 
 	# --- Setup view (offline): callsign, address, Host / Join ---
 	_setup_box = VBoxContainer.new()
@@ -1333,6 +1417,15 @@ func _wire_menu_focus_neighbors() -> void:
 
 	# Left column rows: each entry is an Array of 1 or 2 controls on the same horizontal row.
 	var left_rows: Array = []
+	if _is_control_navigable(_quick_play_btn):
+		left_rows.append([_quick_play_btn])
+	var quick_nav_row: Array = []
+	if _is_control_navigable(_quick_mp_btn):
+		quick_nav_row.append(_quick_mp_btn)
+	if _is_control_navigable(_quick_customize_btn):
+		quick_nav_row.append(_quick_customize_btn)
+	if not quick_nav_row.is_empty():
+		left_rows.append(quick_nav_row)
 	for ctrl in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn]:
 		if _is_control_navigable(ctrl):
 			left_rows.append([ctrl])
@@ -1379,7 +1472,8 @@ func _wire_menu_focus_neighbors() -> void:
 				right_rows.append([ctrl])
 
 	var right_entry: Control = right_rows[0][0] if not right_rows.is_empty() else null
-	var left_entry: Control = _deploy_btn if _is_control_navigable(_deploy_btn) else (left_rows[0][0] if not left_rows.is_empty() else null)
+	var left_entry: Control = _quick_play_btn if _is_control_navigable(_quick_play_btn) else (
+		_deploy_btn if _is_control_navigable(_deploy_btn) else (left_rows[0][0] if not left_rows.is_empty() else null))
 
 	_wire_column_rows(left_rows, null, right_entry)
 	_wire_column_rows(right_rows, left_entry, null)
