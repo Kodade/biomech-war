@@ -7,6 +7,8 @@ extends Node
 ##
 ## How it works (beginner overview):
 ##   1. In _ready() we "render" every effect into a list of float samples
+##      (skipped on headless / dedicated servers, which never play sound —
+##      call ensure_clips_built() to synthesize on demand, e.g. from tests)
 ##      (numbers between -1.0 and 1.0, 22050 of them per second of audio).
 ##   2. Each effect is made by stacking simple LAYERS:
 ##        - filtered noise  -> cracks, blasts, footsteps, whooshes
@@ -64,6 +66,10 @@ const SYNTH_SEED: int = 2029
 ## Several variations of the same sound (e.g. footsteps) avoid the robotic
 ## "machine-gun effect" of hearing the exact same clip over and over.
 var _clips: Dictionary = {}
+## True once _build_all_clips() has run. Headless / dedicated servers skip the
+## (~900 ms) synthesis at startup; ensure_clips_built() builds on demand.
+var _clips_built: bool = false
+var _clips_skipped_headless: bool = false
 
 var _pool_2d: Array[AudioStreamPlayer] = []
 var _pool_3d: Array[AudioStreamPlayer3D] = []
@@ -92,7 +98,38 @@ func _ready() -> void:
 		_bus = &"SFX"
 
 	_build_player_pools()
+	if should_skip_clip_synthesis():
+		# Dedicated hosts have no speakers: start instantly instead of rendering
+		# every effect. Playback calls quietly do nothing until ensure_clips_built().
+		_clips_skipped_headless = true
+		print("AudioManager: headless/dedicated server — skipped procedural clip synthesis")
+	else:
+		ensure_clips_built()
+
+
+## True when this process cannot (or should not) play audio: the headless display
+## server, a dedicated_server export feature, or a `--dedicated-server` argument.
+static func should_skip_clip_synthesis() -> bool:
+	if DisplayServer.get_name() == "headless" or OS.has_feature("dedicated_server"):
+		return true
+	return OS.get_cmdline_args().has("--dedicated-server") \
+			or OS.get_cmdline_user_args().has("--dedicated-server")
+
+
+## Synthesizes every clip if that has not happened yet. Desktop clients do this in
+## _ready(); headless tests that exercise audio can call it explicitly. Idempotent.
+func ensure_clips_built() -> void:
+	if _clips_built:
+		return
+	_synth_rng.seed = SYNTH_SEED
 	_build_all_clips()
+	_clips_built = true
+	_clips_skipped_headless = false
+
+
+## True once every procedural clip is available for playback.
+func are_clips_ready() -> bool:
+	return _clips_built
 
 
 # ===========================================================================
@@ -524,6 +561,8 @@ func _get_3d_player() -> AudioStreamPlayer3D:
 
 
 func _pick_clip(clip_name: String) -> AudioStreamWAV:
+	if _clips_skipped_headless:
+		return null  # Dedicated/headless: synthesis was skipped on purpose; stay silent.
 	var variants: Array = _clips.get(clip_name, [])
 	if variants.is_empty():
 		push_warning("AudioManager: unknown clip '%s'" % clip_name)

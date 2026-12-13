@@ -1,85 +1,120 @@
 class_name FxManager
 extends RefCounted
-## Stateless visual FX helper for BioMech War (Godot 4.3+).
-## Spawns self-cleaning bullet impact sparks, concrete dust puffs, and explosions.
+## Visual FX helper for BioMech War (Godot 4.3+).
+## Spawns bullet impact sparks, concrete dust puffs, bullet tracers, and explosions.
+##
+## v0.2.3 performance notes (why this file looks the way it does):
+##   * Meshes, particle process materials and StandardMaterial3Ds that never change
+##     after creation are built ONCE and shared by every effect (see _shared_*()).
+##     Before, every bullet impact allocated ~4 fresh resources, which caused GC /
+##     shader-pipeline hitches during heavy firefights.
+##   * Bullet impacts are POOLED. Each scene gets one hidden "FxImpactPool" node
+##     holding a fixed ring of particle emitters and a small, capped set of flash
+##     lights (MAX_IMPACT_LIGHTS). A new impact re-uses the OLDEST emitter / light
+##     instead of creating new nodes, so a full-auto mag dump never adds nodes.
+##   * Explosions are rare, so they still build their own short-lived nodes, but
+##     they share meshes and particle materials too.
+
+## Maximum simultaneous dynamic impact OmniLight3D flashes per scene.
+## Extra impacts steal the light that has been glowing the longest.
+const MAX_IMPACT_LIGHTS: int = 6
+## Pooled particle emitters per surface kind (metal sparks / concrete dust).
+const IMPACT_EMITTERS_PER_KIND: int = 12
+## Name of the pool node created under the FX parent (usually current_scene).
+const IMPACT_POOL_NODE_NAME: String = "FxImpactPool"
+
+## How long a bullet tracer beam stays visible, in seconds.
+const TRACER_LIFETIME: float = 0.045
+const TRACER_THICKNESS: float = 0.018
+
+# ---------------------------------------------------------------------------
+# Shared immutable resources (created lazily on first use, then re-used forever).
+# GDScript static vars require Godot 4.1+, which our 4.3+ target satisfies.
+# ---------------------------------------------------------------------------
+static var _spark_mesh: BoxMesh = null
+static var _spark_mat: StandardMaterial3D = null
+static var _spark_proc: ParticleProcessMaterial = null
+static var _dust_mesh: SphereMesh = null
+static var _dust_mat: StandardMaterial3D = null
+static var _dust_proc: ParticleProcessMaterial = null
+static var _tracer_mesh: BoxMesh = null
+static var _tracer_mat: StandardMaterial3D = null
+static var _explosion_sphere_mesh: SphereMesh = null
+static var _explosion_spark_mesh: BoxMesh = null
+static var _explosion_spark_mat: StandardMaterial3D = null
+static var _explosion_proc: ParticleProcessMaterial = null
 
 
 ## Spawns bullet impact sparks (metal/bots) or dust puffs (concrete/walls)
-## plus a brief point-light flash that auto-frees cleanly.
-static func spawn_impact_sparks(parent: Node, pos: Vector3, normal: Vector3, is_metal: bool) -> void:
+## plus a brief point-light flash, using the per-scene impact pool.
+## Pass `with_light = false` to skip the flash (used by shotgun pellet batching so
+## one blast lights the scene once instead of eight times).
+static func spawn_impact_sparks(parent: Node, pos: Vector3, normal: Vector3, is_metal: bool, with_light: bool = true) -> void:
 	if parent == null or not is_instance_valid(parent) or parent.get_tree() == null:
 		return
-
+	var pool: ImpactPool = _get_impact_pool(parent)
+	if pool == null:
+		return
 	var dir := normal.normalized() if normal.length_squared() > 0.0001 else Vector3.UP
+	pool.emit_impact(pos + dir * 0.02, dir, is_metal, with_light)
 
-	var root := Node3D.new()
-	parent.add_child(root)
-	root.global_position = pos + dir * 0.02
 
-	# GPU particle burst oriented along the hit surface normal
-	var particles := GPUParticles3D.new()
-	particles.one_shot = true
-	particles.explosiveness = 0.92
-	particles.amount = 18 if is_metal else 10
-	particles.lifetime = 0.28 if is_metal else 0.42
+## Spawns a batch of impacts in one call. Each entry is a Dictionary with
+## "position" (Vector3), "normal" (Vector3) and "is_metal" (bool).
+## At most `max_effects` impacts are drawn (metal/target hits first, since they
+## matter most for hit feedback) and only ONE flash light is used for the batch.
+static func spawn_impact_batch(parent: Node, impacts: Array, max_effects: int = 4) -> void:
+	if impacts.is_empty() or parent == null or not is_instance_valid(parent) or parent.get_tree() == null:
+		return
+	var metal: Array = []
+	var other: Array = []
+	for entry in impacts:
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		if bool(entry.get("is_metal", false)):
+			metal.append(entry)
+		else:
+			other.append(entry)
+	var ordered: Array = metal + other
+	var count: int = mini(ordered.size(), maxi(max_effects, 1))
+	for i in range(count):
+		var e: Dictionary = ordered[i]
+		spawn_impact_sparks(
+			parent,
+			e.get("position", Vector3.ZERO),
+			e.get("normal", Vector3.UP),
+			bool(e.get("is_metal", false)),
+			i == 0
+		)
 
-	var proc := ParticleProcessMaterial.new()
-	proc.direction = dir
-	proc.spread = 58.0 if is_metal else 46.0
-	proc.initial_velocity_min = 4.5 if is_metal else 1.2
-	proc.initial_velocity_max = 10.5 if is_metal else 3.2
-	proc.gravity = Vector3(0.0, -14.0, 0.0) if is_metal else Vector3(0.0, -2.5, 0.0)
-	proc.damping_min = 1.0
-	proc.damping_max = 3.0
-	proc.scale_min = 0.65
-	proc.scale_max = 1.25
-	particles.process_material = proc
 
-	var mat := StandardMaterial3D.new()
-	if is_metal:
-		# Glowing orange/yellow hot sparks on Biomech armor & metal surfaces
-		var spark_mesh := BoxMesh.new()
-		spark_mesh.size = Vector3(0.028, 0.028, 0.09)
-		particles.draw_pass_1 = spark_mesh
-
-		mat.albedo_color = Color(1.0, 0.85, 0.35)
-		mat.emission_enabled = true
-		mat.emission = Color(1.0, 0.58, 0.12)
-		mat.emission_energy_multiplier = 4.5
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	else:
-		# Concrete / rubble dust puffs
-		var dust_mesh := SphereMesh.new()
-		dust_mesh.radius = 0.065
-		dust_mesh.height = 0.13
-		particles.draw_pass_1 = dust_mesh
-
-		mat.albedo_color = Color(0.72, 0.70, 0.65, 0.72)
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.roughness = 1.0
-
-	particles.material_override = mat
-	root.add_child(particles)
-	particles.emitting = true
-
-	# Brief impact flash light
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.72, 0.25) if is_metal else Color(0.95, 0.88, 0.76)
-	light.light_energy = 4.5 if is_metal else 1.6
-	light.omni_range = 3.6 if is_metal else 2.2
-	root.add_child(light)
-
-	var light_tween := light.create_tween()
-	light_tween.tween_property(light, "light_energy", 0.0, 0.09 if is_metal else 0.06)
-
-	# Auto-free container using a child Timer so it cancels cleanly if the scene changes
-	var cleanup_delay: float = particles.lifetime + 0.18
-	var cleanup_timer := Timer.new()
-	cleanup_timer.one_shot = true
-	cleanup_timer.wait_time = cleanup_delay
-	cleanup_timer.autostart = true
-	cleanup_timer.timeout.connect(root.queue_free)
-	root.add_child(cleanup_timer)
+## Draws short-lived bullet tracer beams from `from_pos` to each point in `to_points`.
+## All beams share one unit-length mesh and one material (scaled per beam) and are
+## grouped under a single container that frees itself with one timer.
+static func spawn_tracers(parent: Node, from_pos: Vector3, to_points: PackedVector3Array) -> void:
+	if to_points.is_empty() or parent == null or not is_instance_valid(parent) or parent.get_tree() == null:
+		return
+	var container: Node3D = null
+	for to_pos in to_points:
+		var dist: float = from_pos.distance_to(to_pos)
+		if dist < 0.2:
+			continue
+		if container == null:
+			container = Node3D.new()
+			container.name = "Tracers"
+			parent.add_child(container)
+		var beam := MeshInstance3D.new()
+		beam.mesh = _shared_tracer_mesh()
+		beam.material_override = _shared_tracer_mat()
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		container.add_child(beam)
+		beam.global_position = from_pos.lerp(to_pos, 0.5)
+		if absf(from_pos.direction_to(to_pos).dot(Vector3.UP)) < 0.99:
+			beam.look_at(to_pos, Vector3.UP)
+		# Unit-length mesh along local Z, stretched to the beam length.
+		beam.scale = Vector3(1.0, 1.0, dist)
+	if container != null:
+		container.get_tree().create_timer(TRACER_LIFETIME).timeout.connect(container.queue_free)
 
 
 ## Spawns a layered explosion effect: expanding shockwave sphere, bright flash light,
@@ -94,13 +129,12 @@ static func spawn_explosion_fx(parent: Node, pos: Vector3, radius: float) -> voi
 	parent.add_child(root)
 	root.global_position = pos
 
-	# 1. Expanding fiery shockwave sphere
+	# 1. Expanding fiery shockwave sphere (shared mesh; the material is per-explosion
+	#    because its alpha/emission are tweened below).
 	var sphere_mesh_instance := MeshInstance3D.new()
-	var sphere_mesh := SphereMesh.new()
-	sphere_mesh.radius = 1.0
-	sphere_mesh.height = 2.0
-	sphere_mesh_instance.mesh = sphere_mesh
+	sphere_mesh_instance.mesh = _shared_explosion_sphere_mesh()
 	sphere_mesh_instance.scale = Vector3.ONE * 0.25
+	sphere_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var sphere_mat := StandardMaterial3D.new()
 	sphere_mat.albedo_color = Color(1.0, 0.55, 0.15, 0.88)
@@ -133,36 +167,16 @@ static func spawn_explosion_fx(parent: Node, pos: Vector3, radius: float) -> voi
 	var flash_tween := flash_light.create_tween()
 	flash_tween.tween_property(flash_light, "light_energy", 0.0, 0.28).set_ease(Tween.EASE_OUT)
 
-	# 3. Radial glowing spark burst
+	# 3. Radial glowing spark burst (shared mesh / material / process material)
 	var sparks := GPUParticles3D.new()
 	sparks.one_shot = true
 	sparks.explosiveness = 0.95
 	sparks.amount = 36
 	sparks.lifetime = 0.55
-
-	var proc := ParticleProcessMaterial.new()
-	proc.direction = Vector3.UP
-	proc.spread = 180.0
-	proc.initial_velocity_min = 6.0
-	proc.initial_velocity_max = 15.0
-	proc.gravity = Vector3(0.0, -14.0, 0.0)
-	proc.damping_min = 1.5
-	proc.damping_max = 3.5
-	proc.scale_min = 0.8
-	proc.scale_max = 1.6
-	sparks.process_material = proc
-
-	var spark_box := BoxMesh.new()
-	spark_box.size = Vector3(0.05, 0.05, 0.14)
-	sparks.draw_pass_1 = spark_box
-
-	var spark_mat := StandardMaterial3D.new()
-	spark_mat.albedo_color = Color(1.0, 0.82, 0.3)
-	spark_mat.emission_enabled = true
-	spark_mat.emission = Color(1.0, 0.52, 0.1)
-	spark_mat.emission_energy_multiplier = 5.0
-	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sparks.material_override = spark_mat
+	sparks.process_material = _shared_explosion_proc()
+	sparks.draw_pass_1 = _shared_explosion_spark_mesh()
+	sparks.material_override = _shared_explosion_spark_mat()
+	sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	root.add_child(sparks)
 	sparks.emitting = true
@@ -174,3 +188,283 @@ static func spawn_explosion_fx(parent: Node, pos: Vector3, radius: float) -> voi
 	cleanup_timer.autostart = true
 	cleanup_timer.timeout.connect(root.queue_free)
 	root.add_child(cleanup_timer)
+
+
+## Returns (creating on first use) the impact pool that lives under `parent`.
+## Because the pool is a child of the scene, it is freed with the scene and a new
+## one is made automatically for the next map.
+static func _get_impact_pool(parent: Node) -> ImpactPool:
+	var existing: Node = parent.get_node_or_null(IMPACT_POOL_NODE_NAME)
+	if existing is ImpactPool and not existing.is_queued_for_deletion():
+		return existing as ImpactPool
+	var pool := ImpactPool.new()
+	pool.name = IMPACT_POOL_NODE_NAME
+	parent.add_child(pool)
+	return pool
+
+
+# ---------------------------------------------------------------------------
+# Shared resource builders
+# ---------------------------------------------------------------------------
+
+static func _shared_spark_mesh() -> BoxMesh:
+	if _spark_mesh == null:
+		_spark_mesh = BoxMesh.new()
+		_spark_mesh.size = Vector3(0.028, 0.028, 0.09)
+	return _spark_mesh
+
+
+static func _shared_spark_mat() -> StandardMaterial3D:
+	if _spark_mat == null:
+		# Glowing orange/yellow hot sparks on Biomech armor & metal surfaces
+		_spark_mat = StandardMaterial3D.new()
+		_spark_mat.albedo_color = Color(1.0, 0.85, 0.35)
+		_spark_mat.emission_enabled = true
+		_spark_mat.emission = Color(1.0, 0.58, 0.12)
+		_spark_mat.emission_energy_multiplier = 4.5
+		_spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return _spark_mat
+
+
+static func _shared_spark_proc() -> ParticleProcessMaterial:
+	if _spark_proc == null:
+		# Emitters are rotated so their local +Y points along the surface normal.
+		_spark_proc = ParticleProcessMaterial.new()
+		_spark_proc.direction = Vector3.UP
+		_spark_proc.spread = 58.0
+		_spark_proc.initial_velocity_min = 4.5
+		_spark_proc.initial_velocity_max = 10.5
+		_spark_proc.gravity = Vector3(0.0, -14.0, 0.0)
+		_spark_proc.damping_min = 1.0
+		_spark_proc.damping_max = 3.0
+		_spark_proc.scale_min = 0.65
+		_spark_proc.scale_max = 1.25
+	return _spark_proc
+
+
+static func _shared_dust_mesh() -> SphereMesh:
+	if _dust_mesh == null:
+		# Concrete / rubble dust puffs
+		_dust_mesh = SphereMesh.new()
+		_dust_mesh.radius = 0.065
+		_dust_mesh.height = 0.13
+		_dust_mesh.radial_segments = 8
+		_dust_mesh.rings = 4
+	return _dust_mesh
+
+
+static func _shared_dust_mat() -> StandardMaterial3D:
+	if _dust_mat == null:
+		_dust_mat = StandardMaterial3D.new()
+		_dust_mat.albedo_color = Color(0.72, 0.70, 0.65, 0.72)
+		_dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_dust_mat.roughness = 1.0
+	return _dust_mat
+
+
+static func _shared_dust_proc() -> ParticleProcessMaterial:
+	if _dust_proc == null:
+		_dust_proc = ParticleProcessMaterial.new()
+		_dust_proc.direction = Vector3.UP
+		_dust_proc.spread = 46.0
+		_dust_proc.initial_velocity_min = 1.2
+		_dust_proc.initial_velocity_max = 3.2
+		_dust_proc.gravity = Vector3(0.0, -2.5, 0.0)
+		_dust_proc.damping_min = 1.0
+		_dust_proc.damping_max = 3.0
+		_dust_proc.scale_min = 0.65
+		_dust_proc.scale_max = 1.25
+	return _dust_proc
+
+
+static func _shared_tracer_mesh() -> BoxMesh:
+	if _tracer_mesh == null:
+		_tracer_mesh = BoxMesh.new()
+		_tracer_mesh.size = Vector3(TRACER_THICKNESS, TRACER_THICKNESS, 1.0)
+	return _tracer_mesh
+
+
+static func _shared_tracer_mat() -> StandardMaterial3D:
+	if _tracer_mat == null:
+		_tracer_mat = StandardMaterial3D.new()
+		_tracer_mat.albedo_color = Color(1.0, 0.85, 0.45)
+		_tracer_mat.emission_enabled = true
+		_tracer_mat.emission = Color(1.0, 0.72, 0.25)
+		_tracer_mat.emission_energy_multiplier = 3.0
+	return _tracer_mat
+
+
+static func _shared_explosion_sphere_mesh() -> SphereMesh:
+	if _explosion_sphere_mesh == null:
+		_explosion_sphere_mesh = SphereMesh.new()
+		_explosion_sphere_mesh.radius = 1.0
+		_explosion_sphere_mesh.height = 2.0
+	return _explosion_sphere_mesh
+
+
+static func _shared_explosion_spark_mesh() -> BoxMesh:
+	if _explosion_spark_mesh == null:
+		_explosion_spark_mesh = BoxMesh.new()
+		_explosion_spark_mesh.size = Vector3(0.05, 0.05, 0.14)
+	return _explosion_spark_mesh
+
+
+static func _shared_explosion_spark_mat() -> StandardMaterial3D:
+	if _explosion_spark_mat == null:
+		_explosion_spark_mat = StandardMaterial3D.new()
+		_explosion_spark_mat.albedo_color = Color(1.0, 0.82, 0.3)
+		_explosion_spark_mat.emission_enabled = true
+		_explosion_spark_mat.emission = Color(1.0, 0.52, 0.1)
+		_explosion_spark_mat.emission_energy_multiplier = 5.0
+		_explosion_spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return _explosion_spark_mat
+
+
+static func _shared_explosion_proc() -> ParticleProcessMaterial:
+	if _explosion_proc == null:
+		_explosion_proc = ParticleProcessMaterial.new()
+		_explosion_proc.direction = Vector3.UP
+		_explosion_proc.spread = 180.0
+		_explosion_proc.initial_velocity_min = 6.0
+		_explosion_proc.initial_velocity_max = 15.0
+		_explosion_proc.gravity = Vector3(0.0, -14.0, 0.0)
+		_explosion_proc.damping_min = 1.5
+		_explosion_proc.damping_max = 3.5
+		_explosion_proc.scale_min = 0.8
+		_explosion_proc.scale_max = 1.6
+	return _explosion_proc
+
+
+## Rotation that turns local +Y into `dir` (used to aim pooled emitters along a normal).
+static func _basis_from_up(dir: Vector3) -> Basis:
+	var d: float = dir.dot(Vector3.UP)
+	if d > 0.9999:
+		return Basis.IDENTITY
+	if d < -0.9999:
+		return Basis(Vector3.RIGHT, PI)
+	var axis: Vector3 = Vector3.UP.cross(dir).normalized()
+	return Basis(axis, acos(clampf(d, -1.0, 1.0)))
+
+
+# ===========================================================================
+# ImpactPool — one per scene. Owns a ring of re-usable particle emitters and a
+# capped set of flash lights. Lights fade in _process (no Tween / Timer per hit),
+# and processing switches itself off when nothing is glowing.
+# ===========================================================================
+class ImpactPool extends Node3D:
+	var _metal_emitters: Array[GPUParticles3D] = []
+	var _dust_emitters: Array[GPUParticles3D] = []
+	var _next_metal: int = 0
+	var _next_dust: int = 0
+
+	var _lights: Array[OmniLight3D] = []
+	## Seconds of fade remaining for each light (0 = idle / hidden).
+	var _light_time_left: PackedFloat32Array = PackedFloat32Array()
+	var _light_duration: PackedFloat32Array = PackedFloat32Array()
+	var _light_start_energy: PackedFloat32Array = PackedFloat32Array()
+	## Monotonic counter so "oldest" light can be stolen when all are busy.
+	var _light_stamp: PackedInt64Array = PackedInt64Array()
+	var _stamp_counter: int = 0
+
+	func _ready() -> void:
+		set_process(false)
+
+	func emit_impact(pos: Vector3, dir: Vector3, is_metal: bool, with_light: bool) -> void:
+		var emitter: GPUParticles3D = _acquire_emitter(is_metal)
+		emitter.global_transform = Transform3D(FxManager._basis_from_up(dir), pos)
+		emitter.restart()
+		emitter.emitting = true
+		if with_light:
+			_flash_light(pos, is_metal)
+
+	func _acquire_emitter(is_metal: bool) -> GPUParticles3D:
+		var list: Array[GPUParticles3D] = _metal_emitters if is_metal else _dust_emitters
+		var idx: int = _next_metal if is_metal else _next_dust
+		if list.size() < FxManager.IMPACT_EMITTERS_PER_KIND:
+			# Grow lazily up to the cap so quiet scenes never allocate the full ring.
+			var e := _make_emitter(is_metal)
+			list.append(e)
+			idx = list.size() - 1
+		var emitter: GPUParticles3D = list[idx]
+		var next_idx: int = (idx + 1) % FxManager.IMPACT_EMITTERS_PER_KIND
+		if is_metal:
+			_next_metal = next_idx
+		else:
+			_next_dust = next_idx
+		return emitter
+
+	func _make_emitter(is_metal: bool) -> GPUParticles3D:
+		var p := GPUParticles3D.new()
+		p.one_shot = true
+		p.emitting = false
+		p.explosiveness = 0.92
+		p.amount = 18 if is_metal else 10
+		p.lifetime = 0.28 if is_metal else 0.42
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if is_metal:
+			p.process_material = FxManager._shared_spark_proc()
+			p.draw_pass_1 = FxManager._shared_spark_mesh()
+			p.material_override = FxManager._shared_spark_mat()
+		else:
+			p.process_material = FxManager._shared_dust_proc()
+			p.draw_pass_1 = FxManager._shared_dust_mesh()
+			p.material_override = FxManager._shared_dust_mat()
+		add_child(p)
+		return p
+
+	func _flash_light(pos: Vector3, is_metal: bool) -> void:
+		var idx: int = _acquire_light_index()
+		var light: OmniLight3D = _lights[idx]
+		light.light_color = Color(1.0, 0.72, 0.25) if is_metal else Color(0.95, 0.88, 0.76)
+		light.omni_range = 3.6 if is_metal else 2.2
+		var energy: float = 4.5 if is_metal else 1.6
+		light.light_energy = energy
+		light.global_position = pos
+		light.visible = true
+		var duration: float = 0.09 if is_metal else 0.06
+		_light_time_left[idx] = duration
+		_light_duration[idx] = duration
+		_light_start_energy[idx] = energy
+		_stamp_counter += 1
+		_light_stamp[idx] = _stamp_counter
+		set_process(true)
+
+	## Returns an idle light, creating one if under the cap, else the OLDEST busy one.
+	func _acquire_light_index() -> int:
+		for i in range(_lights.size()):
+			if _light_time_left[i] <= 0.0:
+				return i
+		if _lights.size() < FxManager.MAX_IMPACT_LIGHTS:
+			var l := OmniLight3D.new()
+			l.visible = false
+			l.shadow_enabled = false
+			add_child(l)
+			_lights.append(l)
+			_light_time_left.append(0.0)
+			_light_duration.append(0.0)
+			_light_start_energy.append(0.0)
+			_light_stamp.append(0)
+			return _lights.size() - 1
+		var oldest: int = 0
+		for i in range(1, _lights.size()):
+			if _light_stamp[i] < _light_stamp[oldest]:
+				oldest = i
+		return oldest
+
+	func _process(delta: float) -> void:
+		var any_active: bool = false
+		for i in range(_lights.size()):
+			var left: float = _light_time_left[i]
+			if left <= 0.0:
+				continue
+			left -= delta
+			_light_time_left[i] = left
+			var light: OmniLight3D = _lights[i]
+			if left <= 0.0:
+				light.light_energy = 0.0
+				light.visible = false
+			else:
+				light.light_energy = _light_start_energy[i] * (left / maxf(_light_duration[i], 0.001))
+				any_active = true
+		if not any_active:
+			set_process(false)

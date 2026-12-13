@@ -32,6 +32,12 @@ const SHOTGUN_FULL_DMG_RANGE: float = 8.0
 const SHOTGUN_MIN_DMG_RANGE: float = 30.0
 const SHOTGUN_MIN_DMG_MULT: float = 0.4
 const SHOTGUN_MAX_RANGE: float = 45.0
+## Cosmetic batching for multi-pellet blasts (v0.2.3). Damage is still resolved per pellet;
+## only the presentation is aggregated so one trigger pull is cheap to draw and replicate.
+## Max impact spark/dust effects drawn per blast (target hits are drawn first).
+const SHOTGUN_MAX_IMPACT_FX: int = 4
+## Max tracer RPCs sent to remote peers per blast (instead of one per pellet).
+const SHOTGUN_REMOTE_TRACERS: int = 3
 
 # --- Physics layers used by hitscan (Godot layer N = bit value 1 << (N - 1)) ---
 ## Layer 1: world geometry + character movement capsules (bodies).
@@ -260,6 +266,14 @@ var _plasma_heat_shown: int = -1
 var _plasma_script: Script = null
 var _smoke_script: Script = null
 var _last_hit_feedback: Dictionary = {}
+
+# Shotgun pellet batching state. While _pellet_batch_active is true, _fire_hitscan()
+# queues its cosmetic output here instead of spawning FX / sending RPCs per pellet.
+var _pellet_batch_active: bool = false
+var _pellet_impacts: Array = []
+var _pellet_tracer_ends: PackedVector3Array = PackedVector3Array()
+## Parallel to _pellet_tracer_ends: true when that pellet struck a damageable target.
+var _pellet_tracer_hit_target: Array[bool] = []
 
 
 func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
@@ -654,6 +668,7 @@ func _fire_shotgun(w: Dictionary) -> void:
 	var any_armor_hit: bool = false
 	var any_armor_break: bool = false
 	var impact_played: bool = false
+	_begin_pellet_batch()
 	for i in range(pellets):
 		var result: int = _fire_hitscan(float(w["damage"]), String(w["name"]), spread, false, true, not impact_played)
 		if bool(_last_hit_feedback.get("impacted", false)):
@@ -670,6 +685,7 @@ func _fire_shotgun(w: Dictionary) -> void:
 			any_armor_hit = true
 		if bool(_last_hit_feedback.get("armor_break", false)):
 			any_armor_break = true
+	_flush_pellet_batch()
 	if any_hit:
 		hit_confirmed.emit(any_head)
 		_play_hit_feedback_audio(any_head, any_armor_hit, any_armor_break, any_kill)
@@ -775,17 +791,80 @@ func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
 					hit_blocked.emit()
 
 		# Spawn glowing metal sparks on bots/targets or concrete dust puffs on world geometry
-		FxManagerScript.spawn_impact_sparks(get_tree().current_scene, end_point, hit_normal, is_metal)
+		# (shotgun pellets queue them so the whole blast is drawn in one batch).
+		if _pellet_batch_active:
+			_pellet_impacts.append({"position": end_point, "normal": hit_normal, "is_metal": is_metal})
+		else:
+			FxManagerScript.spawn_impact_sparks(get_tree().current_scene, end_point, hit_normal, is_metal)
 		if play_impact_audio:
 			var am_impact: Node = get_node_or_null("/root/AudioManager")
 			if am_impact != null and am_impact.has_method("broadcast_impact_3d"):
 				am_impact.broadcast_impact_3d(end_point, is_metal)
+
+	if _pellet_batch_active:
+		_pellet_tracer_ends.append(end_point)
+		_pellet_tracer_hit_target.append(result == HIT_BODY or result == HIT_HEAD)
+		return result
 
 	var muzzle_pos: Vector3 = _get_muzzle_world_position()
 	_spawn_tracer(muzzle_pos, end_point)
 	if owner_player != null and owner_player.has_method("broadcast_tracer"):
 		owner_player.broadcast_tracer(muzzle_pos, end_point)
 	return result
+
+
+## Starts queueing cosmetic pellet output (tracers, impact FX). Call before a pellet loop.
+func _begin_pellet_batch() -> void:
+	_pellet_batch_active = true
+	_pellet_impacts.clear()
+	_pellet_tracer_ends.clear()
+	_pellet_tracer_hit_target.clear()
+
+
+## Presents every queued pellet at once:
+##   * all local tracers share one container, mesh and material (one cleanup timer);
+##   * at most SHOTGUN_MAX_IMPACT_FX impact effects and a single flash light;
+##   * at most SHOTGUN_REMOTE_TRACERS tracer RPCs, preferring pellets that hit a target,
+##     so remote players still see where the blast landed without 8 packets per shot.
+func _flush_pellet_batch() -> void:
+	_pellet_batch_active = false
+	var scene: Node = get_tree().current_scene if is_inside_tree() else null
+	if scene != null:
+		FxManagerScript.spawn_impact_batch(scene, _pellet_impacts, SHOTGUN_MAX_IMPACT_FX)
+		if not _pellet_tracer_ends.is_empty():
+			var muzzle_pos: Vector3 = _get_muzzle_world_position()
+			FxManagerScript.spawn_tracers(scene, muzzle_pos, _pellet_tracer_ends)
+			if owner_player != null and owner_player.has_method("broadcast_tracer"):
+				for idx in _pick_remote_tracer_indices():
+					owner_player.broadcast_tracer(muzzle_pos, _pellet_tracer_ends[idx])
+	_pellet_impacts.clear()
+	_pellet_tracer_ends.clear()
+	_pellet_tracer_hit_target.clear()
+
+
+## Chooses which queued pellet tracers to replicate: target hits first, then the rest
+## spread evenly across the pattern, capped at SHOTGUN_REMOTE_TRACERS.
+func _pick_remote_tracer_indices() -> Array[int]:
+	var picked: Array[int] = []
+	var total: int = _pellet_tracer_ends.size()
+	var cap: int = mini(SHOTGUN_REMOTE_TRACERS, total)
+	for i in range(total):
+		if picked.size() >= cap:
+			return picked
+		if _pellet_tracer_hit_target[i]:
+			picked.append(i)
+	var remaining: int = cap - picked.size()
+	if remaining <= 0:
+		return picked
+	var step: float = float(total) / float(remaining)
+	var cursor: float = 0.0
+	while picked.size() < cap:
+		var i: int = int(cursor) % total
+		while picked.has(i):
+			i = (i + 1) % total
+		picked.append(i)
+		cursor += step
+	return picked
 
 
 func _play_hit_feedback_audio(
@@ -875,25 +954,11 @@ func _deal_damage(target: Object, damage: float, is_headshot: bool) -> bool:
 	return was_alive
 
 
+## Draws one local tracer beam using FxManager's shared tracer mesh/material.
 func _spawn_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
-	var dist: float = from_pos.distance_to(to_pos)
-	if dist < 0.2:
+	if not is_inside_tree():
 		return
-	var beam := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.018, 0.018, dist)
-	beam.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.85, 0.45)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.72, 0.25)
-	mat.emission_energy_multiplier = 3.0
-	beam.material_override = mat
-	get_tree().current_scene.add_child(beam)
-	beam.global_position = from_pos.lerp(to_pos, 0.5)
-	if absf(from_pos.direction_to(to_pos).dot(Vector3.UP)) < 0.99:
-		beam.look_at(to_pos, Vector3.UP)
-	get_tree().create_timer(0.045).timeout.connect(beam.queue_free)
+	FxManagerScript.spawn_tracers(get_tree().current_scene, from_pos, PackedVector3Array([to_pos]))
 
 
 func _fire_rocket() -> void:
