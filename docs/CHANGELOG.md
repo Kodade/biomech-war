@@ -9,6 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Planned
 - **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
 
+## [0.3.2] - 2026-12-13
+
+### Fixed
+- **Decisive FFA Results Screen, Remote Footsteps, Pause Focus & Spawn Orientation (#20)**:
+  - Fixed the typed-array error (`hud.gd:2748`) that prevented decisive Free-for-All wins from opening the end-of-match results panel.
+  - Wired remote human player movement to 3D spatial footsteps (`AudioManager.play_footstep_3d`).
+  - Fixed host spawn protection freezing during pause, added explicit controller/keyboard focus when opening the pause menu, oriented multiplayer spawns toward the arena center, and added `tests/test_match_results.gd` covering decisive FFA win, FFA draw, TDM win, Co-op end-of-match, and pause focus.
+- **Worker Room Collision Guard, Dedicated Recycle & App Metadata Versioning (#21)**:
+  - Prevented Cloudflare Worker room registration from overwriting existing active room codes (`409 Conflict` / retry).
+  - Cleared/updated expired room codes in lobby UI on heartbeat expiry, cleanly stopped active matches when dedicated servers recycle to lobby, guarded overlapping room lookup races, prevented solo quick-deploy from silently disconnecting active multiplayer lobbies, and automated desktop `export_presets.cfg` version stamping on release tags.
+
 ## [0.3.1] - 2026-12-13
 
 ### Added & Fixed

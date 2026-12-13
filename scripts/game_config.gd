@@ -9,7 +9,7 @@ extends Node
 
 ## Game version shown in the menu badge and compared against GitHub releases by
 ## scripts/update_checker.gd. Keep in sync with export_presets.cfg.
-const APP_VERSION: String = "0.3.1"
+const APP_VERSION: String = "0.3.2"
 
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
