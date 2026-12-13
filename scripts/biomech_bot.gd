@@ -27,6 +27,9 @@ const FxManagerScript := preload("res://scripts/fx_manager.gd")
 
 ## Emitted immediately on death when no_respawn is true (used by WaveDirector).
 signal bot_eliminated(bot: Node3D)
+## v0.2.1: emitted on the host right before a no_respawn bot's corpse is freed, so
+## WaveDirector can replicate the despawn to every client.
+signal despawning(bot: Node3D)
 
 ## The four AI states. Only one is active at a time.
 enum State { PATROL, CHASE, ATTACK, STUNNED }
@@ -45,6 +48,12 @@ enum State { PATROL, CHASE, ATTACK, STUNNED }
 @export var patrol_waypoints: Array[Vector3] = []
 ## Cosmetic only: "Man" or "Woman" silhouette. Leave empty to auto-alternate per bot.
 @export var gender: String = ""
+## v0.2.1: true for bots the host spawns at runtime and replicates by RPC (Co-op wave bots).
+## Such a bot only sends state to peers that confirmed the node exists on their side
+## (see add_replica_peer), so clients never receive RPCs for a node they don't have yet.
+## Arena bots (spawned identically on every peer when the scene loads) leave this false.
+var replicated_spawn: bool = false
+var _replica_peers: Array[int] = []
 
 # --- Movement ---------------------------------------------------------------
 const PATROL_SPEED: float = 3.0
@@ -78,6 +87,8 @@ const HEAD_HEIGHT: float = 1.62   # default head-hitbox centre (matches the rig'
 const RESPAWN_DELAY: float = 5.0
 const CORPSE_TIME: float = 1.6    # how long the collapsed body stays visible
 const BOT_SYNC_INTERVAL: float = 1.0 / 15.0  # ~15 Hz state sync from host to clients
+## v0.2.1: largest single hit the host accepts from a client (RPG direct hit = 125).
+const MAX_NET_HIT_DAMAGE: float = 130.0
 
 const PLASMA_COLOR := Color(1.0, 0.08, 0.06)
 const RESISTANCE_PLASMA_COLOR := Color(0.25, 0.78, 1.0)
@@ -201,12 +212,51 @@ func _ready() -> void:
 	_sight_timer = randf_range(0.0, SIGHT_INTERVAL)
 
 	# Shared MatchManager contract: register this bot as a combatant (scoreboard).
+	# v0.2.1: keyed by a stable entity id built from the deterministic node name, so
+	# several bots sharing a callsign ("T-850 ENFORCER") keep separate rows.
 	var mm: Node = get_node_or_null("/root/MatchManager")
-	if mm != null and mm.has_method("register_combatant"):
-		if mm.has_method("get_team_score"):
-			mm.call("register_combatant", bot_name, team_id)
-		else:
-			mm.call("register_combatant", bot_name)
+	if mm != null and mm.has_method("register_entity"):
+		mm.call("register_entity", get_entity_id(), bot_name, team_id, 0)
+	elif mm != null and mm.has_method("register_combatant"):
+		mm.call("register_combatant", bot_name, team_id)
+
+
+## v0.2.1: stable scoreboard id ("bot:<node name>"), identical on host and clients.
+func get_entity_id() -> String:
+	return "bot:%s" % String(name)
+
+
+## v0.2.1 (host): a peer confirmed this replicated bot exists on its side. From now on it
+## receives this bot's state; send a full snapshot right away so it starts in sync.
+func add_replica_peer(pid: int) -> void:
+	if pid <= 1 or _replica_peers.has(pid):
+		return
+	_replica_peers.append(pid)
+	_rpc_sync_bot.rpc_id(pid, global_position, rotation.y, 0.0, state == State.STUNNED, _dead)
+	if _dead:
+		_rpc_bot_died.rpc_id(pid)
+
+
+## Peers that should receive this bot's RPCs right now (empty = broadcast to everyone).
+func _uses_replica_list() -> bool:
+	return replicated_spawn
+
+
+func _live_replica_peers() -> Array[int]:
+	var live: Array[int] = []
+	var connected: PackedInt32Array = multiplayer.get_peers()
+	for pid: int in _replica_peers:
+		if connected.has(pid):
+			live.append(pid)
+	return live
+
+
+func _send_sync(pos: Vector3, yaw: float, speed: float, stunned: bool, dead_state: bool) -> void:
+	if _uses_replica_list():
+		for pid: int in _live_replica_peers():
+			_rpc_sync_bot.rpc_id(pid, pos, yaw, speed, stunned, dead_state)
+	else:
+		_rpc_sync_bot.rpc(pos, yaw, speed, stunned, dead_state)
 
 
 func _get_difficulty_profile() -> Dictionary:
@@ -418,7 +468,7 @@ func _tick_host_sync(delta: float, horiz_speed: float) -> void:
 	_net_sync_timer += delta
 	if _net_sync_timer >= BOT_SYNC_INTERVAL:
 		_net_sync_timer = 0.0
-		_rpc_sync_bot.rpc(global_position, rotation.y, horiz_speed, state == State.STUNNED, _dead)
+		_send_sync(global_position, rotation.y, horiz_speed, state == State.STUNNED, _dead)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -431,23 +481,54 @@ func _rpc_sync_bot(pos: Vector3, yaw: float, speed: float, stunned: bool, dead_s
 	_net_stunned = stunned
 
 	if dead_state and not _dead:
-		_dead = true
-		_body_shape.set_deferred("disabled", true)
-		_head_shape.set_deferred("disabled", true)
-		rig.play_death_collapse()
-		if no_respawn:
-			_schedule_free_corpse()
-		else:
-			_schedule_hide_corpse()
+		_apply_remote_death()
 	elif not dead_state and _dead:
-		_dead = false
-		global_position = pos
-		rotation.y = yaw
-		rig.reset_pose()
-		_head_area.position = Vector3(0.0, HEAD_HEIGHT * _tier_scale, 0.0)
-		_body_shape.set_deferred("disabled", false)
-		_head_shape.set_deferred("disabled", false)
-		visible = true
+		_apply_remote_respawn(pos, yaw)
+
+
+## Host -> clients (reliable): this bot died. The unreliable sync above may be dropped,
+## so death (and the corpse cleanup it triggers) is also sent reliably.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_bot_died() -> void:
+	if _is_host():
+		return
+	_apply_remote_death()
+
+
+## Host -> clients (reliable): an arena bot respawned at `pos`.
+@rpc("authority", "call_remote", "reliable")
+func _rpc_bot_respawned(pos: Vector3, yaw: float) -> void:
+	if _is_host():
+		return
+	_net_target_pos = pos
+	_net_target_yaw = yaw
+	_apply_remote_respawn(pos, yaw)
+
+
+func _apply_remote_death() -> void:
+	if _dead:
+		return
+	_dead = true
+	_body_shape.set_deferred("disabled", true)
+	_head_shape.set_deferred("disabled", true)
+	rig.play_death_collapse()
+	if no_respawn:
+		_schedule_free_corpse()
+	else:
+		_schedule_hide_corpse()
+
+
+func _apply_remote_respawn(pos: Vector3, yaw: float) -> void:
+	if not _dead:
+		return
+	_dead = false
+	global_position = pos
+	rotation.y = yaw
+	rig.reset_pose()
+	_head_area.position = Vector3(0.0, HEAD_HEIGHT * _tier_scale, 0.0)
+	_body_shape.set_deferred("disabled", false)
+	_head_shape.set_deferred("disabled", false)
+	visible = true
 
 
 ## Returns false only when a MatchManager exists AND says the match has ended.
@@ -729,7 +810,11 @@ func _fire_plasma_shot() -> void:
 
 	_spawn_plasma_tracer(muzzle, end_point)
 	if _is_multiplayer() and _is_host():
-		_rpc_spawn_plasma_tracer.rpc(muzzle, end_point)
+		if _uses_replica_list():
+			for pid: int in _live_replica_peers():
+				_rpc_spawn_plasma_tracer.rpc_id(pid, muzzle, end_point)
+		else:
+			_rpc_spawn_plasma_tracer.rpc(muzzle, end_point)
 
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null and am.has_method("play_gunshot"):
@@ -848,6 +933,7 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 
 	# In multiplayer, clients forward bot damage to the Host (peer_id = 1) so
 	# bot HP, aggro, death, and kill reporting remain host-authoritative.
+	# The client only plays the hit flash locally for responsiveness.
 	if _is_multiplayer() and not _is_host():
 		rig.flash_damage(is_headshot)
 		rpc_bot_damage.rpc_id(1, amount, is_headshot, is_explosive, attacker_name, weapon_name)
@@ -856,28 +942,47 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	_apply_local_bot_damage(amount, is_headshot, is_explosive, attacker, attacker_name, weapon_name)
 
 
-@rpc("any_peer", "call_local", "reliable")
+## Client -> Host damage request. v0.2.1: the host never trusts the claimed attacker name;
+## the attacker is always the sender's own operator, and the damage is clamped to a sane
+## per-hit maximum before the normal host-side armor / HP / death rules run.
+@rpc("any_peer", "call_remote", "reliable")
 func rpc_bot_damage(
 	amount: float,
 	is_headshot: bool,
 	is_explosive: bool,
-	attacker_name: String,
+	_claimed_attacker_name: String,
 	weapon_name: String
 ) -> void:
-	if _is_multiplayer() and not _is_host():
+	if not _is_multiplayer() or not _is_host():
 		return
-	var attacker_node: Node3D = _find_player_by_name(attacker_name)
-	_apply_local_bot_damage(amount, is_headshot, is_explosive, attacker_node, attacker_name, weapon_name)
+	var sender: int = multiplayer.get_remote_sender_id()
+	var attacker_node: Node3D = _find_player_by_peer(sender)
+	if attacker_node == null:
+		return
+	var attacker_name: String = String(attacker_node.get("display_name"))
+	var safe_amount: float = clampf(amount, 0.0, MAX_NET_HIT_DAMAGE)
+	var safe_weapon: String = weapon_name.strip_edges().left(24)
+	if safe_weapon.is_empty():
+		safe_weapon = "AR-15"
+	_apply_local_bot_damage(safe_amount, is_headshot, is_explosive, attacker_node, attacker_name, safe_weapon)
 
 
-func _find_player_by_name(target_name: String) -> Node3D:
+func _find_player_by_peer(pid: int) -> Node3D:
+	if pid <= 0:
+		return null
 	for node in get_tree().get_nodes_in_group("player"):
-		if node is Node3D and "display_name" in node and String(node.get("display_name")) == target_name:
-			return node as Node3D
-	for node in get_tree().get_nodes_in_group("biomech_bot"):
-		if node is Node3D and "bot_name" in node and String(node.get("bot_name")) == target_name:
+		if node is Node3D and "peer_id" in node and int(node.get("peer_id")) == pid:
 			return node as Node3D
 	return null
+
+
+## Stable scoreboard id for whoever dealt the killing blow ("" if unknown).
+func _entity_id_of(attacker: Node3D) -> String:
+	if attacker == null or not is_instance_valid(attacker):
+		return ""
+	if attacker.has_method("get_entity_id"):
+		return String(attacker.call("get_entity_id"))
+	return ""
 
 
 func _apply_local_bot_damage(
@@ -956,23 +1061,32 @@ func _die(
 	_head_shape.set_deferred("disabled", true)
 	rig.play_death_collapse()
 
+	var killer_id: String = _entity_id_of(attacker)
 	if _is_multiplayer():
 		if _is_host():
-			_rpc_sync_bot.rpc(global_position, rotation.y, 0.0, false, true)
+			# Unreliable snapshot for smoothness + reliable death so no client misses it.
+			_send_sync(global_position, rotation.y, 0.0, false, true)
+			if _uses_replica_list():
+				for pid: int in _live_replica_peers():
+					_rpc_bot_died.rpc_id(pid)
+			else:
+				_rpc_bot_died.rpc()
 			var killer: String = attacker_name if attacker_name != "" else "PLAYER"
 			var used_weapon: String = weapon_name if weapon_name != "" else "ELIMINATION"
 			var mm := get_node_or_null("/root/MatchManager")
 			if mm != null:
-				mm.record_kill(killer, bot_name, used_weapon, was_headshot)
+				if killer_id != "" and mm.has_method("record_kill_by_id"):
+					mm.record_kill_by_id(killer_id, get_entity_id(), used_weapon, was_headshot)
+				else:
+					mm.record_kill(killer, get_entity_id(), used_weapon, was_headshot)
 	else:
 		if attacker != null and attacker.has_method("notify_kill"):
-			attacker.notify_kill(bot_name)
+			attacker.notify_kill(bot_name, "", false, get_entity_id())
 		elif attacker != null and attacker.is_in_group("biomech_bot"):
 			var mm: Node = get_node_or_null("/root/MatchManager")
-			if mm != null and mm.has_method("record_kill"):
-				var killer_bot: String = attacker_name if attacker_name != "" else String(attacker.get("bot_name"))
+			if mm != null and mm.has_method("record_kill_by_id"):
 				var used_weapon: String = weapon_name if weapon_name != "" else "Plasma Burst"
-				mm.record_kill(killer_bot, bot_name, used_weapon, was_headshot)
+				mm.record_kill_by_id(killer_id, get_entity_id(), used_weapon, was_headshot)
 
 	if no_respawn:
 		bot_eliminated.emit(self)
@@ -1001,6 +1115,8 @@ func _on_free_corpse(t: Timer) -> void:
 	if is_instance_valid(t):
 		t.queue_free()
 	if is_instance_valid(self):
+		if _is_host():
+			despawning.emit(self)
 		queue_free()
 
 
@@ -1047,4 +1163,9 @@ func _respawn() -> void:
 	_dead = false
 	visible = true
 	if _is_multiplayer() and _is_host():
-		_rpc_sync_bot.rpc(global_position, rotation.y, 0.0, false, false)
+		_send_sync(global_position, rotation.y, 0.0, false, false)
+		if _uses_replica_list():
+			for pid: int in _live_replica_peers():
+				_rpc_bot_respawned.rpc_id(pid, global_position, rotation.y)
+		else:
+			_rpc_bot_respawned.rpc(global_position, rotation.y)
