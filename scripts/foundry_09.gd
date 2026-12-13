@@ -16,6 +16,8 @@ extends Node3D
 ##
 ## All geometry is built in code (like Sector 7) so the .tscn stays tiny and easy to read.
 
+const PBR = preload("res://scripts/pbr_materials.gd")
+
 const ArenaSessionScript := preload("res://scripts/arena_session.gd")
 const PickupScript := preload("res://scripts/pickup.gd")
 
@@ -134,25 +136,17 @@ func _physics_process(_delta: float) -> void:
 # =========================================================================
 
 func _init_materials() -> void:
-	_floor_mat = _make_mat(Color(0.11, 0.13, 0.17), 0.3, 0.85)      # dark steel #1C222C
-	_wall_mat = _make_mat(Color(0.16, 0.19, 0.23), 0.4, 0.7)        # factory wall panels
-	_steel_mat = _make_mat(Color(0.18, 0.21, 0.25), 0.8, 0.35)      # #2E3540 steel
-	_grate_mat = _make_mat(Color(0.14, 0.16, 0.2), 0.85, 0.45)      # catwalk grating
-	_rust_mat = _make_mat(Color(0.12, 0.1, 0.09), 0.6, 0.75)        # scorched vat shells
-	_crate_mat = _make_mat(Color(0.13, 0.15, 0.18), 0.5, 0.6)
+	_floor_mat = PBR.surface("floor", Color(0.11, 0.13, 0.17).lightened(0.19), 0.3, 0.85)
+	_wall_mat = PBR.surface("rust", Color(0.16, 0.19, 0.23).lightened(0.19), 0.4, 0.7)
+	_steel_mat = PBR.surface("trim", Color(0.18, 0.21, 0.25).lightened(0.19), 0.8, 0.35)
+	_grate_mat = PBR.surface("grate", Color(0.14, 0.16, 0.2).lightened(0.19), 0.85, 0.45)
+	_rust_mat = PBR.surface("rust", Color(0.12, 0.1, 0.09).lightened(0.19), 0.6, 0.75)
+	_crate_mat = PBR.surface("rust", Color(0.13, 0.15, 0.18).lightened(0.19), 0.5, 0.6)
 
 	_skylight_mat = _make_emissive(Color(0.55, 0.72, 1.0), 1.4)     # #8CB8FF moonlit glass
 	_molten_mat = _make_emissive(Color(1.0, 0.33, 0.08), 6.0)       # crimson/amber molten metal
 	_amber_trim_mat = _make_emissive(Color(1.0, 0.62, 0.14), 3.0)   # pedestal & hazard trim
 	_belt_mat = _make_emissive(Color(1.0, 0.45, 0.1), 1.2)          # conveyor guide lights
-
-
-func _make_mat(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.metallic = metallic
-	mat.roughness = roughness
-	return mat
 
 
 func _make_emissive(color: Color, energy: float) -> StandardMaterial3D:
@@ -209,6 +203,7 @@ func _build_atmosphere() -> void:
 		env.glow_bloom = 0.09
 		env.glow_hdr_threshold = 1.18
 
+	PBR.grade(env, quality)
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
@@ -216,7 +211,7 @@ func _build_atmosphere() -> void:
 	# Steep cold moonlight: the roof blocks most of it, so it only pours in through the skylights.
 	var moon := DirectionalLight3D.new()
 	moon.light_color = Color(0.62, 0.78, 1.0)
-	moon.light_energy = 1.52
+	moon.light_energy = 2.35
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-74, 18, 0)
 	add_child(moon)
@@ -224,7 +219,7 @@ func _build_atmosphere() -> void:
 	# Opposite shadowless rim/fill light for crisp factory floor & catwalk silhouette separation.
 	var rim := DirectionalLight3D.new()
 	rim.light_color = Color(0.48, 0.66, 0.92)
-	rim.light_energy = 0.62
+	rim.light_energy = 0.36
 	rim.shadow_enabled = false
 	rim.rotation_degrees = Vector3(-35, -162, 0)
 	add_child(rim)
@@ -256,6 +251,10 @@ func _build_shell() -> void:
 	_add_block(Vector3(0, WALL_HEIGHT * 0.5, HALF_SIZE), Vector3(size, WALL_HEIGHT, 1.5), _wall_mat)
 	_add_block(Vector3(-HALF_SIZE, WALL_HEIGHT * 0.5, 0), Vector3(1.5, WALL_HEIGHT, size), _wall_mat)
 	_add_block(Vector3(HALF_SIZE, WALL_HEIGHT * 0.5, 0), Vector3(1.5, WALL_HEIGHT, size), _wall_mat)
+
+	for side in [-1, 1]:
+		_add_visual_box(Vector3(0, 0.3, side * (HALF_SIZE - 0.8)), Vector3(size, 0.6, 0.18), _rust_mat)
+		_add_visual_box(Vector3(side * (HALF_SIZE - 0.8), 0.3, 0), Vector3(0.18, 0.6, size), _rust_mat)
 
 	# Wall buttress columns (visual rhythm on the long walls).
 	for i in range(-3, 4):
@@ -372,7 +371,7 @@ func _build_vats() -> void:
 
 
 func _build_conveyors() -> void:
-	var part_mat: StandardMaterial3D = _make_mat(Color(0.2, 0.22, 0.26), 0.85, 0.3)
+	var part_mat: StandardMaterial3D = PBR.surface("trim", Color(0.2, 0.22, 0.26), 0.85, 0.3)
 	for side in [-1.0, 1.0]:
 		var x: float = 10.0 * side
 		# Conveyor body (solid waist-high cover, Z -6..6).

@@ -86,6 +86,7 @@ func _run() -> void:
 	var original_mode: String = str(gc.get("game_mode"))
 
 	await _test_menu(gc)
+	await _test_bodycam_hud(gc)
 	gc.set("game_mode", original_mode)
 	await _test_arenas()
 
@@ -137,9 +138,51 @@ func _test_menu(gc: Node) -> void:
 		var owner_now: Control = menu.get_viewport().gui_get_focus_owner()
 		_check(owner_now != null and menu.is_ancestor_of(owner_now), "[%s] focus still inside the menu" % mode)
 
+	menu.call("_open_settings")
+	await _wait_frames(2)
+	var toggle: CheckBox = menu.get("_bodycam_check")
+	_check(_fits(toggle, bounds), "Bodycam Filter fits inside Settings")
+	_check(toggle.get_theme_icon("checked") != toggle.get_theme_icon("unchecked"), "distinct checkbox states")
+	var previous: bool = gc.get("bodycam_filter")
+	toggle.button_pressed = not previous
+	_check(gc.get("bodycam_filter") != previous, "Settings updates the filter preference")
+	toggle.button_pressed = previous
+	menu.call("_close_settings")
 	menu.queue_free()
 	current_scene = null
 	await _wait_frames(2)
+
+
+func _test_bodycam_hud(gc: Node) -> void:
+	var previous: bool = gc.get("bodycam_filter")
+	var old_map: String = gc.get("selected_map_id")
+	var old_gender: String = gc.get("character_gender")
+	var old_skin: String = gc.get("character_skin")
+	# Longest map and operator names stress the space beside the centered bars.
+	gc.set("selected_map_id", "bio_vault")
+	gc.set("character_gender", "Woman")
+	gc.set("character_skin", "Biomech Infiltrator")
+	for mode in MODE_IDS:
+		gc.set("game_mode", mode)
+		var hud: CanvasLayer = load("res://scripts/hud.gd").new()
+		root.add_child(hud)
+		await _wait_frames(2)
+		var badge: Label = hud.get("score_label")
+		var bar: Control = hud.get({"ffa": "_ffa_match_bar", "tdm": "_tdm_match_bar", "coop": "_coop_wave_bar"}[mode])
+		_check(bar.visible and badge.get_global_rect().end.x < bar.get_global_rect().position.x,
+				"[%s] map badge clears the match bar" % mode)
+		var effect: ColorRect = hud.get("_filter")
+		var clock: Label = hud.get("_rec_clock")
+		_check(effect.mouse_filter == Control.MOUSE_FILTER_IGNORE, "filter ignores pointer input")
+		for enabled in [false, true]:
+			hud.call("_set_bodycam", enabled)
+			_check(effect.visible == enabled and clock.visible == enabled, "filter and OSD toggle together")
+		hud.queue_free()
+		await _wait_frames(2)
+	gc.set("bodycam_filter", previous)
+	gc.set("selected_map_id", old_map)
+	gc.set("character_gender", old_gender)
+	gc.set("character_skin", old_skin)
 
 
 # ---------------------------------------------------------------------------

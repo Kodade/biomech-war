@@ -117,6 +117,7 @@ func load_profile() -> void:
 	var fov: float = float(cfg.get_value("settings", "base_fov", GameConfig.base_fov))
 	GameConfig.base_fov = clampf(fov, FOV_MIN, FOV_MAX)
 	GameConfig.fullscreen = bool(cfg.get_value("settings", "fullscreen", GameConfig.fullscreen))
+	GameConfig.bodycam_filter = bool(cfg.get_value("settings", "bodycam_filter", GameConfig.bodycam_filter))
 	# v0.1.9 gamepad settings.
 	var pad_sens: float = float(cfg.get_value("settings", "gamepad_sensitivity", GameConfig.gamepad_sensitivity))
 	GameConfig.gamepad_sensitivity = clampf(pad_sens, GAMEPAD_SENS_MIN, GAMEPAD_SENS_MAX)
@@ -154,6 +155,7 @@ func save_profile() -> void:
 	cfg.set_value("settings", "master_volume", GameConfig.master_volume)
 	cfg.set_value("settings", "base_fov", GameConfig.base_fov)
 	cfg.set_value("settings", "fullscreen", GameConfig.fullscreen)
+	cfg.set_value("settings", "bodycam_filter", GameConfig.bodycam_filter)
 	cfg.set_value("settings", "gamepad_sensitivity", GameConfig.gamepad_sensitivity)
 	cfg.set_value("settings", "gamepad_deadzone", GameConfig.gamepad_deadzone)
 	cfg.set_value("settings", "invert_y", GameConfig.invert_y)

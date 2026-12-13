@@ -2,6 +2,8 @@ extends CharacterBody3D
 ## First-person Tactical-Arcade Player Controller for BioMech War.
 ## Equal hitbox & movement speed regardless of Man/Woman or Skin choice.
 
+const PBR = preload("res://scripts/pbr_materials.gd")
+
 const WeaponManagerScript := preload("res://scripts/weapon_manager.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
@@ -130,6 +132,8 @@ var _eye_height: float = STAND_EYE_HEIGHT
 var _was_on_floor: bool = true
 var _land_offset: float = 0.0
 var _sprint_weight: float = 0.0
+var _breath := 0.0
+var _walk_weight := 0.0
 var _sprint_phase: float = 0.0
 var _hit_kick: Vector2 = Vector2.ZERO   # x = back/forward shove (m), y = roll (radians)
 
@@ -432,13 +436,23 @@ func _build_player_nodes() -> void:
 	_flashlight = SpotLight3D.new()
 	_flashlight.name = "TacticalFlashlight"
 	_flashlight.light_color = Color(0.88, 0.95, 1.0)
-	_flashlight.light_energy = 3.2
+	_flashlight.light_energy = 4.8
 	_flashlight.spot_range = 34.0
-	_flashlight.spot_angle = 32.0
+	_flashlight.spot_angle = 26.0
+	_flashlight.spot_angle_attenuation = 2.6
 	_flashlight.spot_attenuation = 1.1
-	_flashlight.shadow_enabled = false
+	_flashlight.shadow_enabled = true
+	_flashlight.position = Vector3(0.12, -0.09, -0.18)
 	_flashlight.visible = _flashlight_on
 	camera.add_child(_flashlight)
+	# A narrow fill reaches only the viewmodel, keeping dark finishes legible.
+	var bounce := OmniLight3D.new()
+	bounce.light_cull_mask = PBR.VIEWMODEL_LAYER
+	bounce.position = Vector3(-0.15, 0.28, -0.1)
+	bounce.light_color = Color("c8dfff")
+	bounce.light_energy = 2.8
+	bounce.omni_range = 1.4
+	camera.add_child(bounce)
 
 	weapon_manager = Node3D.new()
 	weapon_manager.set_script(WeaponManagerScript)
@@ -484,7 +498,7 @@ func _build_fp_sleeves() -> void:
 		sleeve_mat = _fp_mat(Color(0.74, 0.76, 0.8), 1.0, 0.18)   # chrome cybernetic forearm
 		cuff_mat = _fp_mat(Color(0.1, 0.1, 0.11), 0.45, 0.55)    # dark synthetic plating
 		hand_mat = _fp_mat(Color(0.6, 0.62, 0.66), 1.0, 0.25)    # chrome fingers
-		led_mat = _fp_mat(Color(1.0, 0.08, 0.06), 0.0, 0.5)
+		led_mat = StandardMaterial3D.new()
 		led_mat.emission_enabled = true
 		led_mat.emission = Color(1.0, 0.08, 0.06)
 		led_mat.emission_energy_multiplier = 3.5
@@ -525,6 +539,22 @@ func _add_fp_forearm(hand_pos: Vector3, elbow_pos: Vector3, radius: float,
 	cuff.radial_segments = 12
 	_fp_part(arm, cuff, Vector3(0, 0, -0.07 if not is_biomech else -0.14), Vector3(-PI * 0.5, 0, 0), cuff_mat)
 
+	# Raised seam bands, wrist strap and individual padded knuckles.
+	for distance in [0.04, 0.105, 0.16, 0.21]:
+		var seam := CylinderMesh.new()
+		seam.radial_segments = 12
+		seam.height = 0.012
+		seam.top_radius = radius * (1.21 if distance < 0.11 else 1.14)
+		seam.bottom_radius = seam.top_radius
+		_fp_part(arm, seam, Vector3(0, 0, -distance), Vector3(-PI * 0.5, 0, 0), hand_mat if distance < 0.11 else sleeve_mat)
+	for finger in 4:
+		var pad := CapsuleMesh.new()
+		pad.radius = radius * 0.23
+		pad.height = radius * 1.25
+		pad.radial_segments = 8
+		pad.rings = 3
+		_fp_part(arm, pad, Vector3((finger - 1.5) * radius * 0.45, radius * 0.72, 0.016), Vector3(1.2, 0, 0), hand_mat)
+
 	# Hand / glove block wrapping the grip.
 	var hand := BoxMesh.new()
 	hand.size = Vector3(radius * 1.9, radius * 1.5, 0.09)
@@ -558,11 +588,10 @@ func _fp_part(parent: Node3D, mesh: Mesh, pos: Vector3, rot: Vector3, mat: Mater
 
 
 func _fp_mat(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.metallic = metallic
-	m.roughness = roughness
-	return m
+	var kind := "gunmetal" if metallic >= 0.4 else "fabric"
+	if metallic < 0.4 and color.v < 0.10:
+		kind = "glove"
+	return PBR.surface(kind, color.lightened(0.065), metallic, roughness)
 
 
 func _process(delta: float) -> void:
@@ -970,8 +999,10 @@ func _update_camera_motion(delta: float, fall_speed: float, sprint_moving: bool)
 	# Subtle sprint sway: a small vertical bob + roll, faded in / out.
 	var sprint_target: float = 1.0 if (sprint_moving and on_floor) else 0.0
 	_sprint_weight = lerpf(_sprint_weight, sprint_target, exp_blend(8.0, delta))
-	if _sprint_weight > 0.001:
-		_sprint_phase = fmod(_sprint_phase + delta * 9.5, TAU)
+	var pace := clampf(Vector2(velocity.x, velocity.z).length() / WALK_SPEED, 0.0, 1.0)
+	_walk_weight = lerpf(_walk_weight, pace if on_floor else 0.0, exp_blend(8.0, delta))
+	_sprint_phase = fmod(_sprint_phase + delta * lerpf(6.0, 9.5, _sprint_weight), TAU)
+	_breath = fmod(_breath + delta * 1.65, TAU)
 	var bob_y: float = -absf(sin(_sprint_phase)) * SPRINT_BOB_HEIGHT * _sprint_weight * shake
 	var roll: float = sin(_sprint_phase) * deg_to_rad(SPRINT_ROLL_DEG) * _sprint_weight * shake
 
@@ -981,7 +1012,11 @@ func _update_camera_motion(delta: float, fall_speed: float, sprint_moving: bool)
 	if head_pivot != null:
 		head_pivot.position.y = _eye_height + _land_offset
 	if camera != null:
-		camera.position.y = bob_y
+		var motion := shake * (0.18 if Input.is_action_pressed("ads") else 1.0)
+		var stride := _walk_weight * motion * (1.0 - _sprint_weight)
+		camera.position.x = 0.012 * stride * sin(_sprint_phase)
+		camera.position.y = bob_y + 0.008 * stride * cos(2.0 * _sprint_phase) + 0.004 * motion * sin(_breath)
+		roll += 0.006 * stride * sin(_sprint_phase)
 		camera.position.z = _hit_kick.x
 		camera.rotation.z = roll + _hit_kick.y
 

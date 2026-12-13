@@ -167,10 +167,42 @@ var _damage_alpha: float = 0.0
 var _kill_limit: int = 25
 
 
+var _filter: ColorRect
+var _rec_clock: Label
+var _last_second := -1
+
+
+func _build_bodycam() -> void:
+	# First child in the HUD layer samples only the 3D scene.
+	_filter = ColorRect.new()
+	_filter.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_filter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var effect := ShaderMaterial.new()
+	effect.shader = preload("res://shaders/bodycam_post.gdshader")
+	_filter.material = effect
+	add_child(_filter)
+
+	_rec_clock = Label.new()
+	_apply_mono_font(_rec_clock)
+	_rec_clock.add_theme_font_size_override("font_size", 12)
+	_rec_clock.add_theme_color_override("font_shadow_color", Color.BLACK)
+	_rec_clock.position = Vector2(20, 188)
+	_rec_clock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_rec_clock)
+	_set_bodycam(GameConfig.bodycam_filter)
+
+
+func _set_bodycam(enabled: bool) -> void:
+	_filter.visible = enabled
+	_rec_clock.visible = enabled
+	GameConfig.bodycam_filter = enabled
+
+
 func _ready() -> void:
 	# Keep HUD responsive while the scene tree is paused (Pause Menu / End Screen)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_load_brand_fonts()
+	_build_bodycam()
 	_build_ui()
 	_connect_match_manager()
 	_connect_network_manager()
@@ -474,6 +506,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	var second := int(Time.get_unix_time_from_system())
+	if _rec_clock.visible and second != _last_second:
+		_last_second = second
+		_rec_clock.text = "REC ● 2029-12-13 %s // S7-BODYCAM-04" % Time.get_time_string_from_system()
+
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
@@ -718,8 +755,8 @@ func _build_ui() -> void:
 	kill_feed_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	kill_feed_box.offset_left = -460
 	kill_feed_box.offset_right = -20
-	kill_feed_box.offset_top = 48 if _is_multiplayer() else 16
-	kill_feed_box.offset_bottom = 208 if _is_multiplayer() else 176
+	kill_feed_box.offset_top = 72
+	kill_feed_box.offset_bottom = 232
 	kill_feed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	kill_feed_box.add_theme_constant_override("separation", 4)
 	add_child(kill_feed_box)
@@ -790,7 +827,7 @@ func _build_ui() -> void:
 	# Bottom-right Weapon & Ammo panel
 	var ammo_panel := PanelContainer.new()
 	ammo_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	ammo_panel.offset_left = -352
+	ammo_panel.offset_left = -410
 	ammo_panel.offset_top = -152
 	ammo_panel.offset_right = -20
 	ammo_panel.offset_bottom = -18
@@ -2067,9 +2104,6 @@ func _refresh_net_status_pill() -> void:
 		return
 	var mp_active: bool = _is_multiplayer()
 	_net_status_pill.visible = mp_active
-	if kill_feed_box != null:
-		kill_feed_box.offset_top = 48 if mp_active else 16
-		kill_feed_box.offset_bottom = 208 if mp_active else 176
 	if not mp_active:
 		return
 	var nm: Node = get_node_or_null("/root/NetworkManager")
@@ -2195,6 +2229,15 @@ func _build_pause_menu() -> void:
 	subtitle.add_theme_font_size_override("font_size", 12)
 	subtitle.add_theme_color_override("font_color", BRAND_BLUE)
 	box.add_child(subtitle)
+
+	var filter_toggle := CheckButton.new()
+	filter_toggle.text = "Bodycam Filter"
+	filter_toggle.button_pressed = GameConfig.bodycam_filter
+	filter_toggle.toggled.connect(func(enabled: bool):
+		_set_bodycam(enabled)
+		ProfileManager.save_profile()
+	)
+	box.add_child(filter_toggle)
 
 	var resume_btn := _make_tactical_button("RESUME", Color(0.14, 0.32, 0.48))
 	resume_btn.pressed.connect(func(): resume_requested.emit())
@@ -2634,11 +2677,8 @@ func update_weapon(weapon_name: String, mag: int, reserve: int, is_reloading: bo
 
 func update_score() -> void:
 	var map_title: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
-	score_label.text = "%s  |  %s (%s)  |  KILLS: %d" % [
-		map_title,
-		GameConfig.character_gender,
-		GameConfig.character_skin,
-		GameConfig.kills,
+	score_label.text = map_title if _is_coop() else "%s  //  %s · %s" % [
+		map_title, GameConfig.character_gender, GameConfig.character_skin.get_slice(" ", 0)
 	]
 
 

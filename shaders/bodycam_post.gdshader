@@ -1,0 +1,22 @@
+shader_type canvas_item;
+render_mode unshaded, blend_disabled;
+
+uniform sampler2D frame : hint_screen_texture, repeat_disable, filter_linear;
+
+void fragment() {
+	vec2 p = SCREEN_UV * 2.0 - 1.0;
+	float radius = dot(p, p);
+	// Keep the optical center fixed and the outermost samples within the frame.
+	vec2 uv = 0.5 + p * (0.465 + 0.017 * radius);
+	vec2 fringe = SCREEN_PIXEL_SIZE * p * radius * 0.65;
+	vec3 rgb = vec3(texture(frame, uv + fringe).r, texture(frame, uv).g,
+		texture(frame, uv - fringe).b);
+	float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+	rgb = mix(vec3(luma), rgb, 0.72) * vec3(0.98, 1.02, 1.045);
+	rgb = (rgb - 0.32) * 1.09 + 0.32;
+	rgb *= 1.0 - 0.25 * smoothstep(0.38, 1.95, radius);
+	vec2 pixel = floor(FRAGCOORD.xy) + floor(TIME * 30.0);
+	float grain = fract(52.982 * fract(dot(pixel, vec2(0.06711, 0.00584))));
+	rgb += (grain - 0.5) * 0.034 + sin(FRAGCOORD.y * 3.14159) * 0.004;
+	COLOR = vec4(rgb, 1.0);
+}

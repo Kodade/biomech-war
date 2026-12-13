@@ -29,6 +29,8 @@ extends Node3D
 ## - Bots spawn in solo, or in multiplayer only when GameConfig.include_bots_in_mp is true
 ## - get_player_spawn_points() returns 10 safe respawn spots
 
+const PBR = preload("res://scripts/pbr_materials.gd")
+
 const ArenaSessionScript := preload("res://scripts/arena_session.gd")
 const PickupScript := preload("res://scripts/pickup.gd")
 
@@ -131,11 +133,11 @@ func _physics_process(_delta: float) -> void:
 # =========================================================================
 
 func _init_materials() -> void:
-	_asphalt_mat = _make_mat(Color(0.1, 0.11, 0.13), 0.0, 0.93)
-	_concrete_mat = _make_mat(Color(0.21, 0.23, 0.26), 0.0, 0.88)
-	_steel_mat = _make_mat(Color(0.18, 0.21, 0.25), 0.8, 0.35)     # #2E3540
-	_grate_mat = _make_mat(Color(0.11, 0.13, 0.17), 0.85, 0.45)    # #1C222C
-	_scorched_mat = _make_mat(Color(0.07, 0.065, 0.06), 0.65, 0.7)
+	_asphalt_mat = PBR.surface("floor", Color(0.1, 0.11, 0.13).lightened(0.19), 0.0, 0.93)
+	_concrete_mat = PBR.surface("concrete", Color(0.21, 0.23, 0.26).lightened(0.19), 0.0, 0.88)
+	_steel_mat = PBR.surface("trim", Color(0.18, 0.21, 0.25).lightened(0.19), 0.8, 0.35)
+	_grate_mat = PBR.surface("grate", Color(0.11, 0.13, 0.17).lightened(0.19), 0.85, 0.45)
+	_scorched_mat = PBR.surface("rust", Color(0.07, 0.065, 0.06).lightened(0.19), 0.65, 0.7)
 	_river_mat = _make_mat(Color(0.02, 0.035, 0.06), 0.3, 0.15)
 	_crack_mat = _make_mat(Color(0.03, 0.03, 0.035), 0.0, 1.0)
 	_ember_mat = _make_emissive(Color(1.0, 0.22, 0.05), 4.0)
@@ -201,6 +203,7 @@ func _build_atmosphere() -> void:
 		env.glow_bloom = 0.08
 		env.glow_hdr_threshold = 1.18
 
+	PBR.grade(env, quality)
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
@@ -208,7 +211,7 @@ func _build_atmosphere() -> void:
 	# Cold blue 2029 moonlight raking across the span.
 	var moon := DirectionalLight3D.new()
 	moon.light_color = Color(0.62, 0.78, 1.0)
-	moon.light_energy = 1.62
+	moon.light_energy = 2.35
 	moon.shadow_enabled = true
 	moon.rotation_degrees = Vector3(-36, 28, 0)
 	add_child(moon)
@@ -216,7 +219,7 @@ func _build_atmosphere() -> void:
 	# Opposite shadowless rim/fill light so under-bridge catwalks and convoy cover stay readable.
 	var rim := DirectionalLight3D.new()
 	rim.light_color = Color(0.50, 0.68, 0.94)
-	rim.light_energy = 0.60
+	rim.light_energy = 0.36
 	rim.shadow_enabled = false
 	rim.rotation_degrees = Vector3(-26, -152, 0)
 	add_child(rim)
@@ -251,6 +254,7 @@ func _build_deck_and_plazas() -> void:
 	# onto the catwalks below — the river rescue covers any miss).
 	for side in [-1.0, 1.0]:
 		var bx: float = (DECK_HALF_WIDTH - 0.25) * side
+		_add_visual_box(Vector3(bx, 1.01, 0), Vector3(0.52, 0.05, DECK_HALF_LENGTH * 2.0), _steel_mat)
 		_add_block(Vector3(bx, 0.5, 0), Vector3(0.5, 1.0, DECK_HALF_LENGTH * 2.0), _concrete_mat)
 
 	# End plazas (bridge abutments) spanning the full arena width.

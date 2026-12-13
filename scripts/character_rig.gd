@@ -23,6 +23,8 @@ extends Node3D
 ## (e.g. "man_biomech_infiltrator.glb") and setup() will use it instead of the
 ## procedural body. See assets/models/characters/README.md.
 
+const PBR = preload("res://scripts/pbr_materials.gd")
+
 const MIXAMO_PATH := "res://assets/models/characters/%s_%s.glb"
 
 ## Total standing height is identical for every gender/skin (matches the 1.8 m capsule).
@@ -736,11 +738,10 @@ func _sphere(parent: Node3D, radius: float, pos: Vector3, mat: Material) -> Mesh
 
 
 func _mat(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.metallic = metallic
-	m.roughness = roughness
-	return m
+	var kind := "gunmetal" if metallic >= 0.4 else "fabric"
+	if metallic < 0.4 and color.v < 0.10:
+		kind = "glove"
+	return PBR.surface(kind, color.lightened(0.065), metallic, roughness)
 
 
 func _glow_mat(color: Color, energy: float) -> StandardMaterial3D:

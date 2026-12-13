@@ -166,6 +166,7 @@ var _volume_slider: HSlider
 var _volume_value: Label
 var _fov_slider: HSlider
 var _fov_value: Label
+var _bodycam_check: CheckBox
 var _fullscreen_check: CheckBox
 # v0.1.9 gamepad settings widgets
 var _pad_sens_slider: HSlider
@@ -1602,6 +1603,9 @@ func _build_brand_theme() -> Theme:
 	# Check boxes stay frameless (just the tick + label)
 	for state in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
 		t.set_stylebox(state, "CheckBox", StyleBoxEmpty.new())
+	t.set_icon("unchecked", "CheckBox", _checkbox_icon(false))
+	t.set_icon("checked", "CheckBox", _checkbox_icon(true))
+	t.set_constant("h_separation", "CheckBox", 8)
 	t.set_color("font_color", "CheckBox", COLOR_TEXT)
 	t.set_color("font_hover_color", "CheckBox", COLOR_ICE)
 	t.set_color("font_pressed_color", "CheckBox", COLOR_TEXT)
@@ -1778,7 +1782,17 @@ func _build_settings_overlay() -> Control:
 	_fullscreen_check = CheckBox.new()
 	_fullscreen_check.text = "Fullscreen"
 	_fullscreen_check.toggled.connect(_on_fullscreen_toggled)
-	vbox.add_child(_fullscreen_check)
+	var display_options := HBoxContainer.new()
+	display_options.add_theme_constant_override("separation", 24)
+	vbox.add_child(display_options)
+	display_options.add_child(_fullscreen_check)
+	_bodycam_check = CheckBox.new()
+	_bodycam_check.text = "Bodycam Filter"
+	_bodycam_check.toggled.connect(func(enabled: bool):
+		GameConfig.bodycam_filter = enabled
+		_save_profile_now()
+	)
+	display_options.add_child(_bodycam_check)
 
 	# v0.1.9: gamepad / controller settings.
 	vbox.add_child(HSeparator.new())
@@ -1854,6 +1868,7 @@ func _open_settings() -> void:
 	_volume_slider.set_value_no_signal(roundf(GameConfig.master_volume * 100.0))
 	_fov_slider.set_value_no_signal(GameConfig.base_fov)
 	_fullscreen_check.set_pressed_no_signal(GameConfig.fullscreen)
+	_bodycam_check.set_pressed_no_signal(GameConfig.bodycam_filter)
 	_pad_sens_slider.set_value_no_signal(GameConfig.gamepad_sensitivity)
 	_deadzone_slider.set_value_no_signal(GameConfig.gamepad_deadzone)
 	_invert_y_check.set_pressed_no_signal(GameConfig.invert_y)
@@ -2306,3 +2321,14 @@ func _refresh_controller_status() -> void:
 	else:
 		_controller_status_label.text = "KEYBOARD + MOUSE"
 		_controller_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+
+
+func _checkbox_icon(checked: bool) -> Texture2D:
+	var icon := Image.create(18, 18, false, Image.FORMAT_RGBA8)
+	icon.fill(COLOR_ICE if checked else Color("91b9d4"))
+	if checked:
+		for x in range(3, 15):
+			icon.fill_rect(Rect2i(x, 11 - absi(x - 7), 2, 3), COLOR_NIGHT)
+	else:
+		icon.fill_rect(Rect2i(2, 2, 14, 14), COLOR_NIGHT)
+	return ImageTexture.create_from_image(icon)
