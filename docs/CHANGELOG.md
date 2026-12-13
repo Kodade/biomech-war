@@ -9,6 +9,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Planned
 - **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
 
+## [0.2.2] - 2026-12-13
+
+### Added & Fixed
+- **Crouch Hitbox & Stance Sync, Controller Feel & Smart Respawns (#8)**:
+  - Fixed gamepad grenade bindings to target the active `quick_*` actions used by `WeaponManager`.
+  - Synchronized crouch collision capsule height, head hit-region height, remote rig stance, and overhead ceiling clearance checks.
+  - Preserved analog left-stick magnitude (no full-speed normalization on gentle tilt), upgraded camera/FOV transitions to frame-rate-independent exponential smoothing, and added configurable camera shake/motion intensity (`camera_shake_scale`).
+  - Upgraded respawn selection to score candidate spawns by line-of-sight safety, occupancy, recent death avoidance, and distance balance.
+- **Replicated Smoke Volumes & 3D Spatial Combat Soundscape (#7)**:
+  - Host-owned smoke volumes now replicate reliably across all connected peers and register in the `"smoke_volume"` group so bot LOS respects active smoke clouds.
+  - Added pooled `AudioStreamPlayer3D` spatial playback for remote gunfire, explosions, footsteps, distinct bot-tier movement signatures, and separate armor hit / armor break / elimination audio cues.
+- **Enemy Telegraphs, Bot Perception, FFA Targeting & Wave Pacing (#9)**:
+  - Added readable pre-attack acquisition poses, emissive attack telegraphs, directional hit flinches, post-burst recovery poses, heavier Juggernaut stride weight, and local presentation hitstop.
+  - Fixed FFA bots so they fight other bots as well as humans, prioritized visible threats over closer occluded targets, invalidated cached LOS on target switches, respected active smoke volumes, and decoupled tactical difficulty from excessive HP sponging.
+  - Structured Co-op wave pacing with clear tier introductions, pressure/recovery rhythm, upcoming wave composition summaries during intermissions, and Juggernaut boss phase shifts.
+- **Player-Relative Team Identity & Arena Silhouette Contrast (#6)**:
+  - Unified player-relative friendly/enemy colors across world callsigns and radar regardless of cosmetic faction, with colorblind-friendly radar shapes (ally vs enemy).
+  - Tuned fog density, lighting contrast, and Low/Medium/High atmospheric quality presets across all four arenas (including Bio Vault fog balance) so character silhouettes stay readable.
+
 ## [0.2.1] - 2026-12-13
 
 ### Fixed
