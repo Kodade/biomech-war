@@ -373,9 +373,15 @@ func _build_bot_nodes() -> void:
 
 	# Dedicated headshot Area3D (2x damage, bypasses vest armor).
 	# Must stay a DIRECT child of the bot: weapon_manager calls get_parent().apply_damage().
+	# Lives on the dedicated hitbox layer 5 (WeaponManager.HITBOX_LAYER) so hitscan can query
+	# it separately from the body capsule that overlaps it; also kept on layer 1 so plasma
+	# bolts (which sweep layer 1) still register headshots. It never monitors.
 	_head_area = Area3D.new()
 	_head_area.name = "HeadHitbox"
 	_head_area.add_to_group("head_hitbox")
+	_head_area.collision_layer = (1 << 0) | (1 << 4)
+	_head_area.collision_mask = 0
+	_head_area.monitoring = false
 	_head_shape = CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.26 * _tier_scale
@@ -908,14 +914,16 @@ func _sync_head_hitbox() -> void:
 #  DAMAGE / STUN / DEATH
 # =========================================================================
 
-func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker: Node3D) -> void:
+## Returns true when the damage was accepted (drives the shooter's hitmarker), false when
+## rejected (already dead, or TDM friendly fire with friendly fire disabled).
+func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker: Node3D) -> bool:
 	if _dead:
-		return
+		return false
 
 	# Friendly-fire guard in TDM: ignore damage from teammates unless friendly fire is enabled.
 	if team_id != "" and not _is_friendly_fire() and attacker != null and attacker != self:
 		if _is_same_team(attacker):
-			return
+			return false
 
 	var attacker_name: String = "YOU"
 	var weapon_name: String = "AR-15"
@@ -937,9 +945,10 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	if _is_multiplayer() and not _is_host():
 		rig.flash_damage(is_headshot)
 		rpc_bot_damage.rpc_id(1, amount, is_headshot, is_explosive, attacker_name, weapon_name)
-		return
+		return true
 
 	_apply_local_bot_damage(amount, is_headshot, is_explosive, attacker, attacker_name, weapon_name)
+	return true
 
 
 ## Client -> Host damage request. v0.2.1: the host never trusts the claimed attacker name;

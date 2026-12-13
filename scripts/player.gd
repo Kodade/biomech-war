@@ -321,9 +321,15 @@ func _build_remote_nodes() -> void:
 
 	# Dedicated headshot Area3D (2x damage, bypasses vest armor).
 	# Must remain a DIRECT child of Player so weapon_manager's get_parent().apply_damage() works.
+	# Lives on the dedicated hitbox layer 5 (WeaponManager.HITBOX_LAYER) so hitscan can query
+	# it separately from the movement capsule that overlaps it; also kept on layer 1 so
+	# plasma bolts (which sweep layer 1) still register headshots. It never monitors.
 	_remote_head_area = Area3D.new()
 	_remote_head_area.name = "HeadHitbox"
 	_remote_head_area.add_to_group("head_hitbox")
+	_remote_head_area.collision_layer = (1 << 0) | (1 << 4)
+	_remote_head_area.collision_mask = 0
+	_remote_head_area.monitoring = false
 	_remote_head_shape = CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.26
@@ -556,6 +562,10 @@ func _process_remote(delta: float) -> void:
 		global_position = global_position.lerp(_net_target_pos, blend)
 	rotation.y = lerp_angle(rotation.y, _net_target_yaw, blend)
 
+	# Mirror the owner's spawn-shield countdown so apply_damage() can report blocked hits.
+	if _spawn_protect_timer > 0.0 and not _dead:
+		_spawn_protect_timer = maxf(0.0, _spawn_protect_timer - delta)
+
 	if _remote_rig != null and not _dead:
 		_remote_rig.update_locomotion(delta, _net_move_speed, false)
 		_sync_remote_head_hitbox()
@@ -609,6 +619,7 @@ func _set_remote_dead_visual(dead_state: bool) -> void:
 		if _remote_rig != null:
 			_remote_rig.play_death_collapse()
 	else:
+		_spawn_protect_timer = SPAWN_PROTECT_DURATION
 		if _remote_rig != null:
 			_remote_rig.reset_pose()
 		if _remote_head_area != null:
@@ -789,11 +800,13 @@ func apply_recoil(amount: float) -> void:
 	head_pivot.rotation.x = clampf(head_pivot.rotation.x + amount, deg_to_rad(-85.0), deg_to_rad(85.0))
 
 
-func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker: Node3D) -> void:
+## Returns true when the damage was accepted (drives the shooter's hitmarker), false when
+## rejected: dead, match over, co-op/team friendly fire, or spawn shield.
+func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker: Node3D) -> bool:
 	if _dead or _match_ended:
-		return
+		return false
 	if _attack_blocked_by_team_rules(attacker):
-		return
+		return false
 
 	var attacker_name: String = "BIOMECH"
 	var weapon_name: String = "ELIMINATION"
@@ -811,16 +824,20 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 
 	var has_attacker_pos: bool = attacker != null and is_instance_valid(attacker) and attacker is Node3D
 	var attacker_pos: Vector3 = (attacker as Node3D).global_position if has_attacker_pos else Vector3.ZERO
-
 	# v0.2.1: on a client, damage is only a REQUEST to the host. Play the hit flash locally
-	# for responsiveness; the host validates and applies it (see rpc_take_damage).
+	# for responsiveness if not spawn-protected; the host validates and applies it (see rpc_take_damage).
 	if not _is_server_side():
-		if _remote_rig != null:
+		var likely_accepted: bool = not is_spawn_protected()
+		if _remote_rig != null and likely_accepted:
 			_remote_rig.flash_damage(is_headshot)
 		rpc_take_damage.rpc_id(1, amount, is_headshot, is_explosive, attacker_name, weapon_name, attacker_pos, has_attacker_pos)
-		return
+		return likely_accepted
+
+	if _spawn_protect_timer > 0.0:
+		return false
 
 	_server_apply_damage(amount, is_headshot, is_explosive, _attacker_entity_id(attacker), attacker_name, weapon_name, attacker_pos, has_attacker_pos)
+	return true
 
 
 ## Co-op and Team Deathmatch friendly-fire rules (also re-checked by the host for requests).
