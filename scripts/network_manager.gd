@@ -45,6 +45,11 @@ const DEFAULT_PORT: int = 7777
 const MAX_PLAYERS: int = 8
 ## Seconds a dedicated server waits in POST_MATCH before recycling back to LOBBY.
 const DEDICATED_POST_MATCH_DELAY: float = 8.0
+## v0.3.1 (Finding #6): after recycling to LOBBY, a dedicated server waits this long (so
+## players land back in the lobby) before the next auto-start may fire.
+const DEDICATED_LOBBY_COUNTDOWN: float = 5.0
+## How often a dedicated server re-checks the auto-start condition while in LOBBY.
+const DEDICATED_AUTOSTART_POLL: float = 1.0
 
 ## Explicit multiplayer match lifecycle state (published to room directory metadata).
 enum MatchState { LOBBY, LOADING, PLAYING, POST_MATCH }
@@ -90,6 +95,11 @@ var _hosted_port: int = DEFAULT_PORT
 var _advertised_address: String = ""
 var _heartbeat_timer: Timer = null
 var _dedicated_recycle_timer: Timer = null
+## v0.3.1: repeating safety-net check so a dedicated server in LOBBY with enough players
+## always starts (not only when a new profile happens to arrive).
+var _dedicated_autostart_timer: Timer = null
+## Ticks-msec before which auto-start is held back (lobby countdown after a recycle).
+var _dedicated_autostart_not_before_msec: int = 0
 
 ## v0.2.1: explicit server match lifecycle state.
 var match_state: MatchState = MatchState.LOBBY
@@ -150,6 +160,13 @@ func _ready() -> void:
 	_dedicated_recycle_timer.one_shot = true
 	_dedicated_recycle_timer.timeout.connect(_on_dedicated_recycle_timeout)
 	add_child(_dedicated_recycle_timer)
+
+	_dedicated_autostart_timer = Timer.new()
+	_dedicated_autostart_timer.name = "DedicatedAutoStartTimer"
+	_dedicated_autostart_timer.one_shot = false
+	_dedicated_autostart_timer.wait_time = DEDICATED_AUTOSTART_POLL
+	_dedicated_autostart_timer.timeout.connect(_maybe_auto_start_dedicated)
+	add_child(_dedicated_autostart_timer)
 
 	var mm: Node = get_node_or_null("/root/MatchManager")
 	if mm != null:
@@ -427,6 +444,13 @@ func recycle_dedicated_lobby() -> void:
 	_rpc_return_to_lobby.rpc()
 	_broadcast_roster()
 	print("[BioMech War] Dedicated server recycled to LOBBY (accepting new connections).")
+	# v0.3.1 (Finding #6): players who stayed connected never re-register, so nothing used
+	# to re-trigger the auto-start and the server sat in LOBBY forever. Arm the lobby
+	# countdown; the poll timer (and any new registration) starts the next match after it.
+	_dedicated_autostart_not_before_msec = Time.get_ticks_msec() + int(DEDICATED_LOBBY_COUNTDOWN * 1000.0)
+	if _dedicated_start_players > 0 and players.size() >= _dedicated_start_players:
+		print("[BioMech War] %d player(s) still connected - next match in %.0fs." % [players.size(), DEDICATED_LOBBY_COUNTDOWN])
+	_ensure_dedicated_autostart_poll()
 
 
 ## Re-send our profile after the player edits Callsign / Man-Woman / Skin / Primary
@@ -586,6 +610,9 @@ func _rpc_request_team(team_id: String) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 0 or not players.has(sender_id) or not _is_valid_team(team_id):
 		return
+	# v0.3.1 (Finding #13): no side switching once a match is loading / running.
+	if match_state != MatchState.LOBBY:
+		return
 	if game_mode == GameConfig.MODE_COOP:
 		team_id = GameConfig.TEAM_RESISTANCE  # v0.1.8: no side switching in Co-op
 	players[sender_id]["team"] = team_id
@@ -602,6 +629,8 @@ func _rpc_sync_roster(
 	ff_enabled: bool = false,
 	diff_id: String = "veteran"
 ) -> void:
+	if not _sent_by_server():
+		return
 	players = roster.duplicate(true)
 	GameConfig.include_bots_in_mp = include_bots
 	if MapRegistryScript.is_valid_map(map_id):
@@ -616,6 +645,12 @@ func _rpc_sync_roster(
 ## Server -> Everyone: load the selected arena. call_local makes the host load it too.
 @rpc("authority", "call_local", "reliable")
 func _rpc_load_arena(scene_path: String = "", mode_id: String = "ffa", ff_enabled: bool = false, diff_id: String = "veteran") -> void:
+	if not _sent_by_server():
+		return
+	# v0.3.1 (Finding #13): only ever load one of our own registered arena scenes.
+	if scene_path != "" and not _is_known_arena_scene(scene_path):
+		push_warning("[BioMech War] Ignoring load request for unknown scene: %s" % scene_path)
+		scene_path = ""
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
 	# v0.1.7: lock in the final mode / friendly fire / our team before the arena reads them.
@@ -632,12 +667,30 @@ func _rpc_load_arena(scene_path: String = "", mode_id: String = "ffa", ff_enable
 ## Server -> Everyone: return from the arena back to the lobby/menu while staying connected.
 @rpc("authority", "call_local", "reliable")
 func _rpc_return_to_lobby() -> void:
-	if get_tree() == null:
+	if not _sent_by_server() or get_tree() == null:
 		return
 	get_tree().paused = false
 	var current: Node = get_tree().current_scene
 	if current != null and current.scene_file_path != MENU_SCENE:
 		get_tree().call_deferred("change_scene_to_file", MENU_SCENE)
+
+
+## v0.3.1 (Finding #13): session-wide RPCs (roster, map load, return to lobby) are already
+## "authority" (the server, peer 1), but every receiver re-checks the sender explicitly so a
+## misconfigured authority can never let a client drive everyone's session. 0 = a local
+## call_local invocation on the server itself.
+func _sent_by_server() -> bool:
+	var sender: int = multiplayer.get_remote_sender_id()
+	return sender == 0 or sender == 1
+
+
+func _is_known_arena_scene(scene_path: String) -> bool:
+	if scene_path == ARENA_SCENE:
+		return true
+	for map_id in MapRegistryScript.get_all_ids():
+		if MapRegistryScript.get_scene_path(map_id) == scene_path:
+			return true
+	return false
 
 
 # ---------------------------------------------------------------------------
@@ -922,18 +975,31 @@ func _parse_dedicated_server_args() -> void:
 
 
 ## Dedicated server only: start the match once enough players are in the lobby.
+## v0.3.1 (Finding #6): called on every registration, after every recycle, and once a second
+## by the poll timer, so it fires whenever state == LOBBY and the threshold is met.
+## match_state is the single source of truth (start_multiplayer_match moves it to LOADING,
+## so this can never double-start).
 func _maybe_auto_start_dedicated() -> void:
 	if not is_dedicated_server or _dedicated_start_players <= 0:
 		return
+	if not is_multiplayer_active() or not multiplayer.is_server():
+		return
+	_ensure_dedicated_autostart_poll()
 	if match_state != MatchState.LOBBY:
 		return
 	if players.size() < _dedicated_start_players:
 		return
-	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
-	if enet != null and enet.refuse_new_connections:
-		return  # Already started.
+	if Time.get_ticks_msec() < _dedicated_autostart_not_before_msec:
+		return  # Lobby countdown after a recycle; the poll timer retries.
 	print("[BioMech War] %d player(s) ready - starting match." % players.size())
 	start_multiplayer_match()
+
+
+func _ensure_dedicated_autostart_poll() -> void:
+	if _dedicated_autostart_timer == null or not _dedicated_autostart_timer.is_inside_tree():
+		return
+	if is_dedicated_server and _dedicated_start_players > 0 and _dedicated_autostart_timer.is_stopped():
+		_dedicated_autostart_timer.start()
 
 
 # ---------------------------------------------------------------------------
@@ -952,6 +1018,9 @@ func _reset_peer() -> void:
 		_heartbeat_timer.stop()
 	if _dedicated_recycle_timer != null:
 		_dedicated_recycle_timer.stop()
+	if _dedicated_autostart_timer != null:
+		_dedicated_autostart_timer.stop()
+	_dedicated_autostart_not_before_msec = 0
 	if _room_request == RoomRequest.HOSTING:
 		_room_request = RoomRequest.NONE
 

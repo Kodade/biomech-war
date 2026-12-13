@@ -27,6 +27,14 @@ var _shape: CollisionShape3D
 var _claim_pending: bool = false
 ## Host-side: peer id that won the current claim (only it may hand the crate back).
 var _claim_winner: int = 0
+## Host-side: msec of each peer's last claim request (spam guard).
+var _last_claim_msec: Dictionary = {}
+
+## v0.3.1 (Finding #13): the host only honours a claim from a peer whose LIVING operator is
+## standing at the crate in the host's own copy of the world. The trigger box is 1.2 m and
+## the capsule radius 0.4 m; the rest is slack for ~20 Hz transform sync and interpolation.
+const CLAIM_MAX_DISTANCE: float = 3.5
+const CLAIM_COOLDOWN_MSEC: int = 250
 
 ## Layer 6 = pickups (non-combat). Must match WeaponManager.PICKUP_LAYER.
 const PICKUP_LAYER: int = 1 << 5
@@ -143,9 +151,43 @@ func _on_body_entered(body: Node3D) -> void:
 ## Client -> Host: "I touched this crate, may I have it?"
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_claim() -> void:
-	if not _is_host():
+	if not _is_multiplayer() or not multiplayer.is_server():
 		return
-	_host_try_claim(multiplayer.get_remote_sender_id())
+	var sender: int = multiplayer.get_remote_sender_id()
+	if sender <= 1:
+		return
+	var now: int = Time.get_ticks_msec()
+	if now - int(_last_claim_msec.get(sender, -100000)) < CLAIM_COOLDOWN_MSEC:
+		_rpc_claim_rejected.rpc_id(sender)
+		return
+	_last_claim_msec[sender] = now
+	if not _host_claim_plausible(sender):
+		_rpc_claim_rejected.rpc_id(sender)
+		return
+	_host_try_claim(sender)
+
+
+## Host only: true when `peer`'s operator exists, is alive, the match is running, and it is
+## standing at this crate (host-side position, not anything the client claims).
+func _host_claim_plausible(peer: int) -> bool:
+	var mm: Node = get_node_or_null("/root/MatchManager")
+	if mm != null and mm.has_method("is_match_active") and not mm.is_match_active():
+		return false
+	var player: Node3D = _find_player_for_peer(peer)
+	if player == null:
+		return false
+	if player.has_method("is_dead") and bool(player.call("is_dead")):
+		return false
+	if pickup_type == PickupType.VEST and "armor" in player and float(player.get("armor")) >= 100.0:
+		return false
+	return player.global_position.distance_to(global_position) <= CLAIM_MAX_DISTANCE
+
+
+func _find_player_for_peer(peer: int) -> Node3D:
+	for node in get_tree().get_nodes_in_group("player"):
+		if node is Node3D and "peer_id" in node and int(node.get("peer_id")) == peer:
+			return node as Node3D
+	return null
 
 
 ## Host only. The single place a crate changes hands: the first claim while active wins,
@@ -161,12 +203,20 @@ func _host_try_claim(peer: int) -> void:
 	if peer == multiplayer.get_unique_id():
 		_rpc_grant_claim()
 	else:
+		# v0.3.1: tell the winner's host-side proxy what it was awarded, so the host only
+		# accepts the follow-up armor report for a vest it actually granted.
+		var winner: Node3D = _find_player_for_peer(peer)
+		if winner != null and winner.has_method("host_note_pickup_grant"):
+			winner.call("host_note_pickup_grant", _type_key())
 		_rpc_grant_claim.rpc_id(peer)
 
 
 ## Host -> winning peer: apply the pickup benefit to your local player.
 @rpc("authority", "call_remote", "reliable")
 func _rpc_grant_claim() -> void:
+	# Defence in depth: "authority" already limits this to the host (the crate's authority).
+	if _is_multiplayer() and not multiplayer.is_server() and multiplayer.get_remote_sender_id() != 1:
+		return
 	_claim_pending = false
 	var me := _find_local_player()
 	if me != null and me.collect_pickup(_type_key()):
@@ -209,6 +259,10 @@ func _find_local_player() -> Node:
 ## Host -> everyone (including itself): crate consumed / respawned.
 @rpc("authority", "call_local", "reliable")
 func _rpc_set_active(state: bool) -> void:
+	# Only the host may consume / respawn crates (sender 0 = the host's own call_local).
+	var sender: int = multiplayer.get_remote_sender_id()
+	if _is_multiplayer() and sender != 0 and sender != 1:
+		return
 	_set_active(state)
 	# Host owns the authoritative respawn timer so pickups still respawn if a client disconnects.
 	if not state and _is_multiplayer() and _is_host():
