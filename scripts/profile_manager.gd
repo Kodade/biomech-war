@@ -13,7 +13,8 @@ extends Node
 ##   [operator]  callsign, gender, skin, starting_primary, selected_map, matchmaker_url,
 ##               game_mode, player_team (v0.1.7), bot_difficulty (v0.1.9)
 ##   [settings]  mouse_sensitivity, master_volume, base_fov, fullscreen,
-##               gamepad_sensitivity, gamepad_deadzone, invert_y (v0.1.9)
+##               gamepad_sensitivity, gamepad_deadzone, invert_y (v0.1.9),
+##               camera_shake_scale (v0.2.2)
 ##   [career]    total_kills, total_deaths, matches_played, matches_won, last_map_id,
 ##               highest_wave (v0.1.8 Co-op best wave reached)
 ##
@@ -122,6 +123,9 @@ func load_profile() -> void:
 	var deadzone: float = float(cfg.get_value("settings", "gamepad_deadzone", GameConfig.gamepad_deadzone))
 	GameConfig.gamepad_deadzone = clampf(deadzone, DEADZONE_MIN, DEADZONE_MAX)
 	GameConfig.invert_y = bool(cfg.get_value("settings", "invert_y", GameConfig.invert_y))
+	# v0.2.2 camera motion intensity (0.0 = off .. 1.0 = full).
+	var shake: float = float(cfg.get_value("settings", "camera_shake_scale", GameConfig.camera_shake_scale))
+	GameConfig.camera_shake_scale = clampf(shake, 0.0, 1.0)
 
 	# --- [career] ---
 	total_kills = maxi(0, int(cfg.get_value("career", "total_kills", 0)))
@@ -153,6 +157,7 @@ func save_profile() -> void:
 	cfg.set_value("settings", "gamepad_sensitivity", GameConfig.gamepad_sensitivity)
 	cfg.set_value("settings", "gamepad_deadzone", GameConfig.gamepad_deadzone)
 	cfg.set_value("settings", "invert_y", GameConfig.invert_y)
+	cfg.set_value("settings", "camera_shake_scale", GameConfig.camera_shake_scale)
 
 	cfg.set_value("career", "total_kills", total_kills)
 	cfg.set_value("career", "total_deaths", total_deaths)

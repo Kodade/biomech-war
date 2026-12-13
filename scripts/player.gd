@@ -31,6 +31,50 @@ const REMOTE_HEAD_HEIGHT: float = 1.62
 ## sleeves are authored relative to this so they ride along with ADS / recoil / reload.
 const FP_HIP_POS: Vector3 = Vector3(0.26, -0.22, -0.45)
 
+# ---------------------------------------------------------------------------
+# v0.2.2 stance (Bug #12). Crouching really shrinks the fair-PvP capsule (identical for every
+# gender / skin / team) and lowers the head hit-region; standing back up first checks there
+# is head room so you can't clip into low cover.
+# ---------------------------------------------------------------------------
+const CAPSULE_RADIUS: float = 0.4
+const STAND_HEIGHT: float = 1.8
+const CROUCH_HEIGHT: float = 1.2
+const STAND_EYE_HEIGHT: float = 1.6
+const CROUCH_EYE_HEIGHT: float = 1.05
+## Remote rigs are squashed vertically by this factor while crouched (the rig has no crouch
+## animation), and their head hitbox drops by the same factor so visuals and hits agree.
+const CROUCH_RIG_SCALE: float = CROUCH_HEIGHT / STAND_HEIGHT
+const CROUCH_HEAD_HEIGHT: float = REMOTE_HEAD_HEIGHT * CROUCH_RIG_SCALE
+
+# v0.2.2 camera feel (Design #6). Smoothing speeds are used as 1 - exp(-speed * delta), so
+# they behave the same at 30, 60 or 240 FPS. Every motion effect is multiplied by
+# GameConfig.camera_shake_scale (0 = off).
+const EYE_SMOOTH_SPEED: float = 12.0
+const FOV_SMOOTH_SPEED: float = 12.0
+const REMOTE_SMOOTH_SPEED: float = 15.0
+const LAND_MIN_FALL_SPEED: float = 3.0     # softer landings than this get no dip
+const LAND_DIP_PER_MPS: float = 0.022      # metres of camera dip per m/s of fall speed
+const LAND_DIP_MAX: float = 0.12
+const LAND_RECOVER_SPEED: float = 9.0
+const SPRINT_BOB_HEIGHT: float = 0.022
+const SPRINT_ROLL_DEG: float = 0.55
+const HIT_KICK_DEG: float = 1.4            # max camera roll from a side hit
+const HIT_SHOVE: float = 0.035             # metres the camera is shoved back by a frontal hit
+const HIT_KICK_RECOVER_SPEED: float = 10.0
+
+# v0.2.2 smart respawn (Design #7b) scoring weights.
+const SPAWN_LOS_PENALTY: float = 40.0      # per enemy that can see the spawn point
+const SPAWN_NEAR_ENEMY_RADIUS: float = 14.0
+const SPAWN_NEAR_ENEMY_PENALTY: float = 50.0
+const SPAWN_OCCUPIED_RADIUS: float = 1.6   # another body standing on the point
+const SPAWN_OCCUPIED_PENALTY: float = 200.0
+const SPAWN_DEATH_RADIUS: float = 10.0     # avoid where we (or anyone) just died
+const SPAWN_DEATH_PENALTY: float = 25.0
+const SPAWN_DEATH_MEMORY_MSEC: int = 30000
+const SPAWN_IDEAL_ENEMY_DIST: float = 28.0 # past this, extra distance stops adding score
+## Recent death positions shared by every operator on this machine (the host decides spawns).
+static var _recent_deaths: Array[Dictionary] = []
+
 # Multiplayer identity (configured by arena map script before add_child)
 var peer_id: int = 1
 var display_name: String = "YOU"
@@ -77,6 +121,17 @@ var _net_target_yaw: float = 0.0
 var _net_target_pitch: float = 0.0
 var _net_move_speed: float = 0.0
 var _last_vest_report_msec: int = -100000
+## v0.2.2: replicated crouch stance (local: our own; remote: last value the owner sent).
+var _crouched: bool = false
+var _net_crouched: bool = false
+
+# v0.2.2 camera feel state (local operator only).
+var _eye_height: float = STAND_EYE_HEIGHT
+var _was_on_floor: bool = true
+var _land_offset: float = 0.0
+var _sprint_weight: float = 0.0
+var _sprint_phase: float = 0.0
+var _hit_kick: Vector2 = Vector2.ZERO   # x = back/forward shove (m), y = roll (radians)
 
 # ---------------------------------------------------------------------------
 # v0.2.1 authority model (multiplayer)
@@ -303,15 +358,20 @@ func _get_scoreboard_label() -> String:
 	return display_name
 
 
-func _build_remote_nodes() -> void:
-	# Standardized fair PvP capsule collider (identical for all genders & skins).
+## Standardized fair PvP capsule collider (identical for all genders, skins and teams).
+## Its own Shape resource per operator, so crouching resizes only this operator.
+func _build_collider() -> void:
 	_collider = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.4
-	cap.height = 1.8
+	cap.radius = CAPSULE_RADIUS
+	cap.height = STAND_HEIGHT
 	_collider.shape = cap
-	_collider.position = Vector3(0, 0.9, 0)
+	_collider.position = Vector3(0, STAND_HEIGHT * 0.5, 0)
 	add_child(_collider)
+
+
+func _build_remote_nodes() -> void:
+	_build_collider()
 
 	# Articulated third-person character rig configured with this peer's cosmetics.
 	_remote_rig = CharacterRigScript.new()
@@ -358,17 +418,10 @@ func _build_remote_nodes() -> void:
 
 
 func _build_player_nodes() -> void:
-	# Standardized fair PvP capsule collider
-	_collider = CollisionShape3D.new()
-	var cap := CapsuleShape3D.new()
-	cap.radius = 0.4
-	cap.height = 1.8
-	_collider.shape = cap
-	_collider.position = Vector3(0, 0.9, 0)
-	add_child(_collider)
+	_build_collider()
 
 	head_pivot = Node3D.new()
-	head_pivot.position = Vector3(0, 1.6, 0)
+	head_pivot.position = Vector3(0, STAND_EYE_HEIGHT, 0)
 	add_child(head_pivot)
 
 	camera = Camera3D.new()
@@ -555,7 +608,7 @@ func _process_remote(delta: float) -> void:
 				_server_respawn()
 
 	# Smoothly interpolate remote player position & yaw; snap on long teleports (respawn).
-	var blend: float = clampf(delta * 15.0, 0.0, 1.0)
+	var blend: float = exp_blend(REMOTE_SMOOTH_SPEED, delta)
 	if global_position.distance_to(_net_target_pos) > 8.0:
 		global_position = _net_target_pos
 	else:
@@ -567,15 +620,30 @@ func _process_remote(delta: float) -> void:
 		_spawn_protect_timer = maxf(0.0, _spawn_protect_timer - delta)
 
 	if _remote_rig != null and not _dead:
+		# v0.2.2: ease the rig into / out of its crouched squash (the capsule + head hitbox
+		# already switched instantly in _apply_remote_stance).
+		var target_scale_y: float = CROUCH_RIG_SCALE if _net_crouched else 1.0
+		_remote_rig.scale.y = lerpf(_remote_rig.scale.y, target_scale_y, exp_blend(14.0, delta))
 		_remote_rig.update_locomotion(delta, _net_move_speed, false)
 		_sync_remote_head_hitbox()
+
+
+## v0.2.2: frame-rate-independent smoothing factor. lerp(a, b, exp_blend(speed, delta))
+## covers the same fraction of the gap per second whatever the frame rate.
+static func exp_blend(speed: float, delta: float) -> float:
+	return 1.0 - exp(-speed * maxf(delta, 0.0))
+
+
+## Head hit-region height for the current replicated stance.
+func _remote_head_base_height() -> float:
+	return CROUCH_HEAD_HEIGHT if _net_crouched else REMOTE_HEAD_HEIGHT
 
 
 func _sync_remote_head_hitbox() -> void:
 	if _remote_rig == null or _remote_head_area == null:
 		return
 	var local_head: Vector3 = to_local(_remote_rig.get_head_world_position())
-	var standard: Vector3 = Vector3(0, REMOTE_HEAD_HEIGHT, 0)
+	var standard: Vector3 = Vector3(0, _remote_head_base_height(), 0)
 	var offset: Vector3 = local_head - standard
 	if offset.length() > 0.15:
 		offset = offset.normalized() * 0.15
@@ -585,17 +653,21 @@ func _sync_remote_head_hitbox() -> void:
 func _broadcast_state() -> void:
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length() if not _dead else 0.0
 	var pitch: float = head_pivot.rotation.x if head_pivot != null else 0.0
-	_rpc_sync_state.rpc(global_position, rotation.y, pitch, horiz_speed, _dead)
+	_rpc_sync_state.rpc(global_position, rotation.y, pitch, horiz_speed, _dead, _crouched and not _dead)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, dead_state: bool) -> void:
+func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, dead_state: bool, crouched: bool = false) -> void:
 	if is_local_authority():
 		return
 	_net_target_pos = pos
 	_net_target_yaw = yaw
 	_net_target_pitch = pitch
 	_net_move_speed = move_speed
+	# v0.2.2 (Bug #12): mirror the owner's stance on every peer (host included) so the
+	# capsule, head hit-region and rig all match a crouched operator.
+	if not _dead and crouched != _net_crouched:
+		_apply_remote_stance(crouched)
 
 	# v0.2.1: the host owns life and death. It ignores the owner's dead flag so a client
 	# can never revive itself (or fake a death); other clients mirror it for visuals.
@@ -608,9 +680,63 @@ func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, 
 		_set_remote_dead_visual(false)
 
 
+# ---------------------------------------------------------------------------
+# v0.2.2 stance helpers (Bug #12)
+# ---------------------------------------------------------------------------
+
+## True while this operator is crouched (local: our own stance; remote: replicated stance).
+func is_crouched() -> bool:
+	return _net_crouched if not is_local_authority() else _crouched
+
+
+## Resizes the movement / body-hit capsule for a stance. The bottom stays at the feet
+## (origin), so crouching never lifts you off the floor.
+func _apply_capsule_stance(crouched: bool) -> void:
+	if _collider == null:
+		return
+	var cap: CapsuleShape3D = _collider.shape as CapsuleShape3D
+	if cap == null:
+		return
+	var h: float = CROUCH_HEIGHT if crouched else STAND_HEIGHT
+	cap.height = h
+	_collider.position = Vector3(0, h * 0.5, 0)
+
+
+## True when there is head room to grow from the crouched capsule back to full height:
+## sweeps the current (crouched) capsule straight up by the height difference.
+func _can_stand_up() -> bool:
+	if not _crouched or not is_inside_tree() or _collider == null:
+		return true
+	return not test_move(global_transform, Vector3(0, STAND_HEIGHT - CROUCH_HEIGHT, 0))
+
+
+## Local operator: try to enter / leave crouch. Standing up is refused under low cover,
+## so you stay crouched until you move out from under it. Returns the resulting stance.
+func _set_local_crouch(want_crouch: bool) -> bool:
+	if want_crouch and not _crouched:
+		_crouched = true
+		_apply_capsule_stance(true)
+	elif not want_crouch and _crouched and _can_stand_up():
+		_crouched = false
+		_apply_capsule_stance(false)
+	return _crouched
+
+
+## Remote proxy: apply the owner's stance to the capsule and head hit-region instantly.
+func _apply_remote_stance(crouched: bool) -> void:
+	_net_crouched = crouched
+	_apply_capsule_stance(crouched)
+	if _remote_head_area != null:
+		_remote_head_area.position = Vector3(0, _remote_head_base_height(), 0)
+
+
 ## Collapses / restores a REMOTE operator's third-person rig and hitboxes.
 func _set_remote_dead_visual(dead_state: bool) -> void:
 	_dead = dead_state
+	# Every death / respawn resets to a standing stance (normal collapse + fresh spawn).
+	_apply_remote_stance(false)
+	if _remote_rig != null:
+		_remote_rig.scale = Vector3.ONE
 	if _collider != null:
 		_collider.set_deferred("disabled", dead_state)
 	if _remote_head_shape != null:
@@ -735,7 +861,9 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("jump") and is_on_floor():
 		velocity.y = JUMP_VELOCITY
 
-	var crouching := Input.is_action_pressed("crouch")
+	# v0.2.2: crouch really changes the capsule; releasing crouch under low cover keeps
+	# you crouched until there is head room (see _set_local_crouch / _can_stand_up).
+	var crouching: bool = _set_local_crouch(Input.is_action_pressed("crouch"))
 	var is_ads := Input.is_action_pressed("ads")
 	var sprinting := Input.is_action_pressed("sprint") and not crouching and not is_ads
 	var speed := CROUCH_SPEED if crouching else (SPRINT_SPEED if sprinting else WALK_SPEED)
@@ -761,28 +889,34 @@ func _physics_process(delta: float) -> void:
 			head_pivot.rotate_x(dir.y * y_sign * curved * look_speed * delta)
 			head_pivot.rotation.x = clampf(head_pivot.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
 
-	# Smooth camera height for crouch & FOV for ADS
-	var target_eye_y := 1.05 if crouching else 1.6
-	head_pivot.position.y = lerp(head_pivot.position.y, target_eye_y, delta * 12.0)
+	# Smooth camera height for crouch & FOV for ADS (frame-rate independent).
+	var target_eye_y: float = CROUCH_EYE_HEIGHT if crouching else STAND_EYE_HEIGHT
+	_eye_height = lerpf(_eye_height, target_eye_y, exp_blend(EYE_SMOOTH_SPEED, delta))
 	var base_fov: float = _get_base_fov()
 	var target_fov: float = SCOPED_FOV if _is_scoped else (ADS_FOV if is_ads else base_fov)
-	camera.fov = lerpf(camera.fov, target_fov, delta * 12.0)
-	hud.set_ads(is_ads)
+	camera.fov = lerpf(camera.fov, target_fov, exp_blend(FOV_SMOOTH_SPEED, delta))
+	if hud != null:
+		hud.set_ads(is_ads)
 
-	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var move_dir := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
+	# v0.2.2: analog movement. A half-tilted stick walks at half speed; keyboard input
+	# (and full stick tilt) is clamped to length 1.0 so diagonals are never faster.
+	var input_dir: Vector2 = read_move_input()
+	var planar: Vector3 = compute_move_velocity(input_dir, speed)
 
-	if move_dir != Vector3.ZERO:
-		velocity.x = move_dir.x * speed
-		velocity.z = move_dir.z * speed
+	if input_dir != Vector2.ZERO:
+		velocity.x = planar.x
+		velocity.z = planar.z
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, speed * 10.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, speed * 10.0 * delta)
 
+	var fall_speed: float = -velocity.y
 	move_and_slide()
 
-	# Footstep cadence while moving on the floor
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	_update_camera_motion(delta, fall_speed, sprinting and horiz_speed > 1.0)
+
+	# Footstep cadence while moving on the floor
 	if is_on_floor() and horiz_speed > 0.8:
 		_footstep_timer -= delta
 		if _footstep_timer <= 0.0:
@@ -792,6 +926,89 @@ func _physics_process(delta: float) -> void:
 			_footstep_timer = 0.32 if sprinting else (0.58 if crouching else 0.45)
 	else:
 		_footstep_timer = min(_footstep_timer, 0.1)
+
+
+## v0.2.2: movement input as a Vector2 (x = strafe, y = forward/back), length <= 1.0.
+## Uses the player's gamepad deadzone (rescaled so motion starts smoothly just past it)
+## instead of the 0.5 default action deadzone, so gentle stick tilts are honoured.
+func read_move_input() -> Vector2:
+	var v: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back", _get_gamepad_deadzone())
+	return v.limit_length(1.0)
+
+
+## v0.2.2: world-space horizontal velocity for an input vector. Magnitude is preserved
+## (NOT normalized) so partial stick deflection gives proportional speed; clamped to 1.0.
+func compute_move_velocity(input_dir: Vector2, speed: float) -> Vector3:
+	var clamped: Vector2 = input_dir.limit_length(1.0)
+	var dir: Vector3 = transform.basis * Vector3(clamped.x, 0.0, clamped.y)
+	dir.y = 0.0
+	return dir * speed
+
+
+func _get_camera_shake_scale() -> float:
+	if GameConfig.has_method("get_camera_shake_scale"):
+		return float(GameConfig.call("get_camera_shake_scale"))
+	return 1.0
+
+
+## v0.2.2 camera feel (Design #6): landing compression, sprint sway and the decaying
+## directional hit kick. All of it is cosmetic camera offset — aim direction, recoil and
+## hitboxes are untouched — and scaled by GameConfig.camera_shake_scale.
+func _update_camera_motion(delta: float, fall_speed: float, sprint_moving: bool) -> void:
+	var on_floor: bool = is_on_floor()
+	var shake: float = _get_camera_shake_scale()
+
+	# Landing compression: a quick dip proportional to how hard we hit the ground.
+	if on_floor and not _was_on_floor and fall_speed > LAND_MIN_FALL_SPEED:
+		var dip: float = minf((fall_speed - LAND_MIN_FALL_SPEED) * LAND_DIP_PER_MPS, LAND_DIP_MAX)
+		_land_offset = minf(_land_offset, -dip * shake)
+		if shake > 0.0 and fall_speed > 8.0:
+			_rumble(0.1, 0.25 * shake, 0.08)
+	_was_on_floor = on_floor
+	_land_offset = lerpf(_land_offset, 0.0, exp_blend(LAND_RECOVER_SPEED, delta))
+
+	# Subtle sprint sway: a small vertical bob + roll, faded in / out.
+	var sprint_target: float = 1.0 if (sprint_moving and on_floor) else 0.0
+	_sprint_weight = lerpf(_sprint_weight, sprint_target, exp_blend(8.0, delta))
+	if _sprint_weight > 0.001:
+		_sprint_phase = fmod(_sprint_phase + delta * 9.5, TAU)
+	var bob_y: float = -absf(sin(_sprint_phase)) * SPRINT_BOB_HEIGHT * _sprint_weight * shake
+	var roll: float = sin(_sprint_phase) * deg_to_rad(SPRINT_ROLL_DEG) * _sprint_weight * shake
+
+	# Directional hit kick decays back to level.
+	_hit_kick = _hit_kick.lerp(Vector2.ZERO, exp_blend(HIT_KICK_RECOVER_SPEED, delta))
+
+	if head_pivot != null:
+		head_pivot.position.y = _eye_height + _land_offset
+	if camera != null:
+		camera.position.y = bob_y
+		camera.position.z = _hit_kick.x
+		camera.rotation.z = roll + _hit_kick.y
+
+
+## v0.2.2: nudge the camera away from where a hit came from (a frontal hit shoves it back,
+## a hit from the right rolls it left). Only roll + position change, never pitch / yaw, so
+## the crosshair stays exactly where you aimed. Scaled by camera_shake_scale; 0 = off.
+func _apply_damage_kick(attacker_pos: Vector3, has_attacker_pos: bool) -> void:
+	var shake: float = _get_camera_shake_scale()
+	if shake <= 0.0:
+		return
+	var kick: float = deg_to_rad(HIT_KICK_DEG) * shake
+	var shove: float = HIT_SHOVE * shake
+	if not has_attacker_pos:
+		_hit_kick += Vector2(shove * 0.5, 0.0)
+		return
+	var to_attacker: Vector3 = attacker_pos - global_position
+	to_attacker.y = 0.0
+	if to_attacker.length_squared() < 0.0001:
+		return
+	to_attacker = to_attacker.normalized()
+	var fwd: Vector3 = -global_transform.basis.z
+	var right: Vector3 = global_transform.basis.x
+	var front: float = fwd.dot(to_attacker)
+	var side: float = right.dot(to_attacker)
+	_hit_kick.x = clampf(_hit_kick.x + front * shove, -shove * 2.0, shove * 2.0)
+	_hit_kick.y = clampf(_hit_kick.y + side * kick, -kick * 2.0, kick * 2.0)
 
 
 func apply_recoil(amount: float) -> void:
@@ -942,6 +1159,7 @@ func _play_local_hit_feedback(armor_hit: bool, armor_broke: bool, attacker_pos: 
 		if am != null:
 			am.play_armor_hit(armor_broke)
 	_rumble(0.25, 0.55, 0.16)
+	_apply_damage_kick(attacker_pos, has_attacker_pos)
 	if hud != null:
 		if has_attacker_pos and hud.has_method("show_damage_direction"):
 			hud.call("show_damage_direction", attacker_pos)
@@ -975,6 +1193,7 @@ func _server_process_death(killer_id: String, killer_name: String, weapon_name: 
 	_dead = true
 	_respawn_timer = RESPAWN_DELAY
 	velocity = Vector3.ZERO
+	record_death_position(global_position, peer_id)
 
 	var mm: Node = get_node_or_null("/root/MatchManager")
 	var killer_label: String = killer_name
@@ -1084,6 +1303,7 @@ func _respawn(pos: Vector3) -> void:
 	armor = 0.0
 	velocity = Vector3.ZERO
 	global_position = pos
+	_reset_stance_and_camera()
 
 	if weapon_manager != null:
 		weapon_manager.visible = true
@@ -1102,17 +1322,40 @@ func _respawn(pos: Vector3) -> void:
 		_broadcast_state()
 
 
-func _pick_respawn_position() -> Vector3:
-	var scene := get_tree().current_scene
-	if scene == null or not scene.has_method("get_player_spawn_points"):
-		return spawn_position
+# ---------------------------------------------------------------------------
+# v0.2.2 smart respawn (Design #7b). Solo / host only. Every candidate spawn point gets a
+# score; the highest wins. The score rewards distance from enemies (up to a "far enough"
+# cap, so we don't always pick the same far corner) and punishes:
+#   - enemies with a clear line of sight to the point (spawning in someone's crosshair),
+#   - enemies close by,
+#   - the point being occupied / blocked (another body or geometry in the standing capsule),
+#   - recent death positions (ours most of all), so you don't respawn into the same fight.
+# ---------------------------------------------------------------------------
 
-	var points: Array = scene.get_player_spawn_points()
-	if points.is_empty():
-		return spawn_position
+## Remembers where an operator died so the next few respawns steer away from it.
+static func record_death_position(pos: Vector3, victim_peer: int) -> void:
+	_recent_deaths.append({"pos": pos, "msec": Time.get_ticks_msec(), "peer": victim_peer})
+	while _recent_deaths.size() > 24:
+		_recent_deaths.pop_front()
 
-	# Collect active enemy positions so we can pick the safest/farthest spawn point
-	var enemy_positions: Array[Vector3] = []
+
+static func clear_recent_deaths() -> void:
+	_recent_deaths.clear()
+
+
+func _recent_death_entries() -> Array[Dictionary]:
+	var now: int = Time.get_ticks_msec()
+	var fresh: Array[Dictionary] = []
+	for entry in _recent_deaths:
+		if now - int(entry.get("msec", 0)) <= SPAWN_DEATH_MEMORY_MSEC:
+			fresh.append(entry)
+	_recent_deaths = fresh
+	return fresh
+
+
+## Living hostile bodies (Node3D) for respawn scoring. Teammates are skipped in TDM / Co-op.
+func _collect_respawn_enemies() -> Array[Node3D]:
+	var enemies: Array[Node3D] = []
 	for node in get_tree().get_nodes_in_group("damageable"):
 		if node == self or not (node is Node3D):
 			continue
@@ -1124,20 +1367,145 @@ func _pick_respawn_position() -> Vector3:
 			var other_team: String = _get_node_team(node as Node)
 			if other_team == team_id:
 				continue
-		enemy_positions.append((node as Node3D).global_position)
+		enemies.append(node as Node3D)
+	return enemies
 
+
+## Every other living body (friend or foe) — used for the occupancy check.
+func _collect_respawn_bodies() -> Array[Node3D]:
+	var bodies: Array[Node3D] = []
+	for node in get_tree().get_nodes_in_group("damageable"):
+		if node == self or not (node is Node3D):
+			continue
+		if node.has_method("is_dead") and node.is_dead():
+			continue
+		bodies.append(node as Node3D)
+	return bodies
+
+
+## True when a ray from the enemy's eyes to a standing operator's chest at `pt` is not
+## blocked by world geometry (other characters never count as cover).
+func _spawn_visible_from(space: PhysicsDirectSpaceState3D, eye: Vector3, pt: Vector3, exclude: Array[RID]) -> bool:
+	if space == null:
+		return false
+	var query := PhysicsRayQueryParameters3D.create(eye, pt + Vector3(0, 1.4, 0))
+	query.exclude = exclude
+	query.collide_with_areas = false
+	return space.intersect_ray(query).is_empty()
+
+
+## True when a standing capsule at `pt` would overlap world geometry or another body.
+func _spawn_blocked(space: PhysicsDirectSpaceState3D, pt: Vector3) -> bool:
+	if space == null:
+		return false
+	var probe := CapsuleShape3D.new()
+	probe.radius = CAPSULE_RADIUS * 0.95
+	probe.height = STAND_HEIGHT - 0.1
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = probe
+	# Lifted slightly so the floor the point sits on doesn't count as "blocked".
+	query.transform = Transform3D(Basis.IDENTITY, pt + Vector3(0, STAND_HEIGHT * 0.5 + 0.08, 0))
+	query.collision_mask = collision_mask
+	query.collide_with_areas = false
+	query.exclude = [get_rid()]
+	return not space.intersect_shape(query, 1).is_empty()
+
+
+## Scores one candidate spawn point (higher = safer). Pure maths apart from the optional
+## physics checks, so tests can call it directly.
+func score_spawn_point(
+	pt: Vector3,
+	enemy_positions: Array[Vector3],
+	body_positions: Array[Vector3],
+	deaths: Array[Dictionary],
+	space: PhysicsDirectSpaceState3D = null,
+	los_exclude: Array[RID] = []
+) -> float:
+	var score: float = 0.0
+
+	# Distance balance: reward the nearest-enemy distance up to a cap, plus a little for
+	# being far from the enemy group overall.
 	if enemy_positions.is_empty():
-		return points[0] as Vector3
+		score += SPAWN_IDEAL_ENEMY_DIST
+	else:
+		var nearest: float = INF
+		var total: float = 0.0
+		for e in enemy_positions:
+			var d: float = pt.distance_to(e)
+			nearest = minf(nearest, d)
+			total += d
+			if d < SPAWN_NEAR_ENEMY_RADIUS:
+				score -= SPAWN_NEAR_ENEMY_PENALTY * (1.0 - d / SPAWN_NEAR_ENEMY_RADIUS)
+			# Line-of-sight safety (only enemies close enough to matter).
+			if space != null and d < 80.0 and _spawn_visible_from(space, e + Vector3(0, 1.5, 0), pt, los_exclude):
+				score -= SPAWN_LOS_PENALTY
+		score += minf(nearest, SPAWN_IDEAL_ENEMY_DIST)
+		score += 0.1 * minf(total / float(enemy_positions.size()), 60.0)
+
+	# Occupancy / clearance.
+	for b in body_positions:
+		if Vector2(pt.x - b.x, pt.z - b.z).length() < SPAWN_OCCUPIED_RADIUS and absf(pt.y - b.y) < 2.0:
+			score -= SPAWN_OCCUPIED_PENALTY
+			break
+	if space != null and _spawn_blocked(space, pt):
+		score -= SPAWN_OCCUPIED_PENALTY
+
+	# Recent deaths (our own count fully, other operators' at 60%).
+	for entry in deaths:
+		var dpos: Vector3 = entry.get("pos", Vector3.ZERO)
+		var dd: float = pt.distance_to(dpos)
+		if dd < SPAWN_DEATH_RADIUS:
+			var weight: float = 1.0 if int(entry.get("peer", -1)) == peer_id else 0.6
+			score -= SPAWN_DEATH_PENALTY * weight * (1.0 - dd / SPAWN_DEATH_RADIUS)
+	return score
+
+
+## v0.2.2: respawn always stands you up with a level, settled camera.
+func _reset_stance_and_camera() -> void:
+	_crouched = false
+	_apply_capsule_stance(false)
+	_eye_height = STAND_EYE_HEIGHT
+	_land_offset = 0.0
+	_sprint_weight = 0.0
+	_hit_kick = Vector2.ZERO
+	_was_on_floor = true
+	if head_pivot != null:
+		head_pivot.position.y = STAND_EYE_HEIGHT
+	if camera != null:
+		camera.position = Vector3.ZERO
+		camera.rotation.z = 0.0
+
+
+func _pick_respawn_position() -> Vector3:
+	var scene := get_tree().current_scene
+	if scene == null or not scene.has_method("get_player_spawn_points"):
+		return spawn_position
+
+	var points: Array = scene.get_player_spawn_points()
+	if points.is_empty():
+		return spawn_position
+
+	var enemy_nodes: Array[Node3D] = _collect_respawn_enemies()
+	var enemy_positions: Array[Vector3] = []
+	for n in enemy_nodes:
+		enemy_positions.append(n.global_position)
+	var body_positions: Array[Vector3] = []
+	var los_exclude: Array[RID] = [get_rid()]
+	for b in _collect_respawn_bodies():
+		body_positions.append(b.global_position)
+		if b is CollisionObject3D:
+			los_exclude.append((b as CollisionObject3D).get_rid())
+	var deaths: Array[Dictionary] = _recent_death_entries()
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state if is_inside_tree() else null
 
 	var best_point: Vector3 = points[0] as Vector3
-	var best_min_dist: float = -1.0
+	var best_score: float = -INF
 	for raw_pt in points:
 		var pt: Vector3 = raw_pt as Vector3
-		var nearest_enemy_dist: float = INF
-		for enemy_pos in enemy_positions:
-			nearest_enemy_dist = minf(nearest_enemy_dist, pt.distance_to(enemy_pos))
-		if nearest_enemy_dist > best_min_dist:
-			best_min_dist = nearest_enemy_dist
+		# Tiny jitter so equally-safe points rotate instead of always picking the first.
+		var score: float = score_spawn_point(pt, enemy_positions, body_positions, deaths, space, los_exclude) + randf() * 1.5
+		if score > best_score:
+			best_score = score
 			best_point = pt
 	return best_point
 
