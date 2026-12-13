@@ -9,6 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Planned
 - **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
 
+## [0.3.0] - 2026-12-13
+
+### Added & Improved
+- **Tactical Bodycam 3D Visual, Shader & Lighting Overhaul (#15)**:
+  - Added cached procedural PBR texture & material library (`scripts/pbr_materials.gd`) with `FastNoiseLite` albedo, normal, and roughness maps (cracked concrete, wet scuffed floors, rusted steel, brushed gunmetal, tactical Kevlar, gloved hands) applied across all four arenas, weapons, and character rigs.
+  - Added full-screen tactical bodycam post-processing shader (`shaders/bodycam_post.gdshader`) with wide-angle lens distortion, edge chromatic aberration, CMOS grain, cold tactical color grading, vignette, chest-cam `REC ●` OSD, and a live **Bodycam Filter** Settings toggle (enabled by default).
+  - Upgraded first-person camera physics (weapon inertia/sway, chest-mount stride roll, muzzle-flash lighting kick), multi-part weapon & gloved hand detail, shadow-casting weapon-mounted tactical flashlight, arena environmental dressing, and bullet impact scorch decals.
+  - Fixed top-bar HUD overlap at `1280×720` and restored clear visible borders on unchecked Settings & Menu checkboxes.
+- **Tactical Website Redesign & Auto-Updating Downloads (#14)**:
+  - Redesigned `web/` (`biomechwar.kodade.com`) with a dark 2029 tactical bodycam aesthetic, OS-aware hero download CTA, dynamic GitHub Latest Release resolution (with `v0.2.3` fallback), and live room-server telemetry.
+
 ## [0.2.3] - 2026-12-13
 
 ### Added & Improved
