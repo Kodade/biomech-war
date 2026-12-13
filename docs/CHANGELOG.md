@@ -9,6 +9,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Planned
 - **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
 
+## [0.4.0] - 2026-12-13
+
+### Added & Improved
+- **CC0 Poly Haven 1K PBR Materials, Arena Props & Adaptive Bodycam Lighting (#22)**:
+  - Integrated verified CC0 1K PBR texture sets (cracked concrete, worn asphalt, rusty corrugated iron, rusty metal grating — albedo, normal, roughness, documented in `THIRD_PARTY_LICENSES.md`) with headless-safe procedural fallbacks.
+  - Added industrial arena prop dressing, `audio_surface` floor metadata (`concrete`, `metal`, `rubble`) across all four arenas, and adaptive ACES bodycam lighting.
+- **High-Detail First-Person Weapons, Articulated Gloves, Ejecting Brass & Muzzle Smoke (#23)**:
+  - Upgraded all 7 first-person weapon models (AR-15, MP5, 1911, M870, M24, RPG, Phase-40) with detailed receivers, rails, optics, and articulated tactical gloved hands.
+  - Added pooled spinning ejecting brass shell casings / red shotgun hulls, lingering muzzle smoke puffs, and muzzle flash bursts.
+- **Studio Audio Pack, Reverb Bus Layout, Surface Footsteps & 2029 Arena Ambience (#25)**:
+  - Added `default_bus_layout.tres` (`Master` limiter, `SFX`/`World` per-arena reverb presets, `Weapons`, `Foley`, `Impacts`, `Feedback`, `Ambience`, `UI`).
+  - Shipped 87 mastered multi-variant `.ogg` SFX clips + 4 seamless 2029 arena ambient battleground loops (2.6 MB total) with procedural fallback and instant silent headless startup, plus surface-aware footsteps for players and bots.
+- **Articulated Human & Biomech Character Rigs (#24)**:
+  - Upgraded Human Resistance operators (tactical helmet with amber visor, plate carrier, pads, gloves) and Standard/Enforcer/Juggernaut Biomech silhouettes while preserving combat telegraphs and identical competitive hitboxes.
+
 ## [0.3.2] - 2026-12-13
 
 ### Fixed
