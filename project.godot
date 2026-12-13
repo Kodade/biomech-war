@@ -9,7 +9,7 @@ config/name="BioMech War"
 config/description="A dark biomechanical FPS set in 2029 Sector 7 Ruins."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "Forward Plus")
-config/icon="res://assets/brand/desktop/icon.svg"
+config/icon="res://assets/brand/desktop/icon-1024.png"
 
 [autoload]
 

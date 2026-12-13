@@ -1,4 +1,4 @@
-![BioMech War — Sector 7 · 2029](assets/brand/social/github-social-1280x640.png)
+![BioMech War — Sector 7 · 2029](assets/brand/social/og-image-1200x630.png)
 
 # BioMech War
 
