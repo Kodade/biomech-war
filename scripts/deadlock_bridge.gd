@@ -27,7 +27,7 @@ extends Node3D
 ## - MatchManager.start_match() is called BEFORE bots and players spawn
 ## - Deterministic node names: "Pickup_0".."Pickup_5", "Bot_0".."Bot_4", "Player_<peer_id>"
 ## - Bots spawn in solo, or in multiplayer only when GameConfig.include_bots_in_mp is true
-## - get_player_spawn_points() returns 6 safe ground-level respawn spots
+## - get_player_spawn_points() returns 10 safe respawn spots
 
 const PlayerScene := preload("res://scenes/player.tscn")
 const BotScene := preload("res://scenes/biomech_bot.tscn")
@@ -68,14 +68,19 @@ var _crack_mat: StandardMaterial3D
 ## Flickering lights (flares & embers): each entry is [OmniLight3D, base_energy, phase].
 var _flicker_lights: Array = []
 
-## Safe, ground-level player spawn spots: three on each end plaza.
+## Safe player spawn spots: 6 on the end plazas, 2 on the open highway deck flanks, and
+## 2 on the under-bridge catwalks (10 distinct spots so 8-player matches never overlap).
 var _player_spawn_points: Array[Vector3] = [
-	Vector3(0, 0.5, 35),     # north plaza centre (solo spawn)
-	Vector3(0, 0.5, -35),    # south plaza centre
-	Vector3(-12, 0.5, 35),   # north plaza west
-	Vector3(12, 0.5, -35),   # south plaza east
-	Vector3(12, 0.5, 35),    # north plaza east
-	Vector3(-12, 0.5, -35),  # south plaza west
+	Vector3(0, 0.5, 35),                  # north plaza centre (solo spawn)
+	Vector3(0, 0.5, -35),                 # south plaza centre
+	Vector3(-12, 0.5, 35),                # north plaza west
+	Vector3(12, 0.5, -35),                # south plaza east
+	Vector3(12, 0.5, 35),                 # north plaza east
+	Vector3(-12, 0.5, -35),               # south plaza west
+	Vector3(-6, 0.5, 24),                 # north highway deck, west lane
+	Vector3(6, 0.5, -24),                 # south highway deck, east lane
+	Vector3(-10.5, CATWALK_Y + 0.5, 0),   # west under-bridge catwalk centre
+	Vector3(10.5, CATWALK_Y + 0.5, 0),    # east under-bridge catwalk centre
 ]
 
 

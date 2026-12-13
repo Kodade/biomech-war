@@ -92,6 +92,8 @@ var _primary_btn: OptionButton
 var _map_btn: OptionButton
 var _map_summary_label: Label
 var _deploy_btn: Button
+var _settings_btn: Button
+var _menu_scroll: ScrollContainer
 # v0.1.7 game mode / team widgets
 var _mode_btn: OptionButton
 var _team_label: Label
@@ -138,7 +140,10 @@ var _upnp_status_label: Label
 var _browser_overlay: Control
 var _browser_status_label: Label
 var _browser_refresh_btn: Button
+var _browser_close_btn: Button
 var _browser_list: VBoxContainer
+var _browser_loading: bool = false
+var _browser_timeout_timer: Timer
 
 # v0.1.6 Brand Kit fonts (null = use Godot's default font)
 var _heading_font: Font
@@ -178,6 +183,13 @@ func _ready() -> void:
 	_save_timer.timeout.connect(_save_profile_now)
 	add_child(_save_timer)
 
+	# Safety net for Public Server Browser refreshes so the UI never stays stuck loading.
+	_browser_timeout_timer = Timer.new()
+	_browser_timeout_timer.one_shot = true
+	_browser_timeout_timer.wait_time = RoomCodeClientScript.REQUEST_TIMEOUT + 2.0
+	_browser_timeout_timer.timeout.connect(_on_browser_timeout)
+	add_child(_browser_timeout_timer)
+
 	_build_menu()
 	_apply_cli_flags()
 	_load_selections_from_config()
@@ -200,6 +212,10 @@ func _ready() -> void:
 	NetworkManager.room_code_failed.connect(_on_room_code_failed)
 	NetworkManager.upnp_status_changed.connect(_on_upnp_status_changed)
 	NetworkManager.public_servers_updated.connect(_on_public_servers_updated)
+	if NetworkManager.has_signal("public_servers_failed"):
+		NetworkManager.connect("public_servers_failed", _on_public_servers_failed)
+	if NetworkManager.room_client != null and NetworkManager.room_client.has_signal("request_failed"):
+		NetworkManager.room_client.connect("request_failed", _on_room_client_request_failed)
 	# v0.1.9: keep the Settings controller status line current as pads plug in / out.
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 
@@ -208,6 +224,12 @@ func _ready() -> void:
 		_set_status(NetworkManager.last_disconnect_reason, STATUS_ERROR)
 		NetworkManager.last_disconnect_reason = ""
 	_refresh_lobby()
+	_wire_menu_focus_neighbors()
+	# Explicit initial keyboard/controller focus on Deploy (both immediate and deferred
+	# so headless layout checks and live desktop launches always start with valid focus).
+	if _deploy_btn != null:
+		_deploy_btn.grab_focus()
+		_deploy_btn.call_deferred("grab_focus")
 
 
 func _process(delta: float) -> void:
@@ -258,94 +280,109 @@ func _build_menu() -> void:
 	center.add_child(row)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(410, 540)
+	panel.custom_minimum_size = Vector2(410, 640)
 	row.add_child(panel)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 24)
-	margin.add_theme_constant_override("margin_bottom", 24)
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 9)
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title := Label.new()
 	title.text = "BIOMECH WAR"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_apply_heading_font(title, 40)
+	_apply_heading_font(title, 36)
 	title.add_theme_color_override("font_color", COLOR_TEXT)
 	vbox.add_child(title)
 
 	_subtitle_label = Label.new()
 	_subtitle_label.text = "SECTOR 7 RUINS  //  2029 FUTURE WAR"
 	_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_apply_heading_font(_subtitle_label, 16)
+	_apply_heading_font(_subtitle_label, 15)
 	_subtitle_label.add_theme_color_override("font_color", COLOR_CRIMSON)
 	vbox.add_child(_subtitle_label)
 
 	vbox.add_child(HSeparator.new())
 
+	# Scrollable loadout / mode / map selectors so Deploy and Settings remain
+	# permanently visible in the sticky footer at 1280x720 (even in TDM).
+	_menu_scroll = ScrollContainer.new()
+	_menu_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_menu_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_menu_scroll.follow_focus = true
+	vbox.add_child(_menu_scroll)
+
+	var selectors_vbox := VBoxContainer.new()
+	selectors_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	selectors_vbox.add_theme_constant_override("separation", 7)
+	_menu_scroll.add_child(selectors_vbox)
+
 	# Man / Woman cosmetic selector
 	var g_label := Label.new()
 	g_label.text = "Character (Equal Hitbox & Speed):"
-	vbox.add_child(g_label)
+	selectors_vbox.add_child(g_label)
 
 	_gender_btn = OptionButton.new()
 	_gender_btn.add_item("Man")
 	_gender_btn.add_item("Woman")
-	vbox.add_child(_gender_btn)
+	selectors_vbox.add_child(_gender_btn)
 
 	# Faction / Skin selector
 	var s_label := Label.new()
 	s_label.text = "Appearance Skin:"
-	vbox.add_child(s_label)
+	selectors_vbox.add_child(s_label)
 
 	_skin_btn = OptionButton.new()
 	_skin_btn.add_item("Human Resistance")
 	_skin_btn.add_item("Biomech Infiltrator")
-	vbox.add_child(_skin_btn)
+	selectors_vbox.add_child(_skin_btn)
 
 	# Starting Primary selector
 	var p_label := Label.new()
 	p_label.text = "Starting Primary (+ 1911 .45, Frag, Flashbang):"
-	vbox.add_child(p_label)
+	selectors_vbox.add_child(p_label)
 
 	_primary_btn = OptionButton.new()
 	_primary_btn.add_item("AR-15 (Assault Rifle)")
 	_primary_btn.add_item("MP5 (SMG)")
 	_primary_btn.add_item("M870 (Shotgun)")
 	_primary_btn.add_item("M24 (Sniper Rifle)")
-	vbox.add_child(_primary_btn)
+	selectors_vbox.add_child(_primary_btn)
 
 	# Arena Map selector (synced live from Host to Clients in Multiplayer)
 	var m_label := Label.new()
 	m_label.text = "Arena Map:"
-	vbox.add_child(m_label)
+	selectors_vbox.add_child(m_label)
 
 	_map_btn = OptionButton.new()
 	for map_entry: Dictionary in MapRegistryScript.MAPS:
 		_map_btn.add_item(str(map_entry.get("name", "Sector 7 Ruins")))
-	vbox.add_child(_map_btn)
+	selectors_vbox.add_child(_map_btn)
 
 	_map_summary_label = Label.new()
 	_map_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_map_summary_label.add_theme_font_size_override("font_size", 13)
 	_map_summary_label.add_theme_color_override("font_color", COLOR_MUTED)
-	vbox.add_child(_map_summary_label)
+	selectors_vbox.add_child(_map_summary_label)
 
 	# v0.1.7: Game Mode (host-controlled in a lobby) + Team / Friendly Fire (TDM only).
 	var mode_label := Label.new()
 	mode_label.text = "Game Mode:"
-	vbox.add_child(mode_label)
+	selectors_vbox.add_child(mode_label)
 
 	_mode_btn = OptionButton.new()
 	_mode_btn.add_item("Free-For-All (25 Kills)")
 	_mode_btn.add_item("Team Deathmatch (35 Kills)")
 	_mode_btn.add_item("Co-op Wave Survival (10 Waves)")
-	vbox.add_child(_mode_btn)
+	selectors_vbox.add_child(_mode_btn)
 
 	_mode_hint_label = Label.new()
 	_mode_hint_label.text = COOP_MODE_HINT
@@ -353,46 +390,51 @@ func _build_menu() -> void:
 	_mode_hint_label.add_theme_font_size_override("font_size", 13)
 	_mode_hint_label.add_theme_color_override("font_color", COLOR_MUTED)
 	_mode_hint_label.visible = false
-	vbox.add_child(_mode_hint_label)
+	selectors_vbox.add_child(_mode_hint_label)
 
 	_team_label = Label.new()
 	_team_label.text = "Team (Cosmetic Side - Equal Hitbox & Speed):"
-	vbox.add_child(_team_label)
+	selectors_vbox.add_child(_team_label)
 
 	_team_btn = OptionButton.new()
 	_team_btn.add_item("Resistance (Blue)")
 	_team_btn.add_item("Biomech (Crimson)")
-	vbox.add_child(_team_btn)
+	selectors_vbox.add_child(_team_btn)
 
 	_ff_check = CheckBox.new()
 	_ff_check.text = "Friendly Fire"
-	vbox.add_child(_ff_check)
+	selectors_vbox.add_child(_ff_check)
 
 	# v0.1.9: Biomech bot difficulty (host-controlled in a lobby). Bots only — humans are
 	# always identical, so this never touches the Fair PvP invariant.
 	var diff_label := Label.new()
 	diff_label.text = "Bot Difficulty:"
-	vbox.add_child(diff_label)
+	selectors_vbox.add_child(diff_label)
 
 	_difficulty_btn = OptionButton.new()
 	_difficulty_btn.add_item("Recruit (Easy)")
 	_difficulty_btn.add_item("Veteran (Standard)")
 	_difficulty_btn.add_item("Terminator (Brutal)")
-	vbox.add_child(_difficulty_btn)
+	selectors_vbox.add_child(_difficulty_btn)
 
-	vbox.add_child(HSeparator.new())
+	# Persistent sticky footer: always visible regardless of mode or scroll position.
+	var footer_vbox := VBoxContainer.new()
+	footer_vbox.add_theme_constant_override("separation", 8)
+	vbox.add_child(footer_vbox)
+
+	footer_vbox.add_child(HSeparator.new())
 
 	_deploy_btn = Button.new()
 	_deploy_btn.text = "DEPLOY: SECTOR 7 RUINS (SOLO)"
-	_deploy_btn.custom_minimum_size = Vector2(0, 48)
+	_deploy_btn.custom_minimum_size = Vector2(0, 46)
 	_style_cta_button(_deploy_btn)
 	_deploy_btn.pressed.connect(_on_deploy_pressed)
-	vbox.add_child(_deploy_btn)
+	footer_vbox.add_child(_deploy_btn)
 
 	# v0.1.6: CONTINUE LAST DEPLOY (only once a map has been played) + SETTINGS.
 	var quick_row := HBoxContainer.new()
 	quick_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(quick_row)
+	footer_vbox.add_child(quick_row)
 
 	_continue_btn = Button.new()
 	_continue_btn.text = "CONTINUE LAST DEPLOY"
@@ -402,12 +444,13 @@ func _build_menu() -> void:
 	_continue_btn.pressed.connect(_on_continue_pressed)
 	quick_row.add_child(_continue_btn)
 
-	var settings_btn := Button.new()
-	settings_btn.text = "SETTINGS"
-	settings_btn.custom_minimum_size = Vector2(120, 40)
-	settings_btn.add_theme_font_size_override("font_size", 15)
-	settings_btn.pressed.connect(_open_settings)
-	quick_row.add_child(settings_btn)
+	_settings_btn = Button.new()
+	_settings_btn.text = "SETTINGS"
+	_settings_btn.custom_minimum_size = Vector2(120, 40)
+	_settings_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_btn.add_theme_font_size_override("font_size", 15)
+	_settings_btn.pressed.connect(_open_settings)
+	quick_row.add_child(_settings_btn)
 
 	# Live summary refresh whenever any selector changes (also re-sends our lobby profile).
 	_gender_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
@@ -445,7 +488,7 @@ func _build_menu() -> void:
 ## Right-hand "Operator Profile" card: 3D rig preview + live loadout summary.
 func _build_profile_panel() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(370, 540)
+	panel.custom_minimum_size = Vector2(370, 640)
 
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
@@ -753,6 +796,8 @@ func _refresh_mode_widgets() -> void:
 			_difficulty_btn.select(diff_index)
 		_difficulty_btn.disabled = is_client
 
+	_wire_menu_focus_neighbors()
+
 
 func _on_loadout_changed() -> void:
 	_refresh_summary()
@@ -795,7 +840,7 @@ func _deploy_solo(map_id: String) -> void:
 ## Right-most column: Host / Join setup, then the live Lobby Roster once connected.
 func _build_multiplayer_panel() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(400, 540)
+	panel.custom_minimum_size = Vector2(400, 640)
 
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
@@ -803,7 +848,8 @@ func _build_multiplayer_panel() -> PanelContainer:
 	panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var header := Label.new()
@@ -812,10 +858,24 @@ func _build_multiplayer_panel() -> PanelContainer:
 	header.add_theme_color_override("font_color", COLOR_ICE)
 	vbox.add_child(header)
 
+	# Keep multiplayer controls inside a ScrollContainer so tall lobby/setup views never
+	# push the 3-column menu row past 720p vertical bounds.
+	var mp_scroll := ScrollContainer.new()
+	mp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mp_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	mp_scroll.follow_focus = true
+	vbox.add_child(mp_scroll)
+
+	var mp_body := VBoxContainer.new()
+	mp_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mp_body.add_theme_constant_override("separation", 8)
+	mp_scroll.add_child(mp_body)
+
 	# --- Setup view (offline): callsign, address, Host / Join ---
 	_setup_box = VBoxContainer.new()
 	_setup_box.add_theme_constant_override("separation", 8)
-	vbox.add_child(_setup_box)
+	mp_body.add_child(_setup_box)
 
 	var name_label := Label.new()
 	name_label.text = "Player Callsign:"
@@ -920,18 +980,18 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_bots_check.text = "Include Biomech AI Bots"
 	_bots_check.button_pressed = GameConfig.include_bots_in_mp
 	_bots_check.toggled.connect(_on_bots_toggled)
-	vbox.add_child(_bots_check)
+	mp_body.add_child(_bots_check)
 
 	_public_room_check = CheckBox.new()
 	_public_room_check.text = "List in Public Server Browser"
 	_public_room_check.button_pressed = NetworkManager.is_public_room
 	_public_room_check.toggled.connect(_on_public_room_toggled)
-	vbox.add_child(_public_room_check)
+	mp_body.add_child(_public_room_check)
 
 	# --- Lobby view (hosting or connected) ---
 	_lobby_box = VBoxContainer.new()
 	_lobby_box.add_theme_constant_override("separation", 8)
-	vbox.add_child(_lobby_box)
+	mp_body.add_child(_lobby_box)
 
 	_lobby_header = Label.new()
 	_lobby_header.add_theme_font_size_override("font_size", 18)
@@ -1197,6 +1257,7 @@ func _refresh_lobby() -> void:
 	_refresh_upnp_status_label(NetworkManager.upnp_status_text, NetworkManager.upnp_internet_ready)
 
 	if not in_lobby:
+		_wire_menu_focus_neighbors()
 		return
 
 	var count: int = NetworkManager.players.size()
@@ -1260,6 +1321,116 @@ func _refresh_lobby() -> void:
 		info.add_theme_color_override("font_color",
 			Color(1.0, 0.55, 0.5) if is_biomech else Color(0.95, 0.85, 0.6))
 		row.add_child(info)
+
+	_wire_menu_focus_neighbors()
+
+
+## Wires explicit keyboard / controller focus neighbors across all currently visible
+## interactive controls in the left (loadout + sticky footer) and right (multiplayer) columns.
+func _wire_menu_focus_neighbors() -> void:
+	if _deploy_btn == null or _settings_btn == null:
+		return
+
+	# Left column rows: each entry is an Array of 1 or 2 controls on the same horizontal row.
+	var left_rows: Array = []
+	for ctrl in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn]:
+		if _is_control_navigable(ctrl):
+			left_rows.append([ctrl])
+	var footer_row: Array = []
+	if _is_control_navigable(_continue_btn):
+		footer_row.append(_continue_btn)
+	if _is_control_navigable(_settings_btn):
+		footer_row.append(_settings_btn)
+	if not footer_row.is_empty():
+		left_rows.append(footer_row)
+
+	# Right column rows (either offline setup or active lobby).
+	var right_rows: Array = []
+	if _setup_box != null and _setup_box.visible:
+		if _is_control_navigable(_callsign_edit):
+			right_rows.append([_callsign_edit])
+		var addr_ctrls: Array = []
+		if _is_control_navigable(_ip_edit):
+			addr_ctrls.append(_ip_edit)
+		if _is_control_navigable(_port_edit):
+			addr_ctrls.append(_port_edit)
+		if not addr_ctrls.is_empty():
+			right_rows.append(addr_ctrls)
+		var host_ctrls: Array = []
+		if _is_control_navigable(_host_btn):
+			host_ctrls.append(_host_btn)
+		if _is_control_navigable(_join_btn):
+			host_ctrls.append(_join_btn)
+		if not host_ctrls.is_empty():
+			right_rows.append(host_ctrls)
+		var code_ctrls: Array = []
+		if _is_control_navigable(_room_code_edit):
+			code_ctrls.append(_room_code_edit)
+		if _is_control_navigable(_join_code_btn):
+			code_ctrls.append(_join_code_btn)
+		if not code_ctrls.is_empty():
+			right_rows.append(code_ctrls)
+		for ctrl in [_public_servers_btn, _matchmaker_edit, _bots_check, _public_room_check]:
+			if _is_control_navigable(ctrl):
+				right_rows.append([ctrl])
+	else:
+		for ctrl in [_bots_check, _public_room_check, _copy_code_btn, _start_btn, _leave_btn]:
+			if _is_control_navigable(ctrl):
+				right_rows.append([ctrl])
+
+	var right_entry: Control = right_rows[0][0] if not right_rows.is_empty() else null
+	var left_entry: Control = _deploy_btn if _is_control_navigable(_deploy_btn) else (left_rows[0][0] if not left_rows.is_empty() else null)
+
+	_wire_column_rows(left_rows, null, right_entry)
+	_wire_column_rows(right_rows, left_entry, null)
+
+	# Flat tab order across left column then right column.
+	var flat: Array[Control] = []
+	for r: Array in left_rows:
+		for c: Control in r:
+			flat.append(c)
+	for r: Array in right_rows:
+		for c: Control in r:
+			flat.append(c)
+	for i in range(flat.size()):
+		var cur: Control = flat[i]
+		var prev_c: Control = flat[(i - 1 + flat.size()) % flat.size()]
+		var next_c: Control = flat[(i + 1) % flat.size()]
+		cur.focus_previous = cur.get_path_to(prev_c)
+		cur.focus_next = cur.get_path_to(next_c)
+
+
+func _is_control_navigable(ctrl: Control) -> bool:
+	if ctrl == null or not ctrl.is_inside_tree() or not ctrl.is_visible_in_tree():
+		return false
+	if ctrl is BaseButton and (ctrl as BaseButton).disabled:
+		return false
+	return ctrl.focus_mode != Control.FOCUS_NONE
+
+
+func _wire_column_rows(rows: Array, left_column_target: Control, right_column_target: Control) -> void:
+	for row_idx in range(rows.size()):
+		var cur_row: Array = rows[row_idx]
+		var above_row: Array = rows[row_idx - 1] if row_idx > 0 else rows[rows.size() - 1]
+		var below_row: Array = rows[row_idx + 1] if row_idx + 1 < rows.size() else rows[0]
+		for col_idx in range(cur_row.size()):
+			var ctrl: Control = cur_row[col_idx]
+			var up_target: Control = above_row[mini(col_idx, above_row.size() - 1)]
+			var down_target: Control = below_row[mini(col_idx, below_row.size() - 1)]
+			ctrl.focus_neighbor_top = ctrl.get_path_to(up_target)
+			ctrl.focus_neighbor_bottom = ctrl.get_path_to(down_target)
+			if col_idx > 0:
+				ctrl.focus_neighbor_left = ctrl.get_path_to(cur_row[col_idx - 1])
+			elif left_column_target != null:
+				ctrl.focus_neighbor_left = ctrl.get_path_to(left_column_target)
+			else:
+				ctrl.focus_neighbor_left = NodePath("")
+			if col_idx + 1 < cur_row.size():
+				ctrl.focus_neighbor_right = ctrl.get_path_to(cur_row[col_idx + 1])
+			elif right_column_target != null:
+				ctrl.focus_neighbor_right = ctrl.get_path_to(right_column_target)
+			else:
+				ctrl.focus_neighbor_right = NodePath("")
 
 
 # ===========================================================================
@@ -1454,6 +1625,7 @@ func _refresh_career() -> void:
 		_continue_btn.visible = has_last
 		if has_last:
 			_continue_btn.tooltip_text = "Solo vs bots on %s" % MapRegistryScript.get_display_name(last_map)
+		_wire_menu_focus_neighbors()
 
 
 # --- Settings modal --------------------------------------------------------
@@ -1600,6 +1772,8 @@ func _open_settings() -> void:
 func _close_settings() -> void:
 	_settings_overlay.visible = false
 	_save_profile_now()
+	if _settings_btn != null and _settings_btn.is_visible_in_tree():
+		_settings_btn.grab_focus()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1664,11 +1838,11 @@ func _build_server_browser_overlay() -> Control:
 	_browser_refresh_btn.pressed.connect(_refresh_public_servers)
 	header_row.add_child(_browser_refresh_btn)
 
-	var close_btn := Button.new()
-	close_btn.text = "CLOSE"
-	close_btn.custom_minimum_size = Vector2(100, 38)
-	close_btn.pressed.connect(_close_server_browser)
-	header_row.add_child(close_btn)
+	_browser_close_btn = Button.new()
+	_browser_close_btn.text = "CLOSE"
+	_browser_close_btn.custom_minimum_size = Vector2(100, 38)
+	_browser_close_btn.pressed.connect(_close_server_browser)
+	header_row.add_child(_browser_close_btn)
 
 	_browser_status_label = Label.new()
 	_browser_status_label.text = "Loading public servers..."
@@ -1723,15 +1897,29 @@ func _open_server_browser() -> void:
 		return
 	_apply_matchmaker_url()
 	_browser_overlay.visible = true
+	if _browser_close_btn != null:
+		_browser_close_btn.grab_focus()
 	_refresh_public_servers()
 
 
 func _close_server_browser() -> void:
+	_browser_loading = false
+	if _browser_timeout_timer != null:
+		_browser_timeout_timer.stop()
+	if _browser_refresh_btn != null:
+		_browser_refresh_btn.disabled = false
 	if _browser_overlay != null:
 		_browser_overlay.visible = false
+	if _public_servers_btn != null and _public_servers_btn.is_visible_in_tree():
+		_public_servers_btn.grab_focus()
+	elif _deploy_btn != null and _deploy_btn.is_visible_in_tree():
+		_deploy_btn.grab_focus()
 
 
 func _refresh_public_servers() -> void:
+	_browser_loading = true
+	if _browser_timeout_timer != null:
+		_browser_timeout_timer.start()
 	if _browser_status_label != null:
 		_browser_status_label.text = "Loading public servers..."
 		_browser_status_label.add_theme_color_override("font_color", COLOR_ICE)
@@ -1743,7 +1931,54 @@ func _refresh_public_servers() -> void:
 	NetworkManager.fetch_public_servers()
 
 
+func _on_room_client_request_failed(reason: String) -> void:
+	# RoomCodeClient shares request_failed between background heartbeats and directory
+	# refreshes. Only update the server browser if a directory fetch is actively in flight.
+	if not _browser_loading:
+		return
+	_on_public_servers_failed(reason)
+
+
+func _on_browser_timeout() -> void:
+	if not _browser_loading:
+		return
+	_on_public_servers_failed("Timed out waiting for the server directory.")
+
+
+func _on_public_servers_failed(reason: String) -> void:
+	_browser_loading = false
+	if _browser_timeout_timer != null:
+		_browser_timeout_timer.stop()
+	if _browser_refresh_btn != null:
+		_browser_refresh_btn.disabled = false
+
+	var clean_reason: String = reason.strip_edges()
+	if clean_reason.is_empty():
+		clean_reason = "Could not reach the server directory."
+	if _browser_status_label != null:
+		_browser_status_label.text = "Error: %s — Press REFRESH to retry." % clean_reason
+		_browser_status_label.add_theme_color_override("font_color", STATUS_ERROR)
+
+	if _browser_list != null:
+		for child in _browser_list.get_children():
+			child.queue_free()
+		var err_lbl := Label.new()
+		err_lbl.text = "Could not load public servers from %s.\n%s\n\nCheck your Matchmaker URL or network connection, then press REFRESH to try again." % [
+			GameConfig.room_server_url, clean_reason]
+		err_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		err_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		err_lbl.add_theme_font_size_override("font_size", 15)
+		err_lbl.add_theme_color_override("font_color", STATUS_ERROR)
+		_browser_list.add_child(err_lbl)
+
+	if _browser_overlay != null and _browser_overlay.visible and _browser_refresh_btn != null:
+		_browser_refresh_btn.grab_focus()
+
+
 func _on_public_servers_updated(servers: Array) -> void:
+	_browser_loading = false
+	if _browser_timeout_timer != null:
+		_browser_timeout_timer.stop()
 	if _browser_refresh_btn != null:
 		_browser_refresh_btn.disabled = false
 	if _browser_list == null:
