@@ -30,6 +30,8 @@ extends Node
 # Settings
 # ---------------------------------------------------------------------------
 
+const ProjectileSmokeScript := preload("res://scripts/projectile_smoke.gd")
+
 ## Samples per second. 22050 Hz is plenty for punchy game SFX and keeps the
 ## generated clips small and fast to build.
 const MIX_RATE: int = 22050
@@ -37,7 +39,15 @@ const MIX_RATE: int = 22050
 ## How many sounds can overlap at once. When every player is busy the oldest
 ## one is reused (voice stealing), which is what most games do.
 const POOL_2D_SIZE: int = 16
-const POOL_3D_SIZE: int = 8
+const POOL_3D_SIZE: int = 24
+const DEFAULT_MAX_DISTANCE_3D: float = 80.0
+
+## Host-authoritative smoke volume validation limits.
+const SMOKE_MIN_RADIUS: float = 2.0
+const SMOKE_MAX_RADIUS: float = 12.0
+const SMOKE_MIN_DURATION: float = 2.0
+const SMOKE_MAX_DURATION: float = 25.0
+const SMOKE_REQUEST_COOLDOWN_MSEC: int = 400
 
 ## Fixed seed so the synthesized sounds are identical on every launch and on
 ## every machine (nice for multiplayer consistency and for debugging).
@@ -68,6 +78,10 @@ var _play_rng := RandomNumberGenerator.new()
 ## Audio bus the players output to. Uses an "SFX" bus if the project has one.
 var _bus: StringName = &"Master"
 
+## Host-tracked active smoke volumes for authoritative replication & inspection.
+var _active_smoke_volumes: Array[Dictionary] = []
+var _last_smoke_request_msec: Dictionary = {}
+
 
 func _ready() -> void:
 	# Keep playing sounds even if the game tree is paused (e.g. pause menu clicks).
@@ -85,26 +99,84 @@ func _ready() -> void:
 # PUBLIC API
 # ===========================================================================
 
+## Plays a synthesized clip at `world_pos` using the pooled AudioStreamPlayer3D
+## system with inverse-distance attenuation and distant low-pass muffling.
+func play_3d(
+	clip_name: String,
+	world_pos: Vector3,
+	volume_db: float = 0.0,
+	pitch_scale: float = 1.0,
+	max_distance: float = DEFAULT_MAX_DISTANCE_3D
+) -> void:
+	var safe_max_dist: float = maxf(max_distance, 5.0)
+	var vp: Viewport = get_viewport()
+	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	# 3D audio needs an active Camera3D (the "ears").
+	if cam == null:
+		if DisplayServer.get_name() == "headless":
+			return
+		_play_2d(clip_name, volume_db - 6.0, pitch_scale)
+		return
+	# Cull far-away sounds before stealing a 3D pool voice.
+	if cam.global_position.distance_to(world_pos) > safe_max_dist * 1.15:
+		return
+	var clip: AudioStreamWAV = _pick_clip(clip_name)
+	if clip == null:
+		return
+	var p: AudioStreamPlayer3D = _get_3d_player()
+	p.stream = clip
+	# Our parent is a plain Node (not Node3D), so global_position is world space.
+	p.global_position = world_pos
+	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	p.max_distance = safe_max_dist
+	p.unit_size = clampf(safe_max_dist * 0.14, 4.0, 22.0)
+	p.volume_db = volume_db + sfx_volume_db
+	p.max_db = maxf(p.volume_db + 3.0, 6.0)
+	p.pitch_scale = clampf(pitch_scale, 0.25, 4.0)
+	p.play()
+
+
 ## Gunshot for the given weapon name (matches weapon_manager.gd names).
-func play_gunshot(weapon_name: String) -> void:
-	match weapon_name:
-		"AR-15":
-			_play_2d("gun_ar15", -2.0, _jitter(0.04))
-		"MP5":
-			_play_2d("gun_mp5", -4.0, _jitter(0.05))
-		"1911 .45":
-			_play_2d("gun_1911", -1.0, _jitter(0.03))
-		"RPG-7", "RPG":
-			_play_2d("gun_rpg", 0.0, _jitter(0.02))
-		"M870 SHOTGUN":
-			_play_2d("gun_shotgun", 0.0, _jitter(0.03))
-		"M24 SNIPER":
-			_play_2d("gun_sniper", 0.5, _jitter(0.02))
-		"PHASE-40 PLASMA":
-			_play_2d("gun_plasma", -1.5, _jitter(0.03))
-		_:
-			# Unknown weapon: fall back to a generic rifle shot.
-			_play_2d("gun_ar15", -3.0, _jitter(0.05))
+## Pass `world_pos` to play in 3D spatial audio; omit for flat 2D first-person audio.
+func play_gunshot(weapon_name: String, world_pos: Vector3 = Vector3.INF) -> void:
+	if world_pos.is_finite():
+		play_gunshot_3d(weapon_name, world_pos)
+		return
+	var spec: Dictionary = _gunshot_spec(weapon_name)
+	_play_2d(String(spec["clip"]), float(spec["vol_2d"]), _jitter(float(spec["jitter"])))
+
+
+## Plays a weapon gunshot in 3D space with weapon-appropriate carry distance.
+func play_gunshot_3d(weapon_name: String, world_pos: Vector3) -> void:
+	var spec: Dictionary = _gunshot_spec(weapon_name)
+	play_3d(
+		String(spec["clip"]),
+		world_pos,
+		float(spec["vol_3d"]),
+		_jitter(float(spec["jitter"])),
+		float(spec["max_dist"])
+	)
+
+
+## Broadcasts a spatial 3D gunshot to all other peers in multiplayer.
+func broadcast_gunshot_3d(weapon_name: String, world_pos: Vector3) -> void:
+	if _is_multiplayer():
+		_rpc_play_gunshot_3d.rpc(weapon_name, world_pos)
+
+
+## Plays a 3D spatial bullet impact (metal ricochet/clank vs concrete/stone thud).
+func play_impact_3d(world_pos: Vector3, is_metal: bool = false) -> void:
+	if is_metal:
+		play_3d("impact_metal", world_pos, -4.0, _jitter(0.08), 48.0)
+	else:
+		play_3d("impact_concrete", world_pos, -6.0, _jitter(0.10), 42.0)
+
+
+## Plays a bullet impact locally in 3D and relays it to remote peers in multiplayer.
+func broadcast_impact_3d(world_pos: Vector3, is_metal: bool = false) -> void:
+	play_impact_3d(world_pos, is_metal)
+	if _is_multiplayer():
+		_rpc_play_impact_3d.rpc(world_pos, is_metal)
 
 
 ## Magazine out / magazine in "click-clack".
@@ -125,13 +197,26 @@ func play_hitmarker(is_headshot: bool) -> void:
 		_play_2d("hit_body", -8.0, _jitter(0.05))
 
 
+## Elimination confirmation cue: punchy tactile thump + crisp ascending chime.
+func play_kill_confirm(is_headshot: bool = false) -> void:
+	var pitch: float = 1.08 if is_headshot else 1.0
+	_play_2d("kill_confirm", -2.5, pitch * _jitter(0.015))
+
+
 ## Big explosion. Pass the world position to hear it in 3D (louder when close).
 ## With no position (Vector3.ZERO) it plays as a flat 2D sound instead.
 func play_explosion(pos: Vector3 = Vector3.ZERO) -> void:
 	if pos == Vector3.ZERO:
 		_play_2d("explosion", 0.0, _jitter(0.05))
 	else:
-		_play_3d("explosion", pos, 6.0, _jitter(0.05))
+		play_3d("explosion", pos, 6.0, _jitter(0.05), 140.0)
+
+
+## Plays a 3D explosion locally and broadcasts it to remote peers in multiplayer.
+func broadcast_explosion_3d(world_pos: Vector3) -> void:
+	play_explosion(world_pos)
+	if _is_multiplayer():
+		_rpc_play_explosion_3d.rpc(world_pos)
 
 
 ## Flashbang: a sharp crack plus a high "ear-ringing" tone.
@@ -144,19 +229,36 @@ func play_flashbang(intensity: float = 1.0) -> void:
 		_play_2d("flash_ring", -6.0 + linear_to_db(amount), 1.0)
 
 
-## Smoke grenade pressurized gas hiss. Plays in 3D when a world position is given.
+## Smoke canister valve pop. Plays in 3D when a world position is given.
+func play_smoke_pop(pos: Vector3 = Vector3.ZERO) -> void:
+	if pos == Vector3.ZERO:
+		_play_2d("smoke_pop", -2.0, _jitter(0.05))
+	else:
+		play_3d("smoke_pop", pos, 2.5, _jitter(0.05), 70.0)
+
+
+## Smoke grenade pressurized pop + gas hiss. Plays in 3D when a world position is given.
 func play_smoke_hiss(pos: Vector3 = Vector3.ZERO) -> void:
 	if pos == Vector3.ZERO:
+		_play_2d("smoke_pop", -2.5, _jitter(0.05))
 		_play_2d("smoke_hiss", -3.0, _jitter(0.04))
 	else:
-		_play_3d("smoke_hiss", pos, 3.0, _jitter(0.04))
+		play_3d("smoke_pop", pos, 2.5, _jitter(0.05), 70.0)
+		play_3d("smoke_hiss", pos, 3.0, _jitter(0.04), 55.0)
 
 
-## Bullet striking body armor. broke = true adds a metallic shatter on top.
+## Bullet striking body armor. broke = true adds a distinct ceramic/steel shatter.
 func play_armor_hit(broke: bool = false) -> void:
 	_play_2d("armor_hit", -4.0, _jitter(0.06))
 	if broke:
-		_play_2d("armor_break", -2.0, _jitter(0.03))
+		_play_2d("armor_break", -1.5, _jitter(0.03))
+
+
+## Spatial 3D armor hit / break feedback for nearby observers.
+func play_armor_hit_3d(world_pos: Vector3, broke: bool = false) -> void:
+	play_3d("armor_hit", world_pos, -1.0, _jitter(0.06), 45.0)
+	if broke:
+		play_3d("armor_break", world_pos, 1.5, _jitter(0.03), 55.0)
 
 
 ## Short gritty concrete footstep. Sprinting steps are a bit louder and snappier.
@@ -165,6 +267,62 @@ func play_footstep(sprinting: bool = false) -> void:
 		_play_2d("footstep", -8.0, 1.08 + _play_rng.randf_range(-0.05, 0.05))
 	else:
 		_play_2d("footstep", -12.0, _jitter(0.06))
+
+
+## Spatial 3D footstep with distinct bot tier signatures ("standard", "enforcer",
+## "juggernaut") and subtle surface variation ("concrete", "metal", "rubble").
+func play_footstep_3d(
+	world_pos: Vector3,
+	tier: String = "",
+	surface: String = "concrete",
+	sprinting: bool = false
+) -> void:
+	var surface_key: String = surface.to_lower()
+	var surface_pitch: float = 1.0
+	var surface_vol: float = 0.0
+	match surface_key:
+		"metal", "grate", "steel":
+			surface_pitch = 1.06
+			surface_vol = 1.0
+		"rubble", "gravel", "debris":
+			surface_pitch = 0.94
+			surface_vol = -0.5
+
+	var sprint_vol: float = 2.5 if sprinting else 0.0
+	var sprint_pitch: float = 1.06 if sprinting else 1.0
+	var clip_name: String = "footstep"
+	var base_vol: float = -6.0
+	var max_dist: float = 26.0
+
+	match tier.to_lower():
+		"juggernaut":
+			clip_name = "bot_step_juggernaut"
+			base_vol = 3.0
+			max_dist = 58.0
+		"enforcer":
+			clip_name = "bot_step_enforcer"
+			base_vol = -1.5
+			max_dist = 42.0
+		"standard":
+			clip_name = "bot_step_standard"
+			base_vol = -5.0
+			max_dist = 32.0
+		_:
+			match surface_key:
+				"metal", "grate", "steel":
+					clip_name = "footstep_metal"
+				"rubble", "gravel", "debris":
+					clip_name = "footstep_rubble"
+				_:
+					clip_name = "footstep"
+
+	play_3d(
+		clip_name,
+		world_pos,
+		base_vol + surface_vol + sprint_vol,
+		surface_pitch * sprint_pitch * _jitter(0.06),
+		max_dist
+	)
 
 
 ## Pickup chime. pickup_type matches pickup.gd keys: "ammo", "vest", "rpg".
@@ -176,6 +334,143 @@ func play_pickup(pickup_type: String) -> void:
 			_play_2d("pickup_rpg", -6.0, 1.0)
 		_:
 			_play_2d("pickup_ammo", -6.0, 1.0)
+
+
+# ===========================================================================
+# HOST-AUTHORITATIVE SMOKE VOLUME REPLICATION & SPATIAL AUDIO RPCS
+# ===========================================================================
+
+## Requests a host-owned smoke detonation/volume event so every peer renders the
+## identical smoke cloud and hears the 3D pressurized pop + hiss.
+func replicate_smoke_volume(origin: Vector3, radius: float = 5.5, duration: float = 10.0) -> void:
+	if not origin.is_finite():
+		return
+	var safe_radius: float = clampf(radius, SMOKE_MIN_RADIUS, SMOKE_MAX_RADIUS)
+	var safe_duration: float = clampf(duration, SMOKE_MIN_DURATION, SMOKE_MAX_DURATION)
+
+	if not _is_multiplayer():
+		var local_expiry: int = Time.get_ticks_msec() + int(round(safe_duration * 1000.0))
+		_record_smoke_volume(origin, safe_radius, safe_duration, local_expiry)
+		_spawn_replicated_smoke_local(origin, safe_radius, safe_duration, local_expiry)
+		return
+
+	if _is_host():
+		_host_broadcast_smoke_volume(origin, safe_radius, safe_duration)
+	else:
+		_rpc_request_smoke_volume.rpc_id(1, origin, safe_radius, safe_duration)
+
+
+## Returns currently active host-tracked smoke volume descriptors (pruned by expiry).
+func get_active_smoke_volumes() -> Array[Dictionary]:
+	_prune_expired_smoke_volumes()
+	return _active_smoke_volumes.duplicate(true)
+
+
+func _host_broadcast_smoke_volume(origin: Vector3, radius: float, duration: float) -> void:
+	var safe_radius: float = clampf(radius, SMOKE_MIN_RADIUS, SMOKE_MAX_RADIUS)
+	var safe_duration: float = clampf(duration, SMOKE_MIN_DURATION, SMOKE_MAX_DURATION)
+	var expiry_msec: int = Time.get_ticks_msec() + int(round(safe_duration * 1000.0))
+	_record_smoke_volume(origin, safe_radius, safe_duration, expiry_msec)
+	_rpc_spawn_smoke_volume.rpc(origin, safe_radius, safe_duration, expiry_msec)
+
+
+func _record_smoke_volume(origin: Vector3, radius: float, duration: float, expiry_msec: int) -> void:
+	_prune_expired_smoke_volumes()
+	_active_smoke_volumes.append({
+		"origin": origin,
+		"radius": radius,
+		"duration": duration,
+		"expiry_msec": expiry_msec,
+	})
+
+
+func _prune_expired_smoke_volumes() -> void:
+	var now: int = Time.get_ticks_msec()
+	var kept: Array[Dictionary] = []
+	for vol: Dictionary in _active_smoke_volumes:
+		if int(vol.get("expiry_msec", 0)) > now:
+			kept.append(vol)
+	_active_smoke_volumes = kept
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_smoke_volume(origin: Vector3, radius: float, duration: float) -> void:
+	if not _is_multiplayer() or not multiplayer.is_server():
+		return
+	if not origin.is_finite():
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	var now: int = Time.get_ticks_msec()
+	var last_msec: int = int(_last_smoke_request_msec.get(sender_id, -SMOKE_REQUEST_COOLDOWN_MSEC))
+	if now - last_msec < SMOKE_REQUEST_COOLDOWN_MSEC:
+		return
+	_last_smoke_request_msec[sender_id] = now
+	_host_broadcast_smoke_volume(origin, radius, duration)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_spawn_smoke_volume(origin: Vector3, radius: float, duration: float, server_expiry_msec: int) -> void:
+	_spawn_replicated_smoke_local(origin, radius, duration, server_expiry_msec)
+
+
+func _spawn_replicated_smoke_local(origin: Vector3, radius: float, duration: float, server_expiry_msec: int) -> void:
+	play_smoke_hiss(origin)
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+	var scene_root: Node = tree.current_scene
+	if scene_root != null and is_instance_valid(scene_root):
+		ProjectileSmokeScript.spawn_smoke_volume(scene_root, origin, radius, duration, server_expiry_msec)
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _rpc_play_gunshot_3d(weapon_name: String, world_pos: Vector3) -> void:
+	if not world_pos.is_finite():
+		return
+	play_gunshot_3d(weapon_name, world_pos)
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _rpc_play_impact_3d(world_pos: Vector3, is_metal: bool) -> void:
+	if not world_pos.is_finite():
+		return
+	play_impact_3d(world_pos, is_metal)
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _rpc_play_explosion_3d(world_pos: Vector3) -> void:
+	if not world_pos.is_finite():
+		return
+	play_explosion(world_pos)
+
+
+func _is_multiplayer() -> bool:
+	var nm: Node = get_node_or_null("/root/NetworkManager")
+	return nm != null and nm.has_method("is_multiplayer_active") and bool(nm.call("is_multiplayer_active"))
+
+
+func _is_host() -> bool:
+	return not _is_multiplayer() or multiplayer.is_server()
+
+
+func _gunshot_spec(weapon_name: String) -> Dictionary:
+	match weapon_name:
+		"AR-15":
+			return {"clip": "gun_ar15", "vol_2d": -2.0, "vol_3d": 2.0, "jitter": 0.04, "max_dist": 95.0}
+		"MP5":
+			return {"clip": "gun_mp5", "vol_2d": -4.0, "vol_3d": -0.5, "jitter": 0.05, "max_dist": 68.0}
+		"1911 .45":
+			return {"clip": "gun_1911", "vol_2d": -1.0, "vol_3d": 1.5, "jitter": 0.03, "max_dist": 80.0}
+		"RPG-7", "RPG":
+			return {"clip": "gun_rpg", "vol_2d": 0.0, "vol_3d": 4.5, "jitter": 0.02, "max_dist": 130.0}
+		"M870 SHOTGUN":
+			return {"clip": "gun_shotgun", "vol_2d": 0.0, "vol_3d": 3.5, "jitter": 0.03, "max_dist": 100.0}
+		"M24 SNIPER":
+			return {"clip": "gun_sniper", "vol_2d": 0.5, "vol_3d": 4.5, "jitter": 0.02, "max_dist": 135.0}
+		"PHASE-40 PLASMA":
+			return {"clip": "gun_plasma", "vol_2d": -1.5, "vol_3d": 2.0, "jitter": 0.03, "max_dist": 85.0}
+		_:
+			return {"clip": "gun_ar15", "vol_2d": -3.0, "vol_3d": 1.0, "jitter": 0.05, "max_dist": 85.0}
 
 
 # ===========================================================================
@@ -194,10 +489,13 @@ func _build_player_pools() -> void:
 		var p3 := AudioStreamPlayer3D.new()
 		p3.name = "SFX3D_%d" % i
 		p3.bus = _bus
-		p3.unit_size = 12.0          # Distance (m) at which the sound is at full volume.
-		p3.max_distance = 150.0      # Beyond this it is silent.
+		p3.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p3.unit_size = 11.0          # Distance (m) at which the sound is at full volume.
+		p3.max_distance = DEFAULT_MAX_DISTANCE_3D
 		p3.max_db = 6.0
-		p3.attenuation_filter_cutoff_hz = 6000.0  # Far sounds get muffled.
+		p3.attenuation_filter_cutoff_hz = 5500.0  # Far sounds get naturally muffled.
+		p3.attenuation_filter_db = -18.0
+		p3.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 		add_child(p3)
 		_pool_3d.append(p3)
 
@@ -244,21 +542,8 @@ func _play_2d(clip_name: String, volume_db: float, pitch: float) -> void:
 	p.play()
 
 
-func _play_3d(clip_name: String, pos: Vector3, volume_db: float, pitch: float) -> void:
-	# 3D audio needs an active Camera3D (the "ears"). Without one, play flat 2D.
-	if get_viewport() == null or get_viewport().get_camera_3d() == null:
-		_play_2d(clip_name, volume_db - 6.0, pitch)
-		return
-	var clip: AudioStreamWAV = _pick_clip(clip_name)
-	if clip == null:
-		return
-	var p: AudioStreamPlayer3D = _get_3d_player()
-	p.stream = clip
-	# Our parent is a plain Node (not Node3D), so global_position is world space.
-	p.global_position = pos
-	p.volume_db = volume_db + sfx_volume_db
-	p.pitch_scale = pitch
-	p.play()
+func _play_3d(clip_name: String, pos: Vector3, volume_db: float, pitch: float, max_distance: float = DEFAULT_MAX_DISTANCE_3D) -> void:
+	play_3d(clip_name, pos, volume_db, pitch, max_distance)
 
 
 ## Small random pitch change (e.g. 0.04 -> 0.96..1.04) so repeats sound natural.
@@ -281,17 +566,26 @@ func _build_all_clips() -> void:
 	_clips["gun_shotgun"] = [_make_shotgun(), _make_shotgun()]
 	_clips["gun_sniper"] = [_make_sniper(), _make_sniper()]
 	_clips["gun_plasma"] = [_make_plasma(), _make_plasma()]
+	_clips["smoke_pop"] = [_make_smoke_pop(), _make_smoke_pop()]
 	_clips["smoke_hiss"] = [_make_smoke_hiss(), _make_smoke_hiss()]
+	_clips["impact_metal"] = [_make_impact_metal(), _make_impact_metal()]
+	_clips["impact_concrete"] = [_make_impact_concrete(), _make_impact_concrete()]
 	_clips["reload"] = [_make_reload()]
 	_clips["empty_click"] = [_make_empty_click()]
 	_clips["hit_body"] = [_make_hit_body()]
 	_clips["hit_head"] = [_make_hit_head()]
+	_clips["kill_confirm"] = [_make_kill_confirm()]
 	_clips["explosion"] = [_make_explosion(), _make_explosion()]
 	_clips["flash_crack"] = [_make_flash_crack()]
 	_clips["flash_ring"] = [_make_flash_ring()]
 	_clips["armor_hit"] = [_make_armor_hit(), _make_armor_hit()]
 	_clips["armor_break"] = [_make_armor_break()]
 	_clips["footstep"] = [_make_footstep(), _make_footstep(), _make_footstep(), _make_footstep()]
+	_clips["footstep_metal"] = [_make_footstep_metal(), _make_footstep_metal(), _make_footstep_metal()]
+	_clips["footstep_rubble"] = [_make_footstep_rubble(), _make_footstep_rubble(), _make_footstep_rubble()]
+	_clips["bot_step_standard"] = [_make_bot_step_standard(), _make_bot_step_standard(), _make_bot_step_standard()]
+	_clips["bot_step_enforcer"] = [_make_bot_step_enforcer(), _make_bot_step_enforcer(), _make_bot_step_enforcer()]
+	_clips["bot_step_juggernaut"] = [_make_bot_step_juggernaut(), _make_bot_step_juggernaut(), _make_bot_step_juggernaut()]
 	_clips["pickup_ammo"] = [_make_chime([880.0, 1318.5], 0.07, false)]
 	_clips["pickup_vest"] = [_make_chime([659.3, 987.8, 1318.5], 0.06, false)]
 	_clips["pickup_rpg"] = [_make_chime([523.3, 784.0], 0.09, true)]
@@ -486,6 +780,112 @@ func _make_armor_break() -> AudioStreamWAV:
 		var t2: float = _synth_rng.randf_range(0.03, 0.45)
 		_add_noise(b, t2, 0.015, _synth_rng.randf_range(0.08, 0.25), 0.003, 9000.0, 2500.0)
 	return _to_wav(b, 0.9, 2.0)
+
+
+## Smoke Canister Pop: crisp pressurized valve rupture + hollow canister thump.
+func _make_smoke_pop() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.26)
+	_add_tone(b, 0.0, 0.14, 290.0, 85.0, 0.018, 0.95, 0.0005, 0.045)
+	_add_noise(b, 0.0, 0.09, 1.0, 0.022, 6200.0, 750.0, 0.0005)
+	_add_metal(b, 0.0, 0.16, _synth_rng.randf_range(1900.0, 2350.0), 0.42, 0.032)
+	return _to_wav(b, 0.9, 2.0)
+
+
+## Bullet impact on metal / chassis: sharp ricochet ping + brief metallic clank.
+func _make_impact_metal() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.28)
+	_add_noise(b, 0.0, 0.03, 0.9, 0.006, 9500.0, 2200.0)
+	_add_metal(b, 0.0, 0.24, _synth_rng.randf_range(1600.0, 2400.0), 0.7, 0.055)
+	# Subtle descending ricochet zip
+	_add_tone(b, 0.008, 0.14, _synth_rng.randf_range(3400.0, 4400.0), 1150.0, 0.045, 0.28, 0.001, 0.045)
+	return _to_wav(b, 0.78, 1.8)
+
+
+## Bullet impact on concrete / stone: dry crunch + scattered grit debris.
+func _make_impact_concrete() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.24)
+	_add_tone(b, 0.0, 0.09, 165.0, 62.0, 0.015, 0.85, 0.0005, 0.028)
+	_add_noise(b, 0.0, 0.11, 0.95, 0.026, 3600.0, 350.0, 0.0005)
+	for _i in 7:
+		var t: float = _synth_rng.randf_range(0.015, 0.16)
+		_add_noise(b, t, 0.014, _synth_rng.randf_range(0.08, 0.24), 0.003, 7500.0, 1900.0)
+	return _to_wav(b, 0.75, 1.8)
+
+
+## Elimination confirmation: punchy sub-thump + crisp ascending two-note confirmation cue.
+func _make_kill_confirm() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.36)
+	# Tactile low-mid thump so a kill feels immediately weighty
+	_add_tone(b, 0.0, 0.14, 155.0, 68.0, 0.022, 0.85, 0.0008, 0.045)
+	_add_noise(b, 0.0, 0.025, 0.55, 0.005, 9500.0, 3200.0)
+	# Crisp ascending confirmation interval (E5 -> B5) with subtle metallic sheen
+	_add_tone(b, 0.0, 0.18, 659.25, 659.25, 1.0, 0.55, 0.002, 0.065)
+	_add_tone(b, 0.055, 0.28, 987.77, 987.77, 1.0, 0.72, 0.002, 0.105)
+	_add_tone(b, 0.055, 0.22, 1975.54, 1975.54, 1.0, 0.20, 0.002, 0.055)
+	return _to_wav(b, 0.82, 1.3)
+
+
+## Footstep on metal grating / steel catwalk: hollow metallic ring + light heel tap.
+func _make_footstep_metal() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.22)
+	_add_tone(b, 0.0, 0.09, _synth_rng.randf_range(135.0, 165.0), 82.0, 0.015, 0.55, 0.001, 0.025)
+	_add_metal(b, 0.0, 0.18, _synth_rng.randf_range(720.0, 920.0), 0.45, 0.042)
+	_add_noise(b, 0.0, 0.07, 0.5, 0.015, 4800.0, 900.0, 0.001)
+	return _to_wav(b, 0.72, 1.4)
+
+
+## Footstep on loose rubble / gravel: softer heel + prominent crunching debris.
+func _make_footstep_rubble() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.22)
+	_add_tone(b, 0.0, 0.07, _synth_rng.randf_range(85.0, 108.0), 58.0, 0.018, 0.45, 0.001, 0.02)
+	_add_noise(b, 0.0, 0.15, 0.75, 0.038, 3800.0, 650.0, 0.002)
+	for _i in 11:
+		var t: float = _synth_rng.randf_range(0.005, 0.13)
+		_add_noise(b, t, 0.012, _synth_rng.randf_range(0.10, 0.28), 0.0025, 8500.0, 2200.0)
+	return _to_wav(b, 0.72, 1.5)
+
+
+## Standard Biomech Bot footstep: nimble servo whine + crisp metallic boot tap.
+func _make_bot_step_standard() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.22)
+	# Light ankle actuator servo chirp
+	_add_tone(b, 0.0, 0.07, _synth_rng.randf_range(520.0, 620.0), 340.0, 0.025, 0.26, 0.004, 0.028)
+	# Metallic endoskeleton foot strike
+	_add_tone(b, 0.018, 0.10, _synth_rng.randf_range(120.0, 145.0), 68.0, 0.018, 0.72, 0.001, 0.032)
+	_add_metal(b, 0.018, 0.16, _synth_rng.randf_range(980.0, 1180.0), 0.42, 0.036)
+	_add_noise(b, 0.018, 0.08, 0.55, 0.02, 3400.0, 450.0, 0.001)
+	return _to_wav(b, 0.78, 1.6)
+
+
+## Enforcer Biomech Bot footstep: heavier hydraulic thud + resonant chassis clank.
+func _make_bot_step_enforcer() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.32)
+	# Hydraulic servo whirr + brief pneumatic vent
+	_add_tone(b, 0.0, 0.10, _synth_rng.randf_range(340.0, 400.0), 210.0, 0.035, 0.32, 0.005, 0.04)
+	_add_noise(b, 0.01, 0.09, 0.25, 0.03, 4600.0, 1400.0, 0.004)
+	# Heavy armored boot strike
+	_add_tone(b, 0.022, 0.18, _synth_rng.randf_range(98.0, 115.0), 46.0, 0.028, 1.0, 0.001, 0.058)
+	_add_metal(b, 0.022, 0.24, _synth_rng.randf_range(580.0, 720.0), 0.55, 0.055)
+	_add_noise(b, 0.022, 0.12, 0.70, 0.032, 2200.0, 180.0, 0.001)
+	return _to_wav(b, 0.88, 2.0)
+
+
+## Juggernaut Boss footstep: seismic sub-bass stomp + heavy piston hiss + deep iron clang.
+func _make_bot_step_juggernaut() -> AudioStreamWAV:
+	var b: PackedFloat32Array = _new_buffer(0.55)
+	# Deep hydraulic piston compression before impact
+	_add_tone(b, 0.0, 0.12, 220.0, 110.0, 0.045, 0.35, 0.008, 0.05)
+	_add_noise(b, 0.01, 0.14, 0.35, 0.05, 3400.0, 900.0, 0.008)
+	# Ground-shaking sub-bass stomp
+	_add_tone(b, 0.03, 0.42, _synth_rng.randf_range(72.0, 84.0), 26.0, 0.06, 1.35, 0.0015, 0.14)
+	_add_noise(b, 0.03, 0.30, 0.95, 0.085, 950.0, 35.0, 0.002)
+	# Massive iron chassis clang
+	_add_metal(b, 0.03, 0.38, _synth_rng.randf_range(320.0, 410.0), 0.65, 0.095)
+	# Concrete grit rattle from the stomp
+	for _i in 10:
+		var t: float = _synth_rng.randf_range(0.05, 0.32)
+		_add_noise(b, t, 0.018, _synth_rng.randf_range(0.08, 0.22), 0.004, 6000.0, 1500.0)
+	return _to_wav(b, 0.96, 2.6)
 
 
 ## Footstep on gritty concrete: heel thud + scuff + tiny grit crackles.
