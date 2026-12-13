@@ -391,10 +391,22 @@ func _toggle_flashlight() -> void:
 		_flashlight.visible = _flashlight_on and not _dead
 
 
+## Face inward on multiplayer spawns, keeping both the camera and remote interpolation level.
+func _face_arena_center() -> void:
+	var center := Vector3(0.0, global_position.y, 0.0)
+	if not global_position.is_equal_approx(center):
+		look_at(center)
+	_net_target_yaw = rotation.y
+	if head_pivot != null:
+		head_pivot.rotation.x = 0.0
+
+
 func _ready() -> void:
 	add_to_group("damageable")
 	add_to_group("player")
 	spawn_position = global_position
+	if _is_multiplayer():
+		_face_arena_center()
 	_net_target_pos = global_position
 	_net_target_yaw = rotation.y
 	_spawn_protect_timer = SPAWN_PROTECT_DURATION
@@ -724,7 +736,9 @@ func _process_remote(delta: float) -> void:
 
 	# Smoothly interpolate remote player position & yaw; snap on long teleports (respawn).
 	var blend: float = exp_blend(REMOTE_SMOOTH_SPEED, delta)
-	if global_position.distance_to(_net_target_pos) > 8.0:
+	var previous := global_position
+	var teleport := previous.distance_to(_net_target_pos) > 8.0
+	if teleport:
 		global_position = _net_target_pos
 	else:
 		global_position = global_position.lerp(_net_target_pos, blend)
@@ -742,6 +756,11 @@ func _process_remote(delta: float) -> void:
 		# already switched instantly in _apply_remote_stance).
 		var target_scale_y: float = CROUCH_RIG_SCALE if _net_crouched else 1.0
 		_remote_rig.scale.y = lerpf(_remote_rig.scale.y, target_scale_y, exp_blend(14.0, delta))
+		# Require actual travel too, in case state packets stop.
+		var travel := global_position - previous
+		var moving := Vector2(travel.x, travel.z).length() > 0.8 * delta
+		_update_footsteps(delta, moving and not teleport and _net_move_speed > 0.8,
+			_net_move_speed > WALK_SPEED + 0.1, _net_crouched, true)
 		_remote_rig.update_locomotion(delta, _net_move_speed, false)
 		_sync_remote_head_hitbox()
 
@@ -769,7 +788,10 @@ func _sync_remote_head_hitbox() -> void:
 
 
 func _broadcast_state() -> void:
-	var horiz_speed: float = Vector2(velocity.x, velocity.z).length() if not _dead else 0.0
+	# This speed drives remote strides and footsteps. Replicas never run floor physics.
+	var horiz_speed := 0.0
+	if is_on_floor() and not (_dead or _paused or _match_ended):
+		horiz_speed = Vector2(velocity.x, velocity.z).length()
 	var pitch: float = head_pivot.rotation.x if head_pivot != null else 0.0
 	_rpc_sync_state.rpc(global_position, rotation.y, pitch, horiz_speed, _dead, _crouched and not _dead)
 
@@ -1035,11 +1057,14 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if not is_local_authority():
 		return
-	if _dead or _paused or _match_ended:
+	if _dead or _match_ended:
 		return
 
+	# Solo pauses the whole tree. Multiplayer pauses only input, so shields still expire.
 	if _spawn_protect_timer > 0.0:
 		_spawn_protect_timer = maxf(0.0, _spawn_protect_timer - delta)
+	if _paused:
+		return
 
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -1102,13 +1127,19 @@ func _physics_process(delta: float) -> void:
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
 	_update_camera_motion(delta, fall_speed, sprinting and horiz_speed > 1.0)
 
-	# Footstep cadence while moving on the floor
-	if is_on_floor() and horiz_speed > 0.8:
+	_update_footsteps(delta, is_on_floor() and horiz_speed > 0.8, sprinting, crouching, false)
+
+
+func _update_footsteps(delta: float, moving: bool, sprinting: bool, crouching: bool, spatial: bool) -> void:
+	if moving:
 		_footstep_timer -= delta
 		if _footstep_timer <= 0.0:
 			var am := get_node_or_null("/root/AudioManager")
 			if am != null:
-				am.play_footstep(sprinting)
+				if spatial:
+					am.play_footstep_3d(global_position, "", "concrete", sprinting)
+				else:
+					am.play_footstep(sprinting)
 			_footstep_timer = 0.32 if sprinting else (0.58 if crouching else 0.45)
 	else:
 		_footstep_timer = min(_footstep_timer, 0.1)
@@ -1560,6 +1591,7 @@ func _server_respawn() -> void:
 		_respawn(pos)
 	else:
 		global_position = pos
+		_face_arena_center()
 		_net_target_pos = pos
 		# v0.3.1: re-anchor movement validation on the new spawn point.
 		_net_respawn_anchor = pos
@@ -1586,6 +1618,8 @@ func _respawn(pos: Vector3) -> void:
 	armor = 0.0
 	velocity = Vector3.ZERO
 	global_position = pos
+	if _is_multiplayer():
+		_face_arena_center()
 	_reset_stance_and_camera()
 
 	if weapon_manager != null:

@@ -160,7 +160,25 @@ func _run() -> void:
 	await _wait_physics(2)
 	_check(is_equal_approx(cap.height, 1.8) and absf(head.global_position.y - stand_head.y) < 0.2,
 			"remote stands back up when owner stands")
+	# A moving replica should start a stride, then stop when the owner reports no ground speed.
+	remote.call("_rpc_sync_state", Vector3.RIGHT * 0.3, 0.0, 0.0, 6.2, false)
+	remote.call("_process_remote", 0.05)
+	_check(remote.get("_footstep_timer") > 0.1, "remote walking starts footstep cadence")
+	remote.call("_rpc_sync_state", Vector3.RIGHT * 0.6, 0.0, 0.0, 0.0, false)
+	remote.call("_process_remote", 0.05)
+	_check(remote.get("_footstep_timer") <= 0.1, "no strides with zero ground speed")
 	remote.queue_free()
+
+	var host: CharacterBody3D = PlayerScript.new()
+	host.peer_id = 1
+	host.position = Vector3(10, 2, 0)
+	world.add_child(host)
+	_check((-host.global_basis.z).is_equal_approx(Vector3.LEFT), "host spawns facing arena center")
+	host.call("_set_paused", true)
+	host.call("_physics_process", host.call("get_spawn_protect_remaining") + 0.1)
+	_check(not paused and not host.call("is_spawn_protected"), "host shield expires during multiplayer pause")
+	host.call("_set_paused", false)
+	host.free()
 
 	root.multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	enet.close()

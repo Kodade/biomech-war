@@ -139,6 +139,7 @@ var _respawn_panel: PanelContainer
 var _respawn_label: Label
 var _pause_backdrop: ColorRect
 var _pause_panel: PanelContainer
+var _resume_btn: Button
 var _end_backdrop: ColorRect
 var _end_panel: PanelContainer
 var _end_title_label: Label
@@ -2272,13 +2273,20 @@ func _build_pause_menu() -> void:
 	)
 	box.add_child(filter_toggle)
 
-	var resume_btn := _make_tactical_button("RESUME", Color(0.14, 0.32, 0.48))
-	resume_btn.pressed.connect(func(): resume_requested.emit())
-	box.add_child(resume_btn)
+	_resume_btn = _make_tactical_button("RESUME", Color(0.14, 0.32, 0.48))
+	_resume_btn.pressed.connect(func(): resume_requested.emit())
+	box.add_child(_resume_btn)
 
 	var menu_btn := _make_tactical_button("MAIN MENU", Color(0.28, 0.14, 0.16))
 	menu_btn.pressed.connect(_on_main_menu_pressed)
 	box.add_child(menu_btn)
+
+	var controls: Array[Control] = [filter_toggle, _resume_btn, menu_btn]
+	for i in range(controls.size()):
+		var control := controls[i]
+		control.focus_mode = Control.FOCUS_ALL
+		control.focus_neighbor_top = control.get_path_to(controls[i - 1])
+		control.focus_neighbor_bottom = control.get_path_to(controls[(i + 1) % controls.size()])
 
 
 func _build_end_of_match_screen() -> void:
@@ -2638,23 +2646,27 @@ func show_pause_menu(visible_flag: bool) -> void:
 		return
 	_pause_backdrop.visible = visible_flag
 	_pause_panel.visible = visible_flag
+	if visible_flag:
+		_resume_btn.grab_focus()
 	if visible_flag and _scoreboard_panel != null:
 		_scoreboard_panel.visible = false
 
 
 func _get_ffa_tie_leaders(rows: Array[Dictionary]) -> Array[String]:
+	var leaders: Array[String] = []
 	if rows.size() < 2:
-		return []
+		return leaders
 	var max_kills: int = -1
 	for entry: Dictionary in rows:
 		var k: int = int(entry.get("kills", 0))
 		if k > max_kills:
 			max_kills = k
-	var leaders: Array[String] = []
 	for entry: Dictionary in rows:
 		if int(entry.get("kills", 0)) == max_kills:
 			leaders.append(String(entry.get("name", "UNKNOWN")))
-	return leaders if leaders.size() >= 2 else []
+	if leaders.size() < 2:
+		leaders.clear()
+	return leaders
 
 
 func _configure_end_screen_focus() -> void:
