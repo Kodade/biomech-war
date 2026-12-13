@@ -1136,10 +1136,12 @@ func _update_footsteps(delta: float, moving: bool, sprinting: bool, crouching: b
 		if _footstep_timer <= 0.0:
 			var am := get_node_or_null("/root/AudioManager")
 			if am != null:
+				# v0.4.0: read the floor's "audio_surface" tag (concrete / metal / rubble).
+				var surface: String = am.resolve_footstep_surface(self)
 				if spatial:
-					am.play_footstep_3d(global_position, "", "concrete", sprinting)
+					am.play_footstep_3d(global_position, "", surface, sprinting)
 				else:
-					am.play_footstep(sprinting)
+					am.play_footstep(sprinting, surface)
 			_footstep_timer = 0.32 if sprinting else (0.58 if crouching else 0.45)
 	else:
 		_footstep_timer = min(_footstep_timer, 0.1)

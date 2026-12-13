@@ -1,12 +1,22 @@
 extends Node
 ## AudioManager (Autoload: /root/AudioManager)
 ##
-## A tiny procedural sound-effects synthesizer. Instead of loading .wav/.ogg
-## files from disk, every sound in the game is BUILT FROM MATH when the game
-## starts, so BioMech War works with zero downloaded audio assets.
+## Plays every sound effect and arena ambience in BioMech War.
 ##
-## How it works (beginner overview):
-##   1. In _ready() we "render" every effect into a list of float samples
+## v0.4.0 (Slice 4C) — studio audio pack + permanent procedural fallback:
+##   - At startup we first look for studio-mastered 48 kHz .ogg files in
+##     res://assets/audio/sfx/<clip>_01.ogg, <clip>_02.ogg, ... (several variants
+##     per sound, picked so the same variant never plays twice in a row).
+##   - Any clip with NO .ogg file is synthesized from math exactly like before, so
+##     the game still runs (and sounds right) with the audio folder deleted.
+##   - Each sound is routed to a mixer bus from default_bus_layout.tres
+##     (Weapons / Foley / Impacts -> World reverb, Feedback, Ambience, UI).
+##   - set_arena_acoustics(map_id) tunes the World reverb per arena and starts that
+##     arena's looping ambient bed (res://assets/audio/ambience/<map_id>.ogg).
+##   - The .ogg files are rebuilt by assets/audio/tools/generate_audio_pack.py.
+##
+## How the procedural fallback works (beginner overview):
+##   1. In _ready() we "render" every missing effect into a list of float samples
 ##      (skipped on headless / dedicated servers, which never play sound —
 ##      call ensure_clips_built() to synthesize on demand, e.g. from tests)
 ##      (numbers between -1.0 and 1.0, 22050 of them per second of audio).
@@ -25,8 +35,8 @@ extends Node
 ##   AudioManager.play_explosion(global_position)
 ##   AudioManager.play_hitmarker(true)
 ##
-## Want real recorded sounds later? Keep this public API and swap the clip
-## inside _clips for a loaded AudioStream — callers never need to change.
+## Want real recorded sounds? Drop <clip>_01.ogg, <clip>_02.ogg ... into
+## assets/audio/sfx/ — callers never need to change.
 
 # ---------------------------------------------------------------------------
 # Settings
@@ -51,18 +61,64 @@ const SMOKE_MIN_DURATION: float = 2.0
 const SMOKE_MAX_DURATION: float = 25.0
 const SMOKE_REQUEST_COOLDOWN_MSEC: int = 400
 
+## Studio pack locations. Variants are numbered from 01 with no gaps.
+const STUDIO_SFX_PATH: String = "res://assets/audio/sfx/%s_%02d.ogg"
+const AMBIENCE_PATH: String = "res://assets/audio/ambience/%s.ogg"
+const MAX_STUDIO_VARIANTS: int = 8
+
+## Per-arena acoustics: World-bus reverb wet mix plus a matching room shape.
+## Keys match scripts/map_registry.gd ids.
+const ARENA_ACOUSTICS: Dictionary = {
+	"sector7_ruins": {"wet": 0.05, "room_size": 0.55, "damping": 0.55},   # open night ruins
+	"deadlock_bridge": {"wet": 0.03, "room_size": 0.45, "damping": 0.7},  # wide open span, dry
+	"foundry_09": {"wet": 0.13, "room_size": 0.78, "damping": 0.35},      # big steel hall
+	"bio_vault": {"wet": 0.17, "room_size": 0.62, "damping": 0.3},        # hard concrete corridors
+}
+const DEFAULT_ARENA_ID: String = "sector7_ruins"
+const ACOUSTICS_FADE_SEC: float = 1.2
+
+## Ambient bed playback level and fades (the Ambience bus adds its own -6 dB).
+const AMBIENCE_VOLUME_DB: float = -10.0
+const AMBIENCE_SILENT_DB: float = -60.0
+const AMBIENCE_FADE_IN_SEC: float = 2.5
+const AMBIENCE_FADE_OUT_SEC: float = 0.9
+
+## Which mixer bus each clip plays on (from default_bus_layout.tres). Clips not
+## listed use "SFX". Missing buses fall back to SFX, then Master.
+const CLIP_BUS: Dictionary = {
+	"gun_ar15": &"Weapons", "gun_mp5": &"Weapons", "gun_1911": &"Weapons",
+	"gun_rpg": &"Weapons", "gun_shotgun": &"Weapons", "gun_sniper": &"Weapons",
+	"gun_plasma": &"Weapons",
+	"reload": &"Foley", "empty_click": &"Foley", "smoke_hiss": &"Foley",
+	"footstep": &"Foley", "footstep_metal": &"Foley", "footstep_rubble": &"Foley",
+	"bot_step_standard": &"Foley", "bot_step_enforcer": &"Foley", "bot_step_juggernaut": &"Foley",
+	"impact_metal": &"Impacts", "impact_concrete": &"Impacts", "explosion": &"Impacts",
+	"flash_crack": &"Impacts", "smoke_pop": &"Impacts", "armor_hit": &"Impacts",
+	"armor_break": &"Impacts",
+	"hit_body": &"Feedback", "hit_head": &"Feedback", "kill_confirm": &"Feedback",
+	"flash_ring": &"Feedback",
+	"pickup_ammo": &"UI", "pickup_vest": &"UI", "pickup_rpg": &"UI",
+}
+
+## Footstep surfaces recognised from a floor collider's "audio_surface" metadata.
+const FOOTSTEP_SURFACES: Array[String] = ["concrete", "metal", "rubble"]
+const DEFAULT_SURFACE: String = "concrete"
+
 ## Fixed seed so the synthesized sounds are identical on every launch and on
 ## every machine (nice for multiplayer consistency and for debugging).
 const SYNTH_SEED: int = 2029
 
 ## Global volume offset for every effect (in decibels). 0 = unchanged.
 @export var sfx_volume_db: float = 0.0
+## Load studio .ogg clips when present. false = procedural synth only (handy for A/B).
+@export var use_studio_pack: bool = true
 
 # ---------------------------------------------------------------------------
 # Internal state
 # ---------------------------------------------------------------------------
 
-## clip name (String) -> Array of AudioStreamWAV variations.
+## clip name (String) -> Array of AudioStream variations (AudioStreamOggVorbis from
+## the studio pack, or procedural AudioStreamWAV fallbacks).
 ## Several variations of the same sound (e.g. footsteps) avoid the robotic
 ## "machine-gun effect" of hearing the exact same clip over and over.
 var _clips: Dictionary = {}
@@ -70,6 +126,17 @@ var _clips: Dictionary = {}
 ## (~900 ms) synthesis at startup; ensure_clips_built() builds on demand.
 var _clips_built: bool = false
 var _clips_skipped_headless: bool = false
+var _studio_clip_count: int = 0
+var _synth_clip_count: int = 0
+## clip name -> index of the variant played last (so it is not repeated next time).
+var _last_variant: Dictionary = {}
+
+## Arena ambience & acoustics state.
+var _ambience_player: AudioStreamPlayer = null
+var _ambience_map_id: String = ""
+var _ambience_tween: Tween = null
+var _acoustics_tween: Tween = null
+var _arena_acoustics_id: String = ""
 
 var _pool_2d: Array[AudioStreamPlayer] = []
 var _pool_3d: Array[AudioStreamPlayer3D] = []
@@ -81,7 +148,7 @@ var _synth_rng := RandomNumberGenerator.new()
 ## Used while PLAYING sounds (random pitch/variant picks each shot).
 var _play_rng := RandomNumberGenerator.new()
 
-## Audio bus the players output to. Uses an "SFX" bus if the project has one.
+## Default bus for clips without a CLIP_BUS entry. Uses "SFX" if the project has one.
 var _bus: StringName = &"Master"
 
 ## Host-tracked active smoke volumes for authoritative replication & inspection.
@@ -98,11 +165,12 @@ func _ready() -> void:
 		_bus = &"SFX"
 
 	_build_player_pools()
+	_build_ambience_player()
 	if should_skip_clip_synthesis():
 		# Dedicated hosts have no speakers: start instantly instead of rendering
 		# every effect. Playback calls quietly do nothing until ensure_clips_built().
 		_clips_skipped_headless = true
-		print("AudioManager: headless/dedicated server — skipped procedural clip synthesis")
+		print("AudioManager: headless/dedicated server — skipped clip loading & synthesis")
 	else:
 		ensure_clips_built()
 
@@ -116,20 +184,223 @@ static func should_skip_clip_synthesis() -> bool:
 			or OS.get_cmdline_user_args().has("--dedicated-server")
 
 
-## Synthesizes every clip if that has not happened yet. Desktop clients do this in
-## _ready(); headless tests that exercise audio can call it explicitly. Idempotent.
+## Loads the studio pack and synthesizes any missing clip, if that has not happened
+## yet. Desktop clients do this in _ready(); headless tests that exercise audio can
+## call it explicitly. Idempotent.
 func ensure_clips_built() -> void:
 	if _clips_built:
 		return
 	_synth_rng.seed = SYNTH_SEED
+	var start_ms: int = Time.get_ticks_msec()
+	if use_studio_pack:
+		_load_studio_clips()
 	_build_all_clips()
+	print("AudioManager: %d studio clips + %d synthesized fallback clips in %d ms" % [
+		_studio_clip_count, _synth_clip_count, Time.get_ticks_msec() - start_ms])
 	_clips_built = true
 	_clips_skipped_headless = false
 
 
-## True once every procedural clip is available for playback.
+## True once every clip (studio or procedural) is available for playback.
 func are_clips_ready() -> bool:
 	return _clips_built
+
+
+## Number of playable variants for `clip_name` (0 if unknown or not built yet).
+func get_clip_variant_count(clip_name: String) -> int:
+	return (_clips.get(clip_name, []) as Array).size()
+
+
+## True when `clip_name` plays studio .ogg files rather than procedural fallbacks.
+func is_studio_clip(clip_name: String) -> bool:
+	var variants: Array = _clips.get(clip_name, [])
+	return not variants.is_empty() and not (variants[0] is AudioStreamWAV)
+
+
+## Loads every res://assets/audio/sfx/<clip>_NN.ogg variant for the known clip names.
+## ResourceLoader.exists() also works inside exported .pck files (where the raw .ogg
+## is replaced by its imported resource), unlike listing the folder with DirAccess.
+func _load_studio_clips() -> void:
+	for clip_name: String in CLIP_BUS.keys():
+		var variants: Array[AudioStream] = []
+		for i in range(1, MAX_STUDIO_VARIANTS + 1):
+			var path: String = STUDIO_SFX_PATH % [clip_name, i]
+			if not ResourceLoader.exists(path):
+				break
+			var stream := load(path) as AudioStream
+			if stream != null:
+				variants.append(stream)
+		if not variants.is_empty():
+			_clips[clip_name] = variants
+			_studio_clip_count += 1
+
+
+## Synthesizes `count` procedural variants of `clip_name` unless the studio pack
+## already supplied it. `builder` returns one AudioStreamWAV per call.
+func _synth_clip(clip_name: String, builder: Callable, count: int) -> void:
+	if _clips.has(clip_name):
+		return
+	var variants: Array[AudioStream] = []
+	for i in count:
+		variants.append(builder.call())
+	_clips[clip_name] = variants
+	_synth_clip_count += 1
+
+
+## Mixer bus for `clip_name`, falling back to SFX / Master if the layout lacks it.
+func get_clip_bus(clip_name: String) -> StringName:
+	var wanted: StringName = CLIP_BUS.get(clip_name, _bus)
+	if AudioServer.get_bus_index(wanted) != -1:
+		return wanted
+	return _bus
+
+
+# ===========================================================================
+# ARENA ACOUSTICS & AMBIENCE
+# ===========================================================================
+
+## Tunes the World-bus reverb for `map_id` (smooth fade) and starts that arena's
+## looping ambient bed. Unknown ids use Sector 7. Call stop_arena_ambience() (or
+## let ArenaSession do it on exit) when returning to the menu.
+func set_arena_acoustics(map_id: String) -> void:
+	var id: String = map_id if ARENA_ACOUSTICS.has(map_id) else DEFAULT_ARENA_ID
+	_arena_acoustics_id = id
+	var preset: Dictionary = ARENA_ACOUSTICS[id]
+	var reverb: AudioEffectReverb = _get_world_reverb()
+	if reverb != null:
+		reverb.room_size = float(preset["room_size"])
+		reverb.damping = float(preset["damping"])
+		if _acoustics_tween != null and _acoustics_tween.is_valid():
+			_acoustics_tween.kill()
+		_acoustics_tween = create_tween()
+		_acoustics_tween.tween_property(reverb, "wet", float(preset["wet"]), ACOUSTICS_FADE_SEC) \
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_start_ambience(id)
+
+
+## Arena id whose acoustics are active ("" before the first arena loads).
+func get_arena_acoustics_id() -> String:
+	return _arena_acoustics_id
+
+
+## Target World reverb wet mix for `map_id` (0..1).
+static func get_arena_reverb_wet(map_id: String) -> float:
+	var id: String = map_id if ARENA_ACOUSTICS.has(map_id) else DEFAULT_ARENA_ID
+	return float(ARENA_ACOUSTICS[id]["wet"])
+
+
+## Arena id of the ambient bed currently playing ("" when silent).
+func get_ambience_map_id() -> String:
+	return _ambience_map_id
+
+
+## Fades the arena ambience out and stops it. Pass a map id to stop only if that
+## arena's bed is the one playing (so a newly loaded arena is never cut off).
+func stop_arena_ambience(only_map_id: String = "") -> void:
+	if only_map_id != "" and only_map_id != _ambience_map_id:
+		return
+	_ambience_map_id = ""
+	if _ambience_player == null or not _ambience_player.playing:
+		return
+	_kill_ambience_tween()
+	_ambience_tween = create_tween()
+	_ambience_tween.tween_property(_ambience_player, "volume_db", AMBIENCE_SILENT_DB, AMBIENCE_FADE_OUT_SEC)
+	_ambience_tween.tween_callback(_ambience_player.stop)
+
+
+func _start_ambience(map_id: String) -> void:
+	if _ambience_player == null or should_skip_clip_synthesis():
+		return  # Dedicated / headless hosts stay silent.
+	if map_id == _ambience_map_id and _ambience_player.playing:
+		return
+	var path: String = AMBIENCE_PATH % map_id
+	if not use_studio_pack or not ResourceLoader.exists(path):
+		_ambience_map_id = ""
+		return
+	var stream := load(path) as AudioStream
+	if stream == null:
+		return
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	_ambience_map_id = map_id
+	_kill_ambience_tween()
+	_ambience_player.stream = stream
+	_ambience_player.volume_db = AMBIENCE_SILENT_DB
+	_ambience_player.play()
+	_ambience_tween = create_tween()
+	_ambience_tween.tween_property(_ambience_player, "volume_db", AMBIENCE_VOLUME_DB, AMBIENCE_FADE_IN_SEC) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func _kill_ambience_tween() -> void:
+	if _ambience_tween != null and _ambience_tween.is_valid():
+		_ambience_tween.kill()
+	_ambience_tween = null
+
+
+func _build_ambience_player() -> void:
+	_ambience_player = AudioStreamPlayer.new()
+	_ambience_player.name = "AmbienceBed"
+	_ambience_player.bus = &"Ambience" if AudioServer.get_bus_index(&"Ambience") != -1 else _bus
+	_ambience_player.volume_db = AMBIENCE_SILENT_DB
+	add_child(_ambience_player)
+
+
+## The World bus reverb effect, or null if the bus layout does not provide one.
+func _get_world_reverb() -> AudioEffectReverb:
+	var idx: int = AudioServer.get_bus_index(&"World")
+	if idx == -1:
+		return null
+	for e in AudioServer.get_bus_effect_count(idx):
+		var fx: AudioEffect = AudioServer.get_bus_effect(idx, e)
+		if fx is AudioEffectReverb:
+			return fx
+	return null
+
+
+# ===========================================================================
+# SURFACE LOOKUP
+# ===========================================================================
+
+## Footstep surface ("concrete", "metal", "rubble") under `body`, read from the
+## "audio_surface" metadata the arena scripts put on floor colliders. Uses the
+## body's last floor contact when it has one, else a short ray down from its feet
+## (remote replicas never run floor physics). Defaults to "concrete".
+static func resolve_footstep_surface(body: Node3D) -> String:
+	if body == null or not body.is_inside_tree():
+		return DEFAULT_SURFACE
+	var floor_collider: Object = null
+	if body is CharacterBody3D:
+		var cb := body as CharacterBody3D
+		for i in cb.get_slide_collision_count():
+			var col: KinematicCollision3D = cb.get_slide_collision(i)
+			if col != null and col.get_normal().dot(cb.up_direction) > 0.6:
+				floor_collider = col.get_collider()
+				break
+	if floor_collider == null:
+		var world: World3D = body.get_world_3d()
+		if world == null or world.direct_space_state == null:
+			return DEFAULT_SURFACE
+		var origin: Vector3 = body.global_position
+		var query := PhysicsRayQueryParameters3D.create(origin + Vector3.UP * 0.4, origin + Vector3.DOWN * 0.7)
+		if body is CollisionObject3D:
+			query.exclude = [(body as CollisionObject3D).get_rid()]
+		var hit: Dictionary = world.direct_space_state.intersect_ray(query)
+		floor_collider = hit.get("collider")
+	return surface_of(floor_collider)
+
+
+## Reads "audio_surface" metadata from `collider` (or a parent up to two levels).
+static func surface_of(collider: Object) -> String:
+	var node := collider as Node
+	for _depth in 3:
+		if node == null:
+			break
+		if node.has_meta("audio_surface"):
+			var surface: String = str(node.get_meta("audio_surface")).to_lower()
+			return surface if FOOTSTEP_SURFACES.has(surface) else DEFAULT_SURFACE
+		node = node.get_parent()
+	return DEFAULT_SURFACE
 
 
 # ===========================================================================
@@ -157,11 +428,12 @@ func play_3d(
 	# Cull far-away sounds before stealing a 3D pool voice.
 	if cam.global_position.distance_to(world_pos) > safe_max_dist * 1.15:
 		return
-	var clip: AudioStreamWAV = _pick_clip(clip_name)
+	var clip: AudioStream = _pick_clip(clip_name)
 	if clip == null:
 		return
 	var p: AudioStreamPlayer3D = _get_3d_player()
 	p.stream = clip
+	p.bus = get_clip_bus(clip_name)
 	# Our parent is a plain Node (not Node3D), so global_position is world space.
 	p.global_position = world_pos
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
@@ -298,12 +570,27 @@ func play_armor_hit_3d(world_pos: Vector3, broke: bool = false) -> void:
 		play_3d("armor_break", world_pos, 1.5, _jitter(0.03), 55.0)
 
 
-## Short gritty concrete footstep. Sprinting steps are a bit louder and snappier.
-func play_footstep(sprinting: bool = false) -> void:
+## First-person footstep on `surface` ("concrete", "metal", "rubble").
+## Sprinting steps are a bit louder and snappier.
+func play_footstep(sprinting: bool = false, surface: String = DEFAULT_SURFACE) -> void:
+	var clip_name: String = _surface_clip(surface)
+	var vol: float = -8.0 if sprinting else -12.0
+	if clip_name == "footstep_metal":
+		vol += 0.5
 	if sprinting:
-		_play_2d("footstep", -8.0, 1.08 + _play_rng.randf_range(-0.05, 0.05))
+		_play_2d(clip_name, vol, 1.08 + _play_rng.randf_range(-0.05, 0.05))
 	else:
-		_play_2d("footstep", -12.0, _jitter(0.06))
+		_play_2d(clip_name, vol, _jitter(0.06))
+
+
+## Human footstep clip for a surface name (aliases like "grate"/"gravel" accepted).
+static func _surface_clip(surface: String) -> String:
+	match surface.to_lower():
+		"metal", "grate", "steel":
+			return "footstep_metal"
+		"rubble", "gravel", "debris":
+			return "footstep_rubble"
+	return "footstep"
 
 
 ## Spatial 3D footstep with distinct bot tier signatures ("standard", "enforcer",
@@ -360,6 +647,10 @@ func play_footstep_3d(
 		surface_pitch * sprint_pitch * _jitter(0.06),
 		max_dist
 	)
+	# Biomech tiers keep their own servo/stomp signature; layer a quiet surface
+	# contact underneath (clang on catwalks, crunch on rubble) so floors still read.
+	if clip_name.begins_with("bot_step_") and surface_key != DEFAULT_SURFACE:
+		play_3d(_surface_clip(surface_key), world_pos, base_vol - 7.0, _jitter(0.06), max_dist * 0.8)
 
 
 ## Pickup chime. pickup_type matches pickup.gd keys: "ammo", "vest", "rpg".
@@ -560,22 +851,38 @@ func _get_3d_player() -> AudioStreamPlayer3D:
 	return stolen
 
 
-func _pick_clip(clip_name: String) -> AudioStreamWAV:
+## Random variant of `clip_name`, never the same one twice in a row (when the clip
+## has 2+ variants) so rapid fire and footsteps never sound like a loop.
+func _pick_clip(clip_name: String) -> AudioStream:
 	if _clips_skipped_headless:
 		return null  # Dedicated/headless: synthesis was skipped on purpose; stay silent.
 	var variants: Array = _clips.get(clip_name, [])
 	if variants.is_empty():
 		push_warning("AudioManager: unknown clip '%s'" % clip_name)
 		return null
-	return variants[_play_rng.randi() % variants.size()]
+	var idx: int = pick_variant_index(variants.size(), int(_last_variant.get(clip_name, -1)), _play_rng)
+	_last_variant[clip_name] = idx
+	return variants[idx]
+
+
+## Non-repeating random index in 0..count-1 that differs from `last` when count > 1.
+static func pick_variant_index(count: int, last: int, rng: RandomNumberGenerator) -> int:
+	if count <= 1:
+		return 0
+	if last < 0 or last >= count:
+		return rng.randi() % count
+	# Pick from the other count-1 slots, then skip over `last`.
+	var idx: int = rng.randi() % (count - 1)
+	return idx + 1 if idx >= last else idx
 
 
 func _play_2d(clip_name: String, volume_db: float, pitch: float) -> void:
-	var clip: AudioStreamWAV = _pick_clip(clip_name)
+	var clip: AudioStream = _pick_clip(clip_name)
 	if clip == null:
 		return
 	var p: AudioStreamPlayer = _get_2d_player()
 	p.stream = clip
+	p.bus = get_clip_bus(clip_name)
 	p.volume_db = volume_db + sfx_volume_db
 	p.pitch_scale = pitch
 	p.play()
@@ -595,41 +902,39 @@ func _jitter(amount: float) -> float:
 # Times and lengths are in seconds; frequencies in Hz.
 # ===========================================================================
 
+## Synthesizes every clip the studio pack did not provide (all of them when the
+## assets/audio/sfx folder is missing). Variant counts are the procedural ones.
 func _build_all_clips() -> void:
-	var start_ms: int = Time.get_ticks_msec()
-
-	_clips["gun_ar15"] = [_make_ar15(), _make_ar15()]
-	_clips["gun_mp5"] = [_make_mp5(), _make_mp5()]
-	_clips["gun_1911"] = [_make_1911(), _make_1911()]
-	_clips["gun_rpg"] = [_make_rpg()]
-	_clips["gun_shotgun"] = [_make_shotgun(), _make_shotgun()]
-	_clips["gun_sniper"] = [_make_sniper(), _make_sniper()]
-	_clips["gun_plasma"] = [_make_plasma(), _make_plasma()]
-	_clips["smoke_pop"] = [_make_smoke_pop(), _make_smoke_pop()]
-	_clips["smoke_hiss"] = [_make_smoke_hiss(), _make_smoke_hiss()]
-	_clips["impact_metal"] = [_make_impact_metal(), _make_impact_metal()]
-	_clips["impact_concrete"] = [_make_impact_concrete(), _make_impact_concrete()]
-	_clips["reload"] = [_make_reload()]
-	_clips["empty_click"] = [_make_empty_click()]
-	_clips["hit_body"] = [_make_hit_body()]
-	_clips["hit_head"] = [_make_hit_head()]
-	_clips["kill_confirm"] = [_make_kill_confirm()]
-	_clips["explosion"] = [_make_explosion(), _make_explosion()]
-	_clips["flash_crack"] = [_make_flash_crack()]
-	_clips["flash_ring"] = [_make_flash_ring()]
-	_clips["armor_hit"] = [_make_armor_hit(), _make_armor_hit()]
-	_clips["armor_break"] = [_make_armor_break()]
-	_clips["footstep"] = [_make_footstep(), _make_footstep(), _make_footstep(), _make_footstep()]
-	_clips["footstep_metal"] = [_make_footstep_metal(), _make_footstep_metal(), _make_footstep_metal()]
-	_clips["footstep_rubble"] = [_make_footstep_rubble(), _make_footstep_rubble(), _make_footstep_rubble()]
-	_clips["bot_step_standard"] = [_make_bot_step_standard(), _make_bot_step_standard(), _make_bot_step_standard()]
-	_clips["bot_step_enforcer"] = [_make_bot_step_enforcer(), _make_bot_step_enforcer(), _make_bot_step_enforcer()]
-	_clips["bot_step_juggernaut"] = [_make_bot_step_juggernaut(), _make_bot_step_juggernaut(), _make_bot_step_juggernaut()]
-	_clips["pickup_ammo"] = [_make_chime([880.0, 1318.5], 0.07, false)]
-	_clips["pickup_vest"] = [_make_chime([659.3, 987.8, 1318.5], 0.06, false)]
-	_clips["pickup_rpg"] = [_make_chime([523.3, 784.0], 0.09, true)]
-
-	print("AudioManager: synthesized %d sound clips in %d ms" % [_clips.size(), Time.get_ticks_msec() - start_ms])
+	_synth_clip("gun_ar15", _make_ar15, 2)
+	_synth_clip("gun_mp5", _make_mp5, 2)
+	_synth_clip("gun_1911", _make_1911, 2)
+	_synth_clip("gun_rpg", _make_rpg, 1)
+	_synth_clip("gun_shotgun", _make_shotgun, 2)
+	_synth_clip("gun_sniper", _make_sniper, 2)
+	_synth_clip("gun_plasma", _make_plasma, 2)
+	_synth_clip("smoke_pop", _make_smoke_pop, 2)
+	_synth_clip("smoke_hiss", _make_smoke_hiss, 2)
+	_synth_clip("impact_metal", _make_impact_metal, 2)
+	_synth_clip("impact_concrete", _make_impact_concrete, 2)
+	_synth_clip("reload", _make_reload, 1)
+	_synth_clip("empty_click", _make_empty_click, 1)
+	_synth_clip("hit_body", _make_hit_body, 1)
+	_synth_clip("hit_head", _make_hit_head, 1)
+	_synth_clip("kill_confirm", _make_kill_confirm, 1)
+	_synth_clip("explosion", _make_explosion, 2)
+	_synth_clip("flash_crack", _make_flash_crack, 1)
+	_synth_clip("flash_ring", _make_flash_ring, 1)
+	_synth_clip("armor_hit", _make_armor_hit, 2)
+	_synth_clip("armor_break", _make_armor_break, 1)
+	_synth_clip("footstep", _make_footstep, 4)
+	_synth_clip("footstep_metal", _make_footstep_metal, 3)
+	_synth_clip("footstep_rubble", _make_footstep_rubble, 3)
+	_synth_clip("bot_step_standard", _make_bot_step_standard, 3)
+	_synth_clip("bot_step_enforcer", _make_bot_step_enforcer, 3)
+	_synth_clip("bot_step_juggernaut", _make_bot_step_juggernaut, 3)
+	_synth_clip("pickup_ammo", _make_chime.bind([880.0, 1318.5], 0.07, false), 1)
+	_synth_clip("pickup_vest", _make_chime.bind([659.3, 987.8, 1318.5], 0.06, false), 1)
+	_synth_clip("pickup_rpg", _make_chime.bind([523.3, 784.0], 0.09, true), 1)
 
 
 ## AR-15 (5.56): very sharp supersonic crack + punchy low thump + short room echo.
