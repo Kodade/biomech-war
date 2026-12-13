@@ -92,6 +92,7 @@ func _ready() -> void:
 	_build_containment_chamber()
 	_build_corridor_details()
 	_build_emergency_lights()
+	_build_landmark_cues()
 	# Start the match before spawning bots/players so their register_combatant() calls persist on the scoreboard.
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("start_match"):
@@ -210,11 +211,12 @@ func _nearest_spawn_point(from: Vector3) -> Vector3:
 # =========================================================================
 
 func _init_materials() -> void:
-	_floor_mat = _make_mat(Color(0.1, 0.11, 0.13), 0.2, 0.9)
-	_concrete_mat = _make_mat(Color(0.17, 0.19, 0.22), 0.0, 0.92)
-	_steel_mat = _make_mat(Color(0.18, 0.21, 0.25), 0.8, 0.35)     # #2E3540
-	_rack_mat = _make_mat(Color(0.06, 0.07, 0.09), 0.7, 0.4)       # near-black server racks
-	_pipe_mat = _make_mat(Color(0.14, 0.16, 0.19), 0.85, 0.4)
+	# Slightly lifted floor/wall/rack values so dark character silhouettes read crisply underground.
+	_floor_mat = _make_mat(Color(0.13, 0.15, 0.18), 0.18, 0.88)
+	_concrete_mat = _make_mat(Color(0.22, 0.25, 0.29), 0.0, 0.90)
+	_steel_mat = _make_mat(Color(0.21, 0.24, 0.29), 0.78, 0.36)     # #353D4A
+	_rack_mat = _make_mat(Color(0.11, 0.125, 0.155), 0.65, 0.42)    # charcoal server racks (readable silhouette contrast)
+	_pipe_mat = _make_mat(Color(0.17, 0.20, 0.24), 0.82, 0.40)
 
 	_glass_mat = StandardMaterial3D.new()
 	_glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -249,22 +251,64 @@ func _make_emissive(color: Color, energy: float) -> StandardMaterial3D:
 	return mat
 
 
+## Reads the atmospheric quality preset ("low", "medium", "high") from GameConfig,
+## defaulting safely to "medium" if not configured.
+func _get_atmosphere_quality() -> String:
+	var cfg: Node = get_node_or_null("/root/GameConfig")
+	if cfg != null:
+		if cfg.has_method("get_atmosphere_quality"):
+			var raw_q: Variant = cfg.call("get_atmosphere_quality")
+			if raw_q is String and String(raw_q).strip_edges() != "":
+				return _normalize_atmosphere_quality(String(raw_q))
+		for prop_name: String in ["atmosphere_quality", "atmospheric_quality", "graphics_quality"]:
+			var raw_val: Variant = cfg.get(prop_name)
+			if raw_val is String and String(raw_val).strip_edges() != "":
+				return _normalize_atmosphere_quality(String(raw_val))
+	return "medium"
+
+
+func _normalize_atmosphere_quality(value: String) -> String:
+	var q: String = value.strip_edges().to_lower()
+	if q == "low" or q == "medium" or q == "high":
+		return q
+	return "medium"
+
+
 func _build_atmosphere() -> void:
-	# Underground: no sky at all, just a near-black cold blue void and thick dusty air.
+	var quality: String = _get_atmosphere_quality()
+	# Underground: cold blue void with tuned haze so dark silhouettes read crisply across labs.
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.02, 0.03, 0.05)     # #0A0F1A-ish
+	env.background_color = Color(0.03, 0.045, 0.075)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.20, 0.30, 0.46)
-	env.ambient_light_energy = 0.82
+	env.ambient_light_color = Color(0.26, 0.37, 0.54)
+	env.ambient_light_energy = 1.06 if quality == "low" else 0.98
+
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.07, 0.11, 0.18)
-	env.fog_density = 0.021
-	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.014
-	env.volumetric_fog_albedo = Color(0.5, 0.62, 0.8)
-	env.glow_enabled = true
-	env.glow_intensity = 0.85
+	env.fog_light_color = Color(0.11, 0.17, 0.27)
+	if quality == "low":
+		env.fog_density = 0.0055
+		env.volumetric_fog_enabled = false
+		env.glow_enabled = false
+	elif quality == "high":
+		env.fog_density = 0.0102
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = 0.0082
+		env.volumetric_fog_albedo = Color(0.52, 0.66, 0.86)
+		env.glow_enabled = true
+		env.glow_intensity = 0.56
+		env.glow_bloom = 0.12
+		env.glow_hdr_threshold = 1.15
+	else:
+		# Medium (default): ~58% lighter fog & ~60% lighter volumetric scatter than v0.2.1.
+		env.fog_density = 0.0088
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = 0.0055
+		env.volumetric_fog_albedo = Color(0.50, 0.64, 0.84)
+		env.glow_enabled = true
+		env.glow_intensity = 0.45
+		env.glow_bloom = 0.08
+		env.glow_hdr_threshold = 1.18
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
@@ -272,16 +316,16 @@ func _build_atmosphere() -> void:
 
 	# Underground ceiling-bounce key light (shadowless so the bunker roof does not occlude the lab).
 	var key_light := DirectionalLight3D.new()
-	key_light.light_color = Color(0.55, 0.76, 1.0)
-	key_light.light_energy = 1.45
+	key_light.light_color = Color(0.60, 0.80, 1.0)
+	key_light.light_energy = 1.52
 	key_light.shadow_enabled = false
 	key_light.rotation_degrees = Vector3(-60, 25, 0)
 	add_child(key_light)
 
-	# Subtle opposite rim/fill light to separate silhouettes in dark server racks and corridors.
+	# Opposite rim/fill light to separate silhouettes in server racks, cryo tubes and corridors.
 	var rim := DirectionalLight3D.new()
-	rim.light_color = Color(0.38, 0.68, 0.88)
-	rim.light_energy = 0.45
+	rim.light_color = Color(0.45, 0.72, 0.94)
+	rim.light_energy = 0.64
 	rim.shadow_enabled = false
 	rim.rotation_degrees = Vector3(-30, -155, 0)
 	add_child(rim)
@@ -560,6 +604,61 @@ func _add_emergency_light(pos: Vector3, phase: float, energy: float) -> void:
 	light.position = pos + Vector3(0, -0.3, 0)
 	add_child(light)
 	_emergency_lights.append([light, mat, phase, energy])
+
+
+# =========================================================================
+#  DESIGN #7A: VISUAL LANDMARK CUES (NO COLLISION CHANGES)
+# =========================================================================
+
+## Zone color-coded floor guide lines and wall signage so players immediately
+## orient inside the underground bunker:
+## - North Server Lab: emerald-teal guide stripe & wall stencil
+## - South Cryo Lab: ice-cyan guide stripe & wall stencil
+## - West & East Maintenance Corridors: warm amber guide lines & corridor labels
+## - Central Containment Chamber: "CONTAINMENT // RPG" markers above all 4 doors
+func _build_landmark_cues() -> void:
+	var server_teal := Color(0.28, 0.92, 0.74)
+	var corridor_amber := Color(1.0, 0.66, 0.18)
+
+	var teal_mat := _make_emissive(server_teal, 2.0)
+	var amber_mat := _make_emissive(corridor_amber, 2.0)
+
+	# North Server Lab floor guide stripe + back-wall stencil
+	_add_visual_box(Vector3(0, 0.015, 20.5), Vector3(26.0, 0.02, 0.16), teal_mat)
+	_add_landmark_sign(Vector3(0, 3.35, HALF_SIZE - 0.45), Vector3(0, 180, 0), "NORTH // SERVER LAB", server_teal)
+
+	# South Cryo Lab floor guide stripe + back-wall stencil
+	_add_visual_box(Vector3(0, 0.015, -20.5), Vector3(26.0, 0.02, 0.16), _cyan_glow_mat)
+	_add_landmark_sign(Vector3(0, 3.35, -HALF_SIZE + 0.45), Vector3(0, 0, 0), "SOUTH // CRYO LAB", CYAN)
+
+	# West & East Maintenance Corridor amber floor guide strips & wall callouts
+	for side: float in [-1.0, 1.0]:
+		var cx: float = 21.0 * side
+		_add_visual_box(Vector3(cx, 0.015, 0), Vector3(0.16, 0.02, 42.0), amber_mat)
+		var lbl: String = "EAST CORRIDOR" if side > 0.0 else "WEST CORRIDOR"
+		var yaw: float = -90.0 if side > 0.0 else 90.0
+		_add_landmark_sign(Vector3((HALF_SIZE - 0.45) * side, 3.35, 0.0), Vector3(0, yaw, 0), lbl, corridor_amber)
+
+	# Central Containment Chamber doorway headers (outer faces of all 4 entrances)
+	var door_face: float = CHAMBER_HALF + WALL_THICKNESS * 0.5 + 0.04
+	_add_landmark_sign(Vector3(0, 3.45, door_face), Vector3(0, 0, 0), "CONTAINMENT // RPG", CYAN)
+	_add_landmark_sign(Vector3(0, 3.45, -door_face), Vector3(0, 180, 0), "CONTAINMENT // RPG", CYAN)
+	_add_landmark_sign(Vector3(door_face, 3.45, 0), Vector3(0, 90, 0), "CONTAINMENT // RPG", CYAN)
+	_add_landmark_sign(Vector3(-door_face, 3.45, 0), Vector3(0, -90, 0), "CONTAINMENT // RPG", CYAN)
+
+
+func _add_landmark_sign(pos: Vector3, rot_deg: Vector3, text: String, color: Color) -> void:
+	var lbl := Label3D.new()
+	lbl.text = text
+	lbl.position = pos
+	lbl.rotation_degrees = rot_deg
+	lbl.font_size = 44
+	lbl.pixel_size = 0.0095
+	lbl.outline_size = 8
+	lbl.modulate = color
+	lbl.shaded = false
+	lbl.double_sided = false
+	add_child(lbl)
 
 
 # =========================================================================
