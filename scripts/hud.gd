@@ -142,8 +142,10 @@ var _end_backdrop: ColorRect
 var _end_panel: PanelContainer
 var _end_title_label: Label
 var _end_winner_label: Label
+var _end_scroll: ScrollContainer
 var _end_rows_box: VBoxContainer
 var _play_again_btn: Button
+var _end_main_menu_btn: Button
 
 var _crosshair_root: Control
 var _ch_top: ColorRect
@@ -632,20 +634,24 @@ func _on_hud_match_ended(_winner_name: String, player_won: bool) -> void:
 		return
 	var kills: int = int(GameConfig.kills)
 	var deaths: int = int(GameConfig.deaths)
+	var effective_won: bool = player_won
 	var mm: Node = get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("get_scoreboard_sorted"):
 		var local_name: String = _get_local_player_name()
 		var rows: Array = mm.call("get_scoreboard_sorted")
+		var typed_rows: Array[Dictionary] = []
 		for raw_row in rows:
 			if raw_row is Dictionary:
 				var row_dict: Dictionary = raw_row as Dictionary
+				typed_rows.append(row_dict)
 				if String(row_dict.get("name", "")) == local_name:
 					kills = int(row_dict.get("kills", kills))
 					deaths = int(row_dict.get("deaths", deaths))
-					break
+		if not _is_coop() and not _is_tdm() and not _get_ffa_tie_leaders(typed_rows).is_empty():
+			effective_won = false
 	var raw_map: Variant = GameConfig.get("selected_map")
 	var map_id: String = String(raw_map) if raw_map != null and String(raw_map) != "" else String(GameConfig.selected_map_id)
-	profile_mgr.call("record_match_result", kills, deaths, player_won, map_id)
+	profile_mgr.call("record_match_result", kills, deaths, effective_won, map_id)
 
 
 func _on_kill_recorded(
@@ -2143,8 +2149,8 @@ func _build_scoreboard_overlay() -> void:
 	_scoreboard_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_scoreboard_panel.offset_left = -300 if tdm_active else -280
 	_scoreboard_panel.offset_right = 300 if tdm_active else 280
-	_scoreboard_panel.offset_top = -235 if tdm_active else -180
-	_scoreboard_panel.offset_bottom = 235 if tdm_active else 180
+	_scoreboard_panel.offset_top = -255 if tdm_active else -200
+	_scoreboard_panel.offset_bottom = 255 if tdm_active else 200
 	_scoreboard_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scoreboard_panel.visible = false
 	_scoreboard_panel.add_theme_stylebox_override(
@@ -2183,10 +2189,20 @@ func _build_scoreboard_overlay() -> void:
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	outer.add_child(sep)
 
+	var scoreboard_scroll := ScrollContainer.new()
+	scoreboard_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scoreboard_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scoreboard_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scoreboard_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scoreboard_scroll.custom_minimum_size = Vector2(0, 320 if tdm_active else 220)
+	scoreboard_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer.add_child(scoreboard_scroll)
+
 	_scoreboard_rows_box = VBoxContainer.new()
+	_scoreboard_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scoreboard_rows_box.add_theme_constant_override("separation", 4)
 	_scoreboard_rows_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	outer.add_child(_scoreboard_rows_box)
+	scoreboard_scroll.add_child(_scoreboard_rows_box)
 
 
 func _build_pause_menu() -> void:
@@ -2258,33 +2274,34 @@ func _build_end_of_match_screen() -> void:
 	_end_panel = PanelContainer.new()
 	_end_panel.set_anchors_preset(Control.PRESET_CENTER)
 	var end_tdm: bool = _is_tdm()
-	_end_panel.offset_left = -320 if end_tdm else -300
-	_end_panel.offset_right = 320 if end_tdm else 300
-	_end_panel.offset_top = -275 if end_tdm else -230
-	_end_panel.offset_bottom = 275 if end_tdm else 230
+	_end_panel.offset_left = -330 if end_tdm else -310
+	_end_panel.offset_right = 330 if end_tdm else 310
+	_end_panel.offset_top = -290
+	_end_panel.offset_bottom = 290
 	_end_panel.visible = false
 	_end_panel.add_theme_stylebox_override(
 		"panel",
-		_make_panel_style(BRAND_PANEL, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.95), 10, 26, 22)
+		_make_panel_style(BRAND_PANEL, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.95), 10, 26, 20)
 	)
 	add_child(_end_panel)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 8)
 	_end_panel.add_child(box)
 
 	_end_title_label = Label.new()
 	_end_title_label.text = "VICTORY"
 	_end_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_display_font(_end_title_label)
-	_end_title_label.add_theme_font_size_override("font_size", 38)
+	_end_title_label.add_theme_font_size_override("font_size", 36)
 	box.add_child(_end_title_label)
 
 	_end_winner_label = Label.new()
 	_end_winner_label.text = "WINNER: YOU"
 	_end_winner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_mono_font(_end_winner_label)
-	_end_winner_label.add_theme_font_size_override("font_size", 16)
+	_end_winner_label.add_theme_font_size_override("font_size", 15)
 	_end_winner_label.add_theme_color_override("font_color", BRAND_BLUE)
 	box.add_child(_end_winner_label)
 
@@ -2293,10 +2310,23 @@ func _build_end_of_match_screen() -> void:
 	var sep := HSeparator.new()
 	box.add_child(sep)
 
+	# Bounded ScrollContainer so even a full 8-player TDM roster never pushes the footer
+	# buttons below the bottom edge of a 1280x720 viewport.
+	_end_scroll = ScrollContainer.new()
+	_end_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_end_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_end_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_end_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_end_scroll.custom_minimum_size = Vector2(0, 260 if end_tdm else 220)
+	box.add_child(_end_scroll)
+
 	_end_rows_box = VBoxContainer.new()
+	_end_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_end_rows_box.add_theme_constant_override("separation", 4)
-	_end_rows_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(_end_rows_box)
+	_end_scroll.add_child(_end_rows_box)
+
+	var footer_sep := HSeparator.new()
+	box.add_child(footer_sep)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2305,13 +2335,15 @@ func _build_end_of_match_screen() -> void:
 
 	_play_again_btn = _make_tactical_button("PLAY AGAIN", Color(0.12, 0.36, 0.44))
 	_play_again_btn.custom_minimum_size = Vector2(200, 44)
+	_play_again_btn.focus_mode = Control.FOCUS_ALL
 	_play_again_btn.pressed.connect(_on_play_again_pressed)
 	btn_row.add_child(_play_again_btn)
 
-	var main_menu_btn := _make_tactical_button("MAIN MENU", Color(0.28, 0.14, 0.16))
-	main_menu_btn.custom_minimum_size = Vector2(200, 44)
-	main_menu_btn.pressed.connect(_on_main_menu_pressed)
-	btn_row.add_child(main_menu_btn)
+	_end_main_menu_btn = _make_tactical_button("MAIN MENU", Color(0.28, 0.14, 0.16))
+	_end_main_menu_btn.custom_minimum_size = Vector2(200, 44)
+	_end_main_menu_btn.focus_mode = Control.FOCUS_ALL
+	_end_main_menu_btn.pressed.connect(_on_main_menu_pressed)
+	btn_row.add_child(_end_main_menu_btn)
 
 
 func _make_scoreboard_header() -> HBoxContainer:
@@ -2498,6 +2530,9 @@ func _make_tactical_button(label_text: String, base_color: Color) -> Button:
 		"pressed",
 		_make_panel_style(base_color.darkened(0.15), base_color.lightened(0.45), 6, 16, 10)
 	)
+	var focus_sb := _make_panel_style(base_color.lightened(0.12), BRAND_BLUE, 6, 16, 10)
+	focus_sb.set_border_width_all(2)
+	btn.add_theme_stylebox_override("focus", focus_sb)
 	return btn
 
 
@@ -2590,6 +2625,59 @@ func show_pause_menu(visible_flag: bool) -> void:
 		_scoreboard_panel.visible = false
 
 
+func _get_ffa_tie_leaders(rows: Array[Dictionary]) -> Array[String]:
+	if rows.size() < 2:
+		return []
+	var max_kills: int = -1
+	for entry: Dictionary in rows:
+		var k: int = int(entry.get("kills", 0))
+		if k > max_kills:
+			max_kills = k
+	var leaders: Array[String] = []
+	for entry: Dictionary in rows:
+		if int(entry.get("kills", 0)) == max_kills:
+			leaders.append(String(entry.get("name", "UNKNOWN")))
+	return leaders if leaders.size() >= 2 else []
+
+
+func _configure_end_screen_focus() -> void:
+	var has_rematch: bool = _play_again_btn != null and _play_again_btn.visible
+	if _play_again_btn != null:
+		_play_again_btn.focus_mode = Control.FOCUS_ALL
+	if _end_main_menu_btn != null:
+		_end_main_menu_btn.focus_mode = Control.FOCUS_ALL
+
+	if has_rematch and _end_main_menu_btn != null:
+		var to_menu: NodePath = _play_again_btn.get_path_to(_end_main_menu_btn)
+		var to_rematch: NodePath = _end_main_menu_btn.get_path_to(_play_again_btn)
+		_play_again_btn.focus_neighbor_right = to_menu
+		_play_again_btn.focus_neighbor_left = to_menu
+		_play_again_btn.focus_neighbor_top = NodePath(".")
+		_play_again_btn.focus_neighbor_bottom = NodePath(".")
+		_play_again_btn.focus_next = to_menu
+		_play_again_btn.focus_previous = to_menu
+
+		_end_main_menu_btn.focus_neighbor_left = to_rematch
+		_end_main_menu_btn.focus_neighbor_right = to_rematch
+		_end_main_menu_btn.focus_neighbor_top = NodePath(".")
+		_end_main_menu_btn.focus_neighbor_bottom = NodePath(".")
+		_end_main_menu_btn.focus_next = to_rematch
+		_end_main_menu_btn.focus_previous = to_rematch
+
+		_play_again_btn.grab_focus()
+		_play_again_btn.call_deferred("grab_focus")
+	elif _end_main_menu_btn != null:
+		_end_main_menu_btn.focus_neighbor_left = NodePath(".")
+		_end_main_menu_btn.focus_neighbor_right = NodePath(".")
+		_end_main_menu_btn.focus_neighbor_top = NodePath(".")
+		_end_main_menu_btn.focus_neighbor_bottom = NodePath(".")
+		_end_main_menu_btn.focus_next = NodePath(".")
+		_end_main_menu_btn.focus_previous = NodePath(".")
+
+		_end_main_menu_btn.grab_focus()
+		_end_main_menu_btn.call_deferred("grab_focus")
+
+
 func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[Dictionary]) -> void:
 	if _end_panel == null or _end_backdrop == null:
 		return
@@ -2635,18 +2723,39 @@ func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[
 		var outcome_tag: String = "DRAW" if headline == "MATCH DRAW" else ("VICTORY" if player_won else "DEFEAT")
 		_end_winner_label.text = "RESISTANCE %d  —  %d BIOMECH  |  %s" % [res_score, bio_score, outcome_tag]
 	else:
-		_end_title_label.text = "VICTORY" if player_won else "DEFEAT"
-		_end_title_label.add_theme_color_override(
-			"font_color",
-			Color(0.25, 0.95, 0.78) if player_won else Color(1.0, 0.24, 0.28)
-		)
-		_end_winner_label.text = "MATCH WINNER: %s" % winner_name
+		var ffa_rows: Array[Dictionary] = scoreboard
+		if ffa_rows.is_empty():
+			var mm := get_node_or_null("/root/MatchManager")
+			if mm != null and mm.has_method("get_scoreboard_sorted"):
+				ffa_rows = mm.get_scoreboard_sorted()
+		var tie_leaders: Array[String] = _get_ffa_tie_leaders(ffa_rows)
+		var win_key: String = winner_name.strip_edges().to_lower()
+		if not tie_leaders.is_empty() or win_key == "draw" or win_key.contains("draw"):
+			_end_title_label.text = "MATCH TIED — DRAW"
+			_end_title_label.add_theme_color_override("font_color", BRAND_AMBER)
+			if not tie_leaders.is_empty():
+				var top_kills: int = 0
+				for entry: Dictionary in ffa_rows:
+					top_kills = maxi(top_kills, int(entry.get("kills", 0)))
+				_end_winner_label.text = "TIED AT %d KILLS: %s" % [top_kills, ", ".join(tie_leaders)]
+			else:
+				_end_winner_label.text = "NO WINNER — MATCH ENDED IN A DRAW"
+		else:
+			_end_title_label.text = "VICTORY" if player_won else "DEFEAT"
+			_end_title_label.add_theme_color_override(
+				"font_color",
+				Color(0.25, 0.95, 0.78) if player_won else Color(1.0, 0.24, 0.28)
+			)
+			_end_winner_label.text = "MATCH WINNER: %s" % winner_name
 	_refresh_scoreboard_rows(_end_rows_box, scoreboard)
+	if _end_scroll != null:
+		_end_scroll.scroll_vertical = 0
 	if _play_again_btn != null:
 		_play_again_btn.visible = not _is_multiplayer()
 
 	_end_backdrop.visible = true
 	_end_panel.visible = true
+	_configure_end_screen_focus()
 
 
 func update_vitals(hp: float, armor: float) -> void:

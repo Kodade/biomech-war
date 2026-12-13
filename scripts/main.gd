@@ -148,6 +148,9 @@ var _browser_close_btn: Button
 var _browser_list: VBoxContainer
 var _browser_loading: bool = false
 var _browser_timeout_timer: Timer
+# v0.3.1: tracks active room-code lookup so late replies are ignored after cancel or solo deploy.
+var _room_lookup_gen: int = 0
+var _room_lookup_active: bool = false
 
 # v0.1.6 Brand Kit fonts (null = use Godot's default font)
 var _heading_font: Font
@@ -221,6 +224,8 @@ func _ready() -> void:
 		NetworkManager.connect("public_servers_failed", _on_public_servers_failed)
 	if NetworkManager.room_client != null and NetworkManager.room_client.has_signal("request_failed"):
 		NetworkManager.room_client.connect("request_failed", _on_room_client_request_failed)
+	if NetworkManager.room_client != null and NetworkManager.room_client.has_signal("room_resolved"):
+		NetworkManager.room_client.connect("room_resolved", _on_room_client_room_resolved)
 	# v0.1.9: keep the Settings controller status line current as pads plug in / out.
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 
@@ -238,6 +243,10 @@ func _ready() -> void:
 	elif _deploy_btn != null:
 		_deploy_btn.grab_focus()
 		_deploy_btn.call_deferred("grab_focus")
+
+
+func _exit_tree() -> void:
+	_cancel_pending_room_lookup()
 
 
 func _process(delta: float) -> void:
@@ -911,6 +920,7 @@ func _on_continue_pressed() -> void:
 
 ## Shared solo launch: remember the map for CONTINUE LAST DEPLOY, save, load the arena.
 func _deploy_solo(map_id: String) -> void:
+	_cancel_pending_room_lookup()
 	ProfileManager.last_map_id = map_id
 	_save_profile_now()
 	GameConfig.kills = 0
@@ -1170,6 +1180,7 @@ func _on_host_pressed() -> void:
 	if port < 0:
 		_set_status("Invalid port. Enter a number from 1 to 65535 (default 7777).", STATUS_ERROR)
 		return
+	_cancel_pending_room_lookup()
 	_apply_selections_to_config()
 	# Hosts the ENet match right away, then asks the matchmaker for a room code in the
 	# background. If the matchmaker is offline we just stay a normal LAN host.
@@ -1183,6 +1194,31 @@ func _on_host_pressed() -> void:
 	_refresh_lobby()
 
 
+func _begin_room_lookup(code: String) -> void:
+	_room_lookup_gen += 1
+	_room_lookup_active = true
+	if _join_code_btn != null:
+		_join_code_btn.disabled = true  # re-enabled when the lookup / connection resolves
+	NetworkManager.join_by_room_code(code)
+
+
+func _cancel_pending_room_lookup() -> void:
+	_room_lookup_gen += 1
+	_room_lookup_active = false
+	if _join_code_btn != null:
+		_join_code_btn.disabled = false
+	# Clear NetworkManager's pending JOINING request so a late room_resolved reply
+	# cannot call join_game() after the player cancelled or deployed into a solo match.
+	if NetworkManager.get("_room_request") == NetworkManager.RoomRequest.JOINING:
+		NetworkManager.set("_room_request", NetworkManager.RoomRequest.NONE)
+
+
+func _on_room_client_room_resolved(_code: String, _address: String, _port: int, _host_name: String) -> void:
+	if not _room_lookup_active:
+		return
+	_room_lookup_active = false
+
+
 func _on_join_code_pressed() -> void:
 	var code: String = RoomCodeClientScript.normalize_code(_room_code_edit.text)
 	if not RoomCodeClientScript.is_valid_code(code):
@@ -1190,8 +1226,7 @@ func _on_join_code_pressed() -> void:
 		return
 	_room_code_edit.text = code
 	_apply_selections_to_config()
-	_join_code_btn.disabled = true  # re-enabled when the lookup / connection resolves
-	NetworkManager.join_by_room_code(code)
+	_begin_room_lookup(code)
 	_set_status("Looking up room %s ..." % code, STATUS_INFO)
 
 
@@ -1217,14 +1252,19 @@ func _on_room_code_ready(code: String) -> void:
 
 
 func _on_room_code_failed(reason: String) -> void:
-	_join_code_btn.disabled = false
 	if NetworkManager.is_multiplayer_active() and NetworkManager.is_host():
+		_join_code_btn.disabled = false
 		# Hosting itself succeeded — only the code is missing. Never treat this as fatal.
 		var port: int = _read_port()
 		_set_status("Hosting LAN on port %d (Room server offline — friends can still join by IP).\n%s" % [
 			port if port > 0 else NetworkManager.DEFAULT_PORT, reason], STATUS_INFO)
-	else:
-		_set_status("Join by code failed: %s" % reason, STATUS_ERROR)
+		_refresh_lobby()
+		return
+	if not _room_lookup_active:
+		return
+	_room_lookup_active = false
+	_join_code_btn.disabled = false
+	_set_status("Join by code failed: %s" % reason, STATUS_ERROR)
 	_refresh_lobby()
 
 
@@ -1237,6 +1277,7 @@ func _on_join_pressed() -> void:
 	if address.is_empty():
 		_set_status("Enter the host's IP address (127.0.0.1 for the same PC).", STATUS_ERROR)
 		return
+	_cancel_pending_room_lookup()
 	_apply_selections_to_config()
 	var err: Error = NetworkManager.join_game(address, port)
 	if err != OK:
@@ -1254,6 +1295,7 @@ func _on_start_pressed() -> void:
 
 
 func _on_leave_pressed() -> void:
+	_cancel_pending_room_lookup()
 	NetworkManager.disconnect_game()
 	_set_status("Left the lobby. You are offline.", STATUS_INFO)
 	_refresh_lobby()
@@ -1291,12 +1333,14 @@ func _refresh_upnp_status_label(status_text: String, internet_ready: bool) -> vo
 
 
 func _on_connection_succeeded() -> void:
+	_room_lookup_active = false
 	_join_code_btn.disabled = false
 	_set_status("Connected! Waiting in lobby.", STATUS_OK)
 	_refresh_lobby()
 
 
 func _on_connection_failed(reason: String) -> void:
+	_room_lookup_active = false
 	_join_code_btn.disabled = false
 	_set_status("Connection failed: %s" % reason, STATUS_ERROR)
 	_refresh_lobby()
@@ -1973,7 +2017,7 @@ func _build_server_browser_overlay() -> Control:
 	col_header.add_child(_make_browser_header_label("DIFFICULTY", 95, false))
 	col_header.add_child(_make_browser_header_label("PLAYERS", 75, false))
 	col_header.add_child(_make_browser_header_label("CODE", 85, false))
-	col_header.add_child(_make_browser_header_label("", 80, false))
+	col_header.add_child(_make_browser_header_label("", 96, false))
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2137,6 +2181,11 @@ func _make_server_browser_row(srv: Dictionary) -> PanelContainer:
 	var cur_players: int = int(srv.get("players", 1))
 	var max_players: int = int(srv.get("max_players", NetworkManager.MAX_PLAYERS))
 	var code: String = str(srv.get("code", ""))
+	var state: String = str(srv.get("state", "lobby")).strip_edges().to_lower()
+	var server_joinable: bool = bool(srv.get("joinable", true))
+	var is_full: bool = max_players > 0 and cur_players >= max_players
+	var is_in_match: bool = state != "" and state != "lobby"
+	var can_join: bool = (not code.is_empty()) and server_joinable and (not is_full) and (not is_in_match)
 
 	# Server/Host name + badges
 	var name_box := VBoxContainer.new()
@@ -2230,14 +2279,26 @@ func _make_server_browser_row(srv: Dictionary) -> PanelContainer:
 		code_lbl.add_theme_font_override("font", _mono_font)
 	hbox.add_child(code_lbl)
 
-	# 1-click JOIN button
+	# 1-click JOIN button (disabled with clear status label for in-match, full, or locked rooms)
 	var join_btn := Button.new()
-	join_btn.text = "JOIN"
-	join_btn.custom_minimum_size = Vector2(80, 34)
-	join_btn.disabled = code.is_empty() or cur_players >= max_players
+	if is_in_match:
+		join_btn.text = "IN MATCH"
+		join_btn.tooltip_text = "Match is already in progress"
+	elif is_full:
+		join_btn.text = "FULL"
+		join_btn.tooltip_text = "Server is full"
+	elif not server_joinable:
+		join_btn.text = "LOCKED"
+		join_btn.tooltip_text = "Server is not accepting new players"
+	else:
+		join_btn.text = "JOIN"
+		join_btn.tooltip_text = "Join room %s" % code
+	join_btn.custom_minimum_size = Vector2(96, 34)
+	join_btn.disabled = not can_join
 	_style_cta_button(join_btn)
 	join_btn.add_theme_font_size_override("font_size", 14)
-	join_btn.pressed.connect(_on_browser_join_pressed.bind(code))
+	if can_join:
+		join_btn.pressed.connect(_on_browser_join_pressed.bind(code))
 	hbox.add_child(join_btn)
 
 	return row_panel
@@ -2249,8 +2310,7 @@ func _on_browser_join_pressed(code: String) -> void:
 	_close_server_browser()
 	_room_code_edit.text = code
 	_apply_selections_to_config()
-	_join_code_btn.disabled = true
-	NetworkManager.join_by_room_code(code)
+	_begin_room_lookup(code)
 	_set_status("Joining public server %s ..." % code, STATUS_INFO)
 
 
