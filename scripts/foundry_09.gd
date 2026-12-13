@@ -12,7 +12,7 @@ extends Node3D
 ## - MatchManager.start_match() is called BEFORE bots and players spawn
 ## - Deterministic node names: "Pickup_0".."Pickup_5", "Bot_0".."Bot_4", "Player_<peer_id>"
 ## - Bots spawn in solo, or in multiplayer only when GameConfig.include_bots_in_mp is true
-## - get_player_spawn_points() returns 6 safe ground-level respawn spots
+## - get_player_spawn_points() returns 10 safe ground-level respawn spots
 ##
 ## All geometry is built in code (like Sector 7) so the .tscn stays tiny and easy to read.
 
@@ -52,7 +52,8 @@ var _vat_lights: Array = []
 var _conveyor_parts: Array = []
 var _time: float = 0.0
 
-## Safe, ground-level player spawn spots (clear of vats, presses, ramps and bot routes).
+## Safe, ground-level player spawn spots (10 distinct points clear of vats, presses,
+## crates, ramps and bot routes so full 8-player matches never overlap initial spawns).
 var _player_spawn_points: Array[Vector3] = [
 	Vector3(0, 0.5, 24),     # north loading bay (solo spawn)
 	Vector3(0, 0.5, -24),    # south loading bay
@@ -60,6 +61,10 @@ var _player_spawn_points: Array[Vector3] = [
 	Vector3(24, 0.5, -24),   # south-east corner
 	Vector3(24, 0.5, 24),    # north-east corner
 	Vector3(-24, 0.5, -24),  # south-west corner
+	Vector3(-25, 0.5, 7),    # west aisle north of molten vat
+	Vector3(25, 0.5, -7),    # east aisle south of molten vat
+	Vector3(-10, 0.5, 24),   # north loading bay west
+	Vector3(10, 0.5, -24),   # south loading bay east
 ]
 
 

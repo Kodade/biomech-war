@@ -36,14 +36,19 @@ var _pulse_time: float = 0.0
 ## Flickering ember point-lights inside the wreckage piles: [OmniLight3D, base_energy, phase].
 var _ember_lights: Array = []
 
-## Safe, ground-level player spawn spots (clear of cover, props and bot routes' choke points).
+## Safe, ground-level player spawn spots (10 distinct points clear of cover, props and
+## bot patrol choke points so full 8-player matches never overlap initial spawns).
 var _player_spawn_points: Array[Vector3] = [
-	Vector3(0, 0.5, 22),     # north courtyard (classic spawn)
+	Vector3(0, 0.5, 22),     # north courtyard (classic solo spawn)
 	Vector3(-17, 0.5, 25),   # north-west corner
 	Vector3(17, 0.5, 25),    # north-east corner
 	Vector3(-26, 0.5, -6),   # west lane beside the ramp
-	Vector3(26, 0.5, -15),   # east lane
-	Vector3(-10, 0.5, -26),  # south wall
+	Vector3(26, 0.5, -15),   # east lane south
+	Vector3(-10, 0.5, -26),  # south-west wall
+	Vector3(10, 0.5, -26),   # south-east wall
+	Vector3(26, 0.5, 10),    # east lane north
+	Vector3(-26, 0.5, -17),  # south-west flank
+	Vector3(0, 0.5, -22),    # south courtyard centre
 ]
 
 

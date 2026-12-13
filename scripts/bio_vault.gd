@@ -24,7 +24,7 @@ extends Node3D
 ## - MatchManager.start_match() is called BEFORE bots and players spawn
 ## - Deterministic node names: "Pickup_0".."Pickup_5", "Bot_0".."Bot_4", "Player_<peer_id>"
 ## - Bots spawn in solo, or in multiplayer only when GameConfig.include_bots_in_mp is true
-## - get_player_spawn_points() returns 6 safe ground-level respawn spots
+## - get_player_spawn_points() returns 10 safe ground-level respawn spots
 
 const PlayerScene := preload("res://scenes/player.tscn")
 const BotScene := preload("res://scenes/biomech_bot.tscn")
@@ -66,14 +66,19 @@ var _emergency_lights: Array = []
 var _cryo_lights: Array = []
 var _time: float = 0.0
 
-## Safe, ground-level player spawn spots (room corners, away from every bot route).
+## Safe, ground-level player spawn spots (10 distinct points clear of racks, cryo tubes,
+## debris and bot patrol choke points so full 8-player matches never overlap initial spawns).
 var _player_spawn_points: Array[Vector3] = [
-	Vector3(0, 0.5, 22),       # north server lab, back wall (solo spawn)
-	Vector3(0, 0.5, -22),      # south cryo lab, back wall
-	Vector3(-21, 0.5, 21.5),   # west corridor, north end
-	Vector3(21, 0.5, -21.5),   # east corridor, south end
-	Vector3(14.5, 0.5, 21.5),  # north lab, north-east corner
-	Vector3(-14.5, 0.5, -21.5),# south lab, south-west corner
+	Vector3(0, 0.5, 22),        # north server lab, back wall (solo spawn)
+	Vector3(0, 0.5, -22),       # south cryo lab, back wall
+	Vector3(-21, 0.5, 21.5),    # west corridor, north end
+	Vector3(21, 0.5, -21.5),    # east corridor, south end
+	Vector3(14.5, 0.5, 21.5),   # north lab, north-east corner
+	Vector3(-14.5, 0.5, -21.5), # south lab, south-west corner
+	Vector3(-14.5, 0.5, 21.5),  # north lab, north-west corner
+	Vector3(14.5, 0.5, -21.5),  # south lab, south-east corner
+	Vector3(-21, 0.5, -9),      # west corridor, mid-south
+	Vector3(21, 0.5, 9),        # east corridor, mid-north
 ]
 
 
