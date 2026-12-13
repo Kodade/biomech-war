@@ -499,3 +499,152 @@ class ImpactPool extends Node3D:
 				any_active = true
 		if not any_active:
 			set_process(false)
+
+
+## Local presentation only. A top-level pool follows the lifetime of the manager,
+## but spent cases and smoke stay in world space as the camera turns.
+class ShotPool extends Node3D:
+	const CAPACITY := 24
+	const CASE_SIZE := {
+		"ar15": Vector2(0.005, 0.045), "mp5": Vector2(0.005, 0.020),
+		"pistol_1911": Vector2(0.006, 0.024), "shotgun_m870": Vector2(0.010, 0.067),
+		"sniper_m24": Vector2(0.006, 0.052),
+	}
+
+	class Shot:
+		var casing: MeshInstance3D
+		var rim: MeshInstance3D
+		var smoke: MeshInstance3D
+		var mist: StandardMaterial3D
+		var flash: MeshInstance3D
+		var velocity: Vector3
+		var drift: Vector3
+		var spin: Vector3
+		var ground: float
+		var age := 2.0
+
+	var slots: Array[Shot] = []
+	var cursor := 0
+	var rng := RandomNumberGenerator.new()
+	var brass := StandardMaterial3D.new()
+	var red := StandardMaterial3D.new()
+	var fire := StandardMaterial3D.new()
+	var plasma := StandardMaterial3D.new()
+
+	func _ready() -> void:
+		top_level = true
+		global_transform = Transform3D.IDENTITY
+		set_process(false)
+		brass.albedo_color = Color("efb957")
+		brass.metallic = 0.82
+		brass.roughness = 0.26
+		red.albedo_color = Color("bc2024")
+		# A soft radial alpha falloff avoids a visible edge on the smoke cards.
+		var gradient := Gradient.new()
+		gradient.colors = PackedColorArray([Color(0.75, 0.77, 0.8, 0.18), Color(0.6, 0.64, 0.68, 0)])
+		var texture := GradientTexture2D.new()
+		texture.gradient = gradient
+		texture.fill = GradientTexture2D.FILL_RADIAL
+		texture.fill_from = Vector2(0.5, 0.5)
+		texture.fill_to = Vector2(1, 0.5)
+		var mist := StandardMaterial3D.new()
+		mist.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mist.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mist.billboard_keep_scale = true
+		mist.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mist.albedo_texture = texture
+		for mat in [fire, plasma]:
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		fire.albedo_color = Color(3.5, 1.45, 0.36, 0.85)
+		plasma.albedo_color = Color(0.25, 2.6, 3.5, 0.85)
+		var tube := CylinderMesh.new()
+		tube.radial_segments = 12
+		tube.height = 1.0
+		tube.top_radius = 1.0
+		tube.bottom_radius = 1.0
+		var card := QuadMesh.new()
+		var burst := SphereMesh.new()
+		burst.radial_segments = 12
+		burst.rings = 6
+		for i in CAPACITY:
+			var shot := Shot.new()
+			shot.casing = _part(self, tube, brass)
+			shot.rim = _part(shot.casing, tube, brass)
+			shot.rim.position.y = -0.44
+			shot.rim.scale = Vector3(1.1, 0.18, 1.1)
+			shot.rim.show()
+			shot.mist = mist.duplicate() as StandardMaterial3D
+			shot.smoke = _part(self, card, shot.mist)
+			shot.flash = _part(self, burst, fire)
+			# Overlapping lobes give the burst a bright core from any angle.
+			for side in [-1, 1]:
+				var lobe := _part(shot.flash, burst, fire)
+				lobe.position.x = side * 0.23
+				lobe.rotation.y = side * 0.82
+				lobe.scale = Vector3(0.26, 0.31, 0.91)
+				lobe.show()
+			slots.append(shot)
+
+	func _part(parent: Node, mesh: Mesh, mat: Material) -> MeshInstance3D:
+		var part := MeshInstance3D.new()
+		part.mesh = mesh
+		part.material_override = mat
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part.hide()
+		parent.add_child(part)
+		return part
+
+	func emit_shot(id: String, muzzle: Vector3, port: Vector3, view: Basis, floor_y: float) -> void:
+		var shot := slots[cursor]
+		cursor = (cursor + 1) % CAPACITY
+		shot.age = 0.0
+		shot.flash.material_override = plasma if id == "plasma_rifle" else fire
+		for i in shot.flash.get_child_count():
+			shot.flash.get_child(i).material_override = shot.flash.material_override
+		shot.flash.transform = Transform3D(view * Basis.from_scale(Vector3(0.09, 0.09, 0.22)), muzzle - view.z * 0.09)
+		shot.flash.show()
+		shot.smoke.position = muzzle
+		shot.smoke.scale = Vector3.ONE * 0.075
+		shot.mist.albedo_color.a = 1.0
+		shot.smoke.show()
+		shot.drift = Vector3.UP * 0.17 - view.z * 0.26 + view.x * rng.randf_range(-0.12, 0.12)
+		shot.casing.visible = CASE_SIZE.has(id)
+		if shot.casing.visible:
+			var size: Vector2 = CASE_SIZE[id]
+			shot.casing.material_override = red if id == "shotgun_m870" else brass
+			shot.casing.transform = Transform3D(view, port)
+			shot.casing.scale = Vector3(size.x, size.y, size.x)
+			shot.velocity = view * Vector3(rng.randf_range(1.2, 1.9), rng.randf_range(0.8, 1.45), 0.32)
+			shot.spin = Vector3(12, 5, rng.randf_range(-22, -14))
+			shot.ground = floor_y + size.x
+		set_process(true)
+
+	func _process(delta: float) -> void:
+		var active := false
+		for shot in slots:
+			if shot.age >= 1.35:
+				continue
+			shot.age += delta
+			active = true
+			if shot.flash.visible:
+				shot.flash.scale = Vector3(0.09, 0.09, 0.22) * maxf(0.01, 1.0 - shot.age / 0.055)
+				shot.flash.visible = shot.age < 0.055
+			if shot.smoke.visible:
+				shot.smoke.position += shot.drift * delta
+				shot.smoke.scale = Vector3.ONE * (0.075 + shot.age * 0.34)
+				shot.mist.albedo_color.a = maxf(0.0, 1.0 - shot.age / 0.72)
+				shot.smoke.visible = shot.age < 0.72
+			if shot.casing.visible:
+				shot.velocity.y -= 9.8 * delta
+				shot.casing.position += shot.velocity * delta
+				shot.casing.rotation += shot.spin * delta
+				# Approximate the local floor without physics bodies or gameplay rays.
+				if shot.casing.position.y < shot.ground:
+					shot.casing.position.y = shot.ground
+					shot.velocity *= Vector3(0.55, -0.32, 0.55)
+					shot.spin *= 0.44
+					shot.casing.rotation.z = PI * 0.5
+				shot.casing.visible = shot.age < 1.35
+		set_process(active)

@@ -127,11 +127,13 @@ static func _build_ar15() -> Node3D:
 	_add_box(root, Vector3(0.024, 0.010, 0.38), Vector3(0.0, 0.040, -0.08), steel, Vector3.ZERO, "TopRail")
 
 	# Ventilated M-LOK / quad-rail handguard
-	_add_box(root, Vector3(0.052, 0.050, 0.24), Vector3(0.0, 0.010, -0.21), gunmetal, Vector3.ZERO, "Handguard")
-	_add_box(root, Vector3(0.022, 0.010, 0.22), Vector3(0.0, -0.018, -0.21), polymer, Vector3.ZERO, "BottomRail")
-	for z_vent in [-0.135, -0.180, -0.225, -0.270]:
-		_add_box(root, Vector3(0.055, 0.011, 0.024), Vector3(0.0, 0.012, z_vent), polymer)
-		_add_box(root, Vector3(0.026, 0.053, 0.016), Vector3(0.0, 0.010, z_vent), polymer)
+	# Leave genuine gaps between the webs, exposing the inner barrel.
+	_add_cylinder(root, 0.012, 0.012, 0.25, Vector3(0, 0.012, -0.21), steel, Vector3(-90, 0, 0))
+	for y in [-0.006, 0.028]:
+		_add_box(root, Vector3(0.052, 0.018, 0.24), Vector3(0, y, -0.21), gunmetal)
+	for i in 7:
+		_add_box(root, Vector3(0.052, 0.024, 0.012), Vector3(0, 0.01, -0.096 - i * 0.038), gunmetal)
+	_add_box(root, Vector3(0.022, 0.010, 0.22), Vector3(0, -0.018, -0.21), polymer)
 
 	# Barrel, gas block, and fluted flash hider (rotated -90 deg on X so cylinder points along -Z)
 	_add_cylinder(root, 0.011, 0.011, 0.20, Vector3(0.0, 0.014, -0.38), steel, Vector3(-90.0, 0.0, 0.0), 16, "Barrel")
@@ -139,9 +141,7 @@ static func _build_ar15() -> Node3D:
 	_add_cylinder(root, 0.015, 0.014, 0.055, Vector3(0.0, 0.014, -0.495), gunmetal, Vector3(-90.0, 0.0, 0.0), 16, "FlashHider")
 	_add_cylinder(root, 0.0165, 0.0165, 0.010, Vector3(0.0, 0.014, -0.515), steel, Vector3(-90.0, 0.0, 0.0), 16, "FlashHiderRing")
 
-	# Angled STANAG magazine & floorplate
-	_add_box(root, Vector3(0.026, 0.145, 0.062), Vector3(0.0, -0.095, -0.035), steel, Vector3(14.0, 0.0, 0.0), "Magazine")
-	_add_box(root, Vector3(0.029, 0.012, 0.066), Vector3(0.0, -0.165, -0.052), polymer, Vector3(14.0, 0.0, 0.0), "MagFloorplate")
+	_magazine(root, Vector3(0, -0.035, -0.035), 0.026, 0.062, 0.14, 0.45, steel, polymer)
 
 	# Trigger guard & ergonomic pistol grip
 	_add_box(root, Vector3(0.018, 0.006, 0.055), Vector3(0.0, -0.052, 0.045), gunmetal, Vector3.ZERO, "TriggerGuard")
@@ -169,8 +169,13 @@ static func _build_ar15() -> Node3D:
 		_add_box(root, Vector3(0.03, 0.005, 0.009), Vector3(0, 0.047, 0.095 - tooth * 0.025), gunmetal)
 	for side in [-1.0, 1.0]:
 		_add_box(root, Vector3(0.006, 0.006, 0.218), Vector3(side * 0.023, 0.034, 0.02), steel, Vector3(0, 0, 45))
-		_add_box(root, Vector3(0.004, 0.13, 0.006), Vector3(side * 0.013, -0.095, -0.012), gunmetal, Vector3(14, 0, 0))
 		_add_box(root, Vector3(0.004, 0.009, 0.035), Vector3(side * 0.014, 0.014, -0.492), polymer)
+	_ring(root, Vector3(0, 0.082, 0.003), 0.008, 0.00055, red_dot)
+	for side in [-1, 1]:
+		_add_box(root, Vector3(0.009, 0.009, 0.052), Vector3(side * 0.015, 0.096, 0.01), steel, Vector3(0, 0, 45))
+		_add_cylinder(root, 0.005, 0.005, 0.004, Vector3(side * 0.021, 0.059, 0.024), steel, Vector3(0, 0, 90), 6)
+	_case_exit(root, Vector3(0.031, 0.016, -0.01))
+	_gloves(root, "PistolGrip", Vector3(0, 0.006, -0.213))
 	_add_muzzle(root, DEFAULT_MUZZLE_OFFSETS["ar15"])
 	return root
 
@@ -201,9 +206,7 @@ static func _build_mp5() -> Node3D:
 	_add_cylinder(root, 0.021, 0.021, 0.022, Vector3(0.0, 0.012, -0.24), steel, Vector3(-90.0, 0.0, 0.0), 16, "BarrelCollar")
 	_add_cylinder(root, 0.019, 0.019, 0.19, Vector3(0.0, 0.012, -0.325), gunmetal, Vector3(-90.0, 0.0, 0.0), 18, "Suppressor")
 
-	# Curved 9mm magazine (two angled segments for classic banana silhouette)
-	_add_box(root, Vector3(0.022, 0.085, 0.034), Vector3(0.0, -0.068, -0.062), steel, Vector3(14.0, 0.0, 0.0), "MagUpper")
-	_add_box(root, Vector3(0.022, 0.085, 0.034), Vector3(0.0, -0.142, -0.088), steel, Vector3(26.0, 0.0, 0.0), "MagLower")
+	_magazine(root, Vector3(0, -0.025, -0.058), 0.022, 0.034, 0.16, 0.73, steel, polymer)
 
 	# Pistol grip & trigger guard
 	_add_box(root, Vector3(0.018, 0.006, 0.045), Vector3(0.0, -0.044, 0.025), polymer, Vector3.ZERO, "TriggerGuard")
@@ -227,6 +230,12 @@ static func _build_mp5() -> Node3D:
 	_add_box(root, Vector3(0.003, 0.012, 0.004), Vector3(0.0, 0.054, -0.225), steel)
 	_add_sphere(root, 0.0022, Vector3(0.0, 0.059, -0.224), tritium, Vector3.ONE, "FrontTritiumDot")
 
+	for i in 6:
+		_ring(root, Vector3(0, 0.012, -0.278 - i * 0.023), 0.019, 0.0013, steel)
+	_add_box(root, Vector3(0.034, 0.01, 0.014), Vector3(-0.021, 0.034, -0.14), steel, Vector3(0, -18, 0))
+	_add_box(root, Vector3(0.007, 0.016, 0.046), Vector3(0.021, 0.016, -0.02), polymer)
+	_case_exit(root, Vector3(0.026, 0.016, -0.02))
+	_gloves(root, "PistolGrip", Vector3(0, 0.002, -0.166))
 	_add_muzzle(root, DEFAULT_MUZZLE_OFFSETS["mp5"])
 	return root
 
@@ -271,6 +280,13 @@ static func _build_pistol_1911() -> Node3D:
 	_add_box(root, Vector3(0.004, 0.011, 0.010), Vector3(0.0, 0.050, -0.122), dark_frame)
 	_add_sphere(root, 0.0022, Vector3(0.0, 0.052, -0.118), tritium, Vector3.ONE, "FrontTritiumDot")
 
+	for side in [-1, 1]:
+		for i in 9:
+			_add_box(root, Vector3(0.002, 0.024, 0.002), Vector3(side * 0.016, 0.022, 0.04 + i * 0.004), dark_frame, Vector3(-17, 0, 0))
+		for y in [-0.092, -0.032]:
+			_add_cylinder(root, 0.004, 0.004, 0.003, Vector3(side * 0.018, y, 0.056 - (y + 0.062) * 0.32), brushed_steel, Vector3(0, 0, 90), 8)
+	_case_exit(root, Vector3(0.02, 0.03, -0.015))
+	_gloves(root, "GripFrame")
 	_add_muzzle(root, DEFAULT_MUZZLE_OFFSETS["pistol_1911"])
 	return root
 
@@ -310,8 +326,14 @@ static func _build_rpg7() -> Node3D:
 	_add_box(root, Vector3(0.038, 0.016, 0.045), Vector3(-0.042, 0.025, -0.06), gunmetal, Vector3.ZERO, "OpticBracket")
 	_add_box(root, Vector3(0.016, 0.048, 0.040), Vector3(-0.058, 0.048, -0.06), gunmetal, Vector3.ZERO, "OpticRiser")
 	_add_cylinder(root, 0.018, 0.018, 0.13, Vector3(-0.058, 0.068, -0.06), olive_metal, Vector3(-90.0, 0.0, 0.0), 16, "SideOptic")
-	_add_sphere(root, 0.0030, Vector3(-0.058, 0.068, -0.03), optic_glow, Vector3.ONE, "OpticReticle")
+	_add_sphere(root, 0.0030, Vector3(-0.058, 0.068, 0.010), optic_glow, Vector3.ONE, "OpticReticle")
 
+	for z in [-0.083, 0.04, 0.161]:
+		_ring(root, Vector3(0, 0, z), 0.038, 0.003, gunmetal)
+		_add_box(root, Vector3(0.012, 0.016, 0.013), Vector3(-0.038, 0, z), olive_metal)
+	_ring(root, Vector3(-0.058, 0.068, 0.006), 0.018, 0.003, gunmetal)
+	_add_sphere(root, 0.015, Vector3(-0.058, 0.068, 0.006), _make_mat(Color("123847"), 0.58, 0.1), Vector3(1, 1, 0.16))
+	_gloves(root, "RearGrip", Vector3.ZERO, "FrontGrip")
 	_add_muzzle(root, DEFAULT_MUZZLE_OFFSETS["rpg7"])
 	return root
 
@@ -450,6 +472,17 @@ static func _build_shotgun_m870() -> Node3D:
 	_add_box(root, Vector3(0.0035, 0.012, 0.006), Vector3(0.0, 0.052, -0.50), gunmetal)
 	_add_sphere(root, 0.0024, Vector3(0.0, 0.058, -0.495), amber_bead, Vector3.ONE, "FrontTritiumBead")
 
+	# Side saddle with exposed red hulls and contrasting brass caps.
+	var red := _make_mat(Color("93231e"), 0.08, 0.56)
+	var brass := _make_mat(Color("c59038"), 0.84, 0.32)
+	_add_box(root, Vector3(0.012, 0.034, 0.124), Vector3(-0.028, 0.009, 0), gunmetal_dark)
+	for i in 5:
+		var z := 0.048 - i * 0.024
+		_add_cylinder(root, 0.01, 0.01, 0.054, Vector3(-0.037, 0.006, z), red)
+		_add_cylinder(root, 0.011, 0.011, 0.009, Vector3(-0.037, 0.037, z), brass)
+	_add_box(root, Vector3(0.006, 0.018, 0.124), Vector3(-0.046, 0.01, 0), gunmetal)
+	_case_exit(root, Vector3(0.029, 0.018, -0.015))
+	_gloves(root, "StockGrip", Vector3(0, -0.006, -0.26))
 	var muzzle_offset: Vector3 = DEFAULT_MUZZLE_OFFSETS["shotgun_m870"]
 	_add_muzzle(root, muzzle_offset)
 	return root
@@ -516,6 +549,15 @@ static func _build_sniper_m24() -> Node3D:
 	_add_cylinder(root, 0.010, 0.010, 0.018, Vector3(0.024, 0.088, -0.015), chrome, Vector3(0.0, 0.0, 90.0), 14, "WindageTurret")
 	_add_sphere(root, 0.0020, Vector3(0.0, 0.088, 0.05), crimson_dot, Vector3.ONE, "ScopeReticleGlow")
 
+	for z in [0.04, -0.07]:
+		_ring(root, Vector3(0, 0.088, z), 0.019, 0.003, gunmetal)
+	for i in 5:
+		_ring(root, Vector3(0, 0.088, 0.134 + i * 0.006), 0.024, 0.0018, gunmetal)
+	var lens := _make_mat(Color("124058"), 0.58, 0.1)
+	_add_sphere(root, 0.021, Vector3(0, 0.088, 0.158), lens, Vector3(1, 1, 0.18))
+	_add_sphere(root, 0.006, Vector3(-0.009, 0.098, 0.161), cyan_lens, Vector3(1, 0.44, 0.12))
+	_case_exit(root, Vector3(0.025, 0.024, 0.005))
+	_gloves(root, "StockGrip", Vector3(0, -0.008, -0.216))
 	var muzzle_offset: Vector3 = DEFAULT_MUZZLE_OFFSETS["sniper_m24"]
 	_add_muzzle(root, muzzle_offset)
 	return root
@@ -580,6 +622,11 @@ static func _build_plasma_rifle() -> Node3D:
 	_add_sphere(root, 0.0026, Vector3(0.0, 0.086, 0.01), crimson_optic, Vector3.ONE, "CrimsonOpticReticle")
 	_add_box(root, Vector3(0.012, 0.005, 0.006), Vector3(0.022, 0.076, 0.038), crimson_optic, Vector3.ZERO, "CrimsonStatusLED")
 
+	for i in 8:
+		var radius := 0.014 + 0.003 * sin(i * PI / 7)
+		_ring(root, Vector3(0, 0.016, -0.433 - i * 0.016), radius, 0.002, plasma_cyan)
+	_ring(root, Vector3(0, 0.084, 0.012), 0.009, 0.0007, crimson_optic)
+	_gloves(root, "PistolGrip", Vector3(0, 0, -0.205))
 	var muzzle_offset: Vector3 = DEFAULT_MUZZLE_OFFSETS["plasma_rifle"]
 	_add_muzzle(root, muzzle_offset)
 	return root
@@ -663,9 +710,7 @@ static func _add_box(
 	var mesh_inst := MeshInstance3D.new()
 	if part_name != "":
 		mesh_inst.name = part_name
-	var box := BoxMesh.new()
-	box.size = size
-	mesh_inst.mesh = box
+	mesh_inst.mesh = _beveled_box(size)
 	mesh_inst.material_override = mat
 	mesh_inst.position = pos
 	if rot_deg != Vector3.ZERO:
@@ -751,3 +796,154 @@ static func _add_muzzle(parent: Node3D, pos: Vector3) -> Marker3D:
 	muzzle.position = pos
 	parent.add_child(muzzle)
 	return muzzle
+
+
+static var _boxes: Dictionary = {}
+
+
+## Move the inner rows of a subdivided cube to the edges, then project its
+## perimeter onto a rounded core. Adjacent faces share matching edge normals.
+static func _beveled_box(size: Vector3) -> ArrayMesh:
+	if _boxes.has(size):
+		return _boxes[size]
+	var cube := BoxMesh.new()
+	cube.subdivide_width = 2
+	cube.subdivide_height = 2
+	cube.subdivide_depth = 2
+	var arrays := cube.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var radius := minf(0.006, size[size.min_axis_index()] * 0.21)
+	var core := size * 0.5 - Vector3.ONE * radius
+	for i in vertices.size():
+		var point := vertices[i] * 2.0
+		var edge := Vector3.ZERO
+		for axis in 3:
+			if absf(point[axis]) > 0.9:
+				edge[axis] = signf(point[axis])
+		normals[i] = edge.normalized()
+		vertices[i] = point.sign() * core + normals[i] * radius
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_boxes[size] = mesh
+	return mesh
+
+
+static func _ring(root: Node3D, pos: Vector3, radius: float, thickness: float, mat: Material) -> void:
+	var ring := TorusMesh.new()
+	ring.inner_radius = radius - thickness
+	ring.outer_radius = radius + thickness
+	ring.rings = 24
+	ring.ring_segments = 8
+	var part := MeshInstance3D.new()
+	part.mesh = ring
+	part.position = pos
+	part.rotation.x = PI / 2
+	part.layers = PBR.VIEWMODEL_LAYER
+	part.material_override = mat
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(part)
+
+
+static func _case_exit(root: Node3D, pos: Vector3) -> void:
+	var port := Marker3D.new()
+	port.name = "CaseExit"
+	port.position = pos
+	root.add_child(port)
+
+
+## Step along an arc so the base and the raised ribs follow the body.
+static func _magazine(root: Node3D, start: Vector3, width: float, depth: float,
+		length: float, bend: float, metal: Material, trim: Material) -> void:
+	var pos := start
+	var step := length / 8.0
+	for i in 8:
+		var angle := bend * (i + 0.5) / 8.0
+		var rot := Vector3(rad_to_deg(angle), 0, 0)
+		var down := Vector3.DOWN.rotated(Vector3.RIGHT, angle)
+		var center := pos + down * step * 0.5
+		_add_box(root, Vector3(width, step + 0.005, depth), center, metal, rot)
+		for side in [-1, 1]:
+			var offset := Vector3(0, 0, side * depth * 0.29).rotated(Vector3.RIGHT, angle)
+			_add_box(root, Vector3(width + 0.003, step + 0.003, 0.004), center + offset, trim, rot)
+		pos += down * step
+	_add_box(root, Vector3(width + 0.004, 0.012, depth + 0.004), pos, trim, Vector3(rad_to_deg(bend), 0, 0))
+
+
+## Each hand lives in its grip's coordinate system. Roll the support hand
+## under long fore-ends, or brace it around the firing hand on the sidearm.
+static func _gloves(root: Node3D, grip: String, support := Vector3.ZERO, second_grip := "") -> void:
+	var gloves := Node3D.new()
+	gloves.name = "Gloves"
+	root.add_child(gloves)
+	var rear := root.get_node(grip) as Node3D
+	_hand(gloves, rear.transform, 1, false)
+	if second_grip != "":
+		_hand(gloves, (root.get_node(second_grip) as Node3D).transform, -1, false)
+	elif support != Vector3.ZERO:
+		_hand(gloves, Transform3D(Basis(Vector3.RIGHT, -PI / 2), support), -1, true)
+	else:
+		_hand(gloves, rear.transform.translated_local(Vector3(-0.014, -0.008, -0.014)), -1, false)
+
+
+static func _hand(parent: Node3D, pose: Transform3D, side: int, horizontal: bool) -> void:
+	var cyber := GameConfig.character_skin == "Biomech Infiltrator"
+	var leather := PBR.surface("glove", Color("24272a"), 0.06, 0.79)
+	var pad := PBR.surface("glove", Color("42474a"), 0.12, 0.59)
+	var cloth := PBR.surface("fabric", Color("535841"), 0.0, 0.91)
+	if cyber:
+		cloth = _make_mat(Color("858c95"), 1.0, 0.23)
+		pad = _make_mat(Color("606871"), 0.93, 0.34)
+	var hand := Node3D.new()
+	hand.name = "Left" if side < 0 else "Right"
+	hand.transform = pose
+	parent.add_child(hand)
+	var x := side * (0.036 if horizontal else 0.026)
+	var front := -0.036 if horizontal else -0.03
+	_add_sphere(hand, 0.04, Vector3(x, 0, 0.005), leather, Vector3(0.44, 1.13, 0.91), "Palm")
+	_add_box(hand, Vector3(0.014, 0.067, 0.044), Vector3(x * 1.46, 0, 0.003), pad)
+	# Taper each digit toward the tip. Separate knuckle pads leave dark seams.
+	for i in 4:
+		var y := 0.03 - i * 0.02
+		var r := 0.0105 - i * 0.00045
+		var base := Vector3(x, y, -0.009)
+		var joint := Vector3(x * 0.83, y, front)
+		var tip := Vector3(-x * 0.52, y, front + 0.004)
+		if i == 0 and side > 0:
+			tip = Vector3(0.006, y + 0.004, -0.059)
+		_link(hand, base, joint, r, leather)
+		_link(hand, joint, tip, r * 0.94, leather)
+		_add_sphere(hand, r, joint, pad)
+		_add_sphere(hand, r * 0.91, tip, leather)
+		_add_box(hand, Vector3(0.013, 0.016, 0.019), base + Vector3(side * 0.012, 0, -0.008), pad)
+	var thumb := Vector3(x * 0.74, 0.037, 0.033)
+	var thumb_tip := Vector3(-x * 0.51, 0.042, 0.018)
+	if horizontal:
+		thumb_tip = Vector3(x * 0.58, 0.067, 0.03)
+	_link(hand, Vector3(x, 0.012, 0.021), thumb, 0.015, leather)
+	_link(hand, thumb, thumb_tip, 0.013, pad)
+	_add_sphere(hand, 0.013, thumb_tip, leather)
+	var wrist := pose * Vector3(x, -0.012, 0.029)
+	if horizontal:
+		wrist = pose.origin + Vector3(-0.046, -0.025, 0.052)
+		_link(parent, pose.origin + Vector3(x, -0.008, 0.02), wrist, 0.032, leather)
+	var elbow := Vector3(side * 0.33, -0.34, 0.27)
+	var radius := 0.046 if GameConfig.character_gender == "Woman" else 0.053
+	var arm := Node3D.new()
+	parent.add_child(arm)
+	arm.transform = Transform3D(Basis.looking_at(elbow - wrist, Vector3.UP), wrist)
+	var length := wrist.distance_to(elbow)
+	_add_cylinder(arm, radius * 1.22, radius * 0.72, length, Vector3(0, 0, -length / 2), cloth, Vector3(-90, 0, 0))
+	_add_cylinder(arm, radius * 0.89, radius * 0.81, 0.046, Vector3(0, 0, -0.027), leather, Vector3(-90, 0, 0))
+	for i in 4:
+		_ring(arm, Vector3(0, 0, -0.065 - i * 0.037), radius * (0.78 + i * 0.045), 0.004, cloth)
+	_add_box(arm, Vector3(0.043, 0.012, 0.033), Vector3(0, radius * 0.84, -0.027), pad)
+	var stripe := _make_emissive_mat(Color.RED, Color.RED, 2.0) if cyber else cloth
+	_add_box(arm, Vector3(0.028, 0.003, 0.005), Vector3(0, radius * 0.84 + 0.006, -0.027), stripe)
+
+
+static func _link(hand: Node3D, a: Vector3, b: Vector3, radius: float, mat: Material) -> void:
+	var link := _add_cylinder(hand, radius * 0.92, radius, a.distance_to(b), (a + b) / 2, mat, Vector3.ZERO, 10)
+	link.quaternion = Quaternion(Vector3.UP, (b - a).normalized())
