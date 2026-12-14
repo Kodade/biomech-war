@@ -11,14 +11,15 @@ var frame := Transform3D.IDENTITY
 var render_layer := Layout.NORTH_LAYER
 
 
-func _init() -> void:
+func _init(finish_shader: Shader = Finish) -> void:
 	var scans := ["rusty_painted_metal", "hangar_concrete_floor", "worn_plaster_wall", "rusty_painted_metal"]
 	for kind in scans.size():
 		var coat := ShaderMaterial.new()
-		coat.shader = Finish
+		coat.shader = finish_shader
 		coat.set_shader_parameter("surface", kind)
 		coat.set_shader_parameter("patina", preload("res://assets/textures/worn_plaster_wall_diff_1k.jpg"))
-		coat.set_shader_parameter("bounce", preload("res://assets/textures/server_lab_bounce.png"))
+		if finish_shader == Finish:
+			coat.set_shader_parameter("bounce", preload("res://assets/textures/server_lab_bounce.png"))
 		var path := "res://assets/textures/%s_" % scans[kind]
 		coat.set_shader_parameter("base_map", load(path + "diff_1k.jpg"))
 		coat.set_shader_parameter("bump_map", load(path + "nor_gl_1k.jpg"))
