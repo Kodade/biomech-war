@@ -25,13 +25,17 @@ static func accepts(target: Node3D, attacker: Node3D, amount: float) -> bool:
 	# owner into an environmental hit.
 	if attacker == null:
 		return true
-	if not available(attacker) or not MatchManager.is_match_active():
+	var root: Node = target.get_tree().root if target.get_tree() != null else null
+	var match_mgr: Node = root.get_node_or_null("MatchManager") if root != null else null
+	var game_cfg: Node = root.get_node_or_null("GameConfig") if root != null else null
+	if not available(attacker) or (match_mgr != null and not match_mgr.is_match_active()):
 		return false
 	if target == attacker:
 		return true
-	if GameConfig.is_coop() and attacker.is_in_group("player") and target.is_in_group("player"):
+	if game_cfg != null and game_cfg.is_coop() and attacker.is_in_group("player") and target.is_in_group("player"):
 		return false
-	return GameConfig.friendly_fire or target.team_id == "" or target.team_id != attacker.team_id
+	var friendly_fire: bool = bool(game_cfg.friendly_fire) if game_cfg != null else false
+	return friendly_fire or target.team_id == "" or target.team_id != attacker.team_id
 
 
 ## Accumulate all pellets or blast victims before notifying the shooter once.

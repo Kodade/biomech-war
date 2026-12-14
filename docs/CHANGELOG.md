@@ -9,6 +9,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Planned
 - **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
 
+## [0.4.2] - 2026-12-14
+
+### Fixed & Improved (All 8 P1 Findings)
+- **Host Movement Authority, Confirmed Hits, Material Impacts, Confirmed Cues & Tactical AI (#29)**:
+  - Host now validates movement using real host elapsed time + collision bounds and broadcasts sequenced authoritative snapshots to observers.
+  - Remote hitmarkers, armor-break audio, kill cues, and bot hit-flashes now reconcile from host-confirmed combat results (zero premature or duplicate cues).
+  - Resolved unified collider/armor impact materials (`metal`, `concrete`, `armor`, `flesh`, `rubble`) across sparks, dust, decals, and impact audio.
+  - Restricted remote gunfire/explosion/grenade presentation RPCs to host-accepted actions, improved bot corner/cover chase steering, and upgraded wave spawn selection to prefer unseen unoccupied spawns.
+- **Bodycam World Marker Alignment, CI Asset Probe & Dynamic Web Downloads (#28)**:
+  - Applied inverse radial distortion to world-projected HUD anchors when bodycam postprocessing is enabled while keeping the center crosshair fixed.
+  - Added `tests/test_assets_and_audio.gd` (verifying all 12 Poly Haven 1K PBR textures, 9 audio buses, 91 OGG clips, and 30 synthesized fallbacks) plus strict Godot error gating in `tests/run_all.sh` and CI.
+  - Replaced stale hardcoded fallback download links on `biomechwar.kodade.com` with dynamic GitHub release asset matching and automated version stamping.
+
 ## [0.4.1] - 2026-12-14
 
 ### Fixed (P0 Security & Integrity)

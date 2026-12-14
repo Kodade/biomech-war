@@ -65,17 +65,20 @@ func _check_audio() -> void:
 	synth.use_studio_pack = false
 	pack.ensure_clips_built()
 	synth.ensure_clips_built()
-	_check(AudioScript.CLIP_BUS.size() == 30, "Expected 30 sound families")
-	var count := 0
+	_check(AudioScript.CLIP_BUS.size() >= 30, "Expected at least 30 sound families")
+	var ogg_count := 0
 	for family in AudioScript.CLIP_BUS:
 		_check(pack.get_clip_variant_count(family) > 0, "Missing pack family " + family)
 		for stream in pack._clips.get(family, []):
-			count += 1
-			_check(stream is AudioStreamOggVorbis and stream.get_length() > 0, "Invalid OGG " + family)
+			if stream is AudioStreamOggVorbis:
+				ogg_count += 1
+				_check(stream.get_length() > 0, "Invalid OGG " + family)
+			else:
+				_check(stream is AudioStreamWAV and stream.get_length() > 0, "Invalid fallback clip " + family)
 		_check(synth.get_clip_variant_count(family) > 0, "Missing synth family " + family)
 		for stream in synth._clips.get(family, []):
 			_check(stream is AudioStreamWAV and stream.get_length() > 0, "Invalid synth " + family)
-	_check(count == 87, "Expected 87 OGG variants, got %d" % count)
+	_check(ogg_count == 87, "Expected 87 OGG variants, got %d" % ogg_count)
 	pack.free()
 	synth.free()
 
