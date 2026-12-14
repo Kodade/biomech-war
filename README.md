@@ -8,7 +8,10 @@ A gritty, Terminator-inspired biomechanical first-person shooter built in **Godo
 
 ## Quick Start
 
-### 1. Install Godot 4.3+
+### 1. Install Godot 4.7.2
+
+CI tests and desktop exports use **Godot 4.7.2**. The project remains compatible with Godot 4.3+.
+
 - **Arch / Omarchy Linux:** `sudo pacman -S godot` (or download the official binary from [godotengine.org](https://godotengine.org/download))
 - **macOS:** `brew install --cask godot`
 - **Windows:** `winget install GodotEngine.GodotEngine` or download from [godotengine.org](https://godotengine.org/download)

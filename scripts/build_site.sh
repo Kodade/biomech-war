@@ -40,14 +40,18 @@ cp "$ROOT_DIR/assets/brand/svg/logo-horizontal-dark.svg" \
    "$OUT_DIR/brand/"
 cp "$ROOT_DIR/assets/fonts/"*.woff2 "$OUT_DIR/fonts/"
 
-# 4. Sync root CHANGELOG.md into docs/ so MkDocs always stays up to date
-cp "$ROOT_DIR/CHANGELOG.md" "$ROOT_DIR/docs/CHANGELOG.md"
+# 4. Stage the canonical changelog without overwriting the tracked docs mirror.
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+cp "$ROOT_DIR/mkdocs.yml" "$STAGE/"
+cp -R "$ROOT_DIR/docs" "$STAGE/docs"
+cp "$ROOT_DIR/CHANGELOG.md" "$STAGE/docs/CHANGELOG.md"
 
 # 5. Build MkDocs into /docs/
 if command -v uvx >/dev/null 2>&1; then
-  (cd "$ROOT_DIR" && uvx --with mkdocs-material mkdocs build --strict -d "$OUT_DIR/docs")
+  (cd "$STAGE" && uvx --with mkdocs-material mkdocs build --strict -d "$OUT_DIR/docs")
 else
-  (cd "$ROOT_DIR" && mkdocs build --strict -d "$OUT_DIR/docs")
+  (cd "$STAGE" && mkdocs build --strict -d "$OUT_DIR/docs")
 fi
 
 echo "Built complete site into $OUT_DIR"

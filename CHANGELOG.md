@@ -6,8 +6,143 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Planned
-- **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
+The [roadmap](https://github.com/Kodade/biomech-war/blob/main/docs/ROADMAP.md) continues with v0.4.3 maintenance work ahead of v0.5.0.
+
+## [0.4.2] - 2026-12-14
+
+### Fixed & Improved (All 8 P1 Findings)
+- **Host Movement Authority, Confirmed Hits, Material Impacts, Confirmed Cues & Tactical AI (#29)**:
+  - Host now validates movement using real host elapsed time + collision bounds and broadcasts sequenced authoritative snapshots to observers.
+  - Remote hitmarkers, armor-break audio, kill cues, and bot hit-flashes now reconcile from host-confirmed combat results (zero premature or duplicate cues).
+  - Resolved unified collider/armor impact materials (`metal`, `concrete`, `armor`, `flesh`, `rubble`) across sparks, dust, decals, and impact audio.
+  - Restricted remote gunfire/explosion/grenade presentation RPCs to host-accepted actions, improved bot corner/cover chase steering, and upgraded wave spawn selection to prefer unseen unoccupied spawns.
+- **Bodycam World Marker Alignment, CI Asset Probe & Dynamic Web Downloads (#28)**:
+  - Applied inverse radial distortion to world-projected HUD anchors when bodycam postprocessing is enabled while keeping the center crosshair fixed.
+  - Added `tests/test_assets_and_audio.gd` (verifying all 12 Poly Haven 1K PBR textures, 9 audio buses, 91 OGG clips, and 30 synthesized fallbacks) plus strict Godot error gating in `tests/run_all.sh` and CI.
+  - Replaced stale hardcoded fallback download links on `biomechwar.kodade.com` with dynamic GitHub release asset matching and automated version stamping.
+
+## [0.4.1] - 2026-12-14
+
+### Fixed (P0 Security & Integrity)
+- **Unified Host Combat Authority (#27)**:
+  - Host now resolves multiplayer shots, damage, hit regions, ammo, cooldowns, and projectile impacts authoritatively for both players and bots via `scripts/combat_authority.gd`, rejecting forged or invalid client claims.
+  - Added 64-assertion `tests/test_combat_authority.gd` plus two-peer co-op verification.
+- **Release Tag Provenance & Digest Verification (#26)**:
+  - Bound manual `workflow_dispatch` desktop releases to the exact resolved tag commit SHA and verified `APP_VERSION` match before exporting.
+  - Sanitized workflow inputs through `env:` blocks and added SHA-256 artifact digest verification before signing and publishing.
+
+## [0.4.0] - 2026-12-13
+
+### Added & Improved
+- **CC0 Poly Haven 1K PBR Materials, Arena Props & Adaptive Bodycam Lighting (#22)**:
+  - Integrated verified CC0 1K PBR texture sets (cracked concrete, worn asphalt, rusty corrugated iron, rusty metal grating — albedo, normal, roughness, documented in `THIRD_PARTY_LICENSES.md`) with headless-safe procedural fallbacks.
+  - Added industrial arena prop dressing, `audio_surface` floor metadata (`concrete`, `metal`, `rubble`) across all four arenas, and adaptive ACES bodycam lighting.
+- **High-Detail First-Person Weapons, Articulated Gloves, Ejecting Brass & Muzzle Smoke (#23)**:
+  - Upgraded all 7 first-person weapon models (AR-15, MP5, 1911, M870, M24, RPG, Phase-40) with detailed receivers, rails, optics, and articulated tactical gloved hands.
+  - Added pooled spinning ejecting brass shell casings / red shotgun hulls, lingering muzzle smoke puffs, and muzzle flash bursts.
+- **Studio Audio Pack, Reverb Bus Layout, Surface Footsteps & 2029 Arena Ambience (#25)**:
+  - Added `default_bus_layout.tres` (`Master` limiter, `SFX`/`World` per-arena reverb presets, `Weapons`, `Foley`, `Impacts`, `Feedback`, `Ambience`, `UI`).
+  - Shipped 87 mastered multi-variant `.ogg` SFX clips + 4 seamless 2029 arena ambient battleground loops (2.6 MB total) with procedural fallback and instant silent headless startup, plus surface-aware footsteps for players and bots.
+- **Articulated Human & Biomech Character Rigs (#24)**:
+  - Upgraded Human Resistance operators (tactical helmet with amber visor, plate carrier, pads, gloves) and Standard/Enforcer/Juggernaut Biomech silhouettes while preserving combat telegraphs and identical competitive hitboxes.
+
+## [0.3.2] - 2026-12-13
+
+### Fixed
+- **Decisive FFA Results Screen, Remote Footsteps, Pause Focus & Spawn Orientation (#20)**:
+  - Fixed the typed-array error (`hud.gd:2748`) that prevented decisive Free-for-All wins from opening the end-of-match results panel.
+  - Wired remote human player movement to 3D spatial footsteps (`AudioManager.play_footstep_3d`).
+  - Fixed host spawn protection freezing during pause, added explicit controller/keyboard focus when opening the pause menu, oriented multiplayer spawns toward the arena center, and added `tests/test_match_results.gd` covering decisive FFA win, FFA draw, TDM win, Co-op end-of-match, and pause focus.
+- **Worker Room Collision Guard, Dedicated Recycle & App Metadata Versioning (#21)**:
+  - Prevented Cloudflare Worker room registration from overwriting existing active room codes (`409 Conflict` / retry).
+  - Cleared/updated expired room codes in lobby UI on heartbeat expiry, cleanly stopped active matches when dedicated servers recycle to lobby, guarded overlapping room lookup races, prevented solo quick-deploy from silently disconnecting active multiplayer lobbies, and automated desktop `export_presets.cfg` version stamping on release tags.
+
+## [0.3.1] - 2026-12-13
+
+### Added & Fixed
+- **Complete Amber-Visor Brand Icon Rollout (#16)**:
+  - Regenerated macOS `icon.icns`, Windows `icon.ico`, GitHub social card (`github-social-1280x640.png`), and docs emblem/favicon from the new amber-visor helmet icon, and updated `project.godot`, `mkdocs.yml`, `docs/DESIGN.md`, and `README.md`.
+- **Multiplayer Integrity, Spawn Protection & Dedicated Auto-Start (#19)**:
+  - Fixed remote players losing half their spawn protection timer on respawn.
+  - Added host-side validation on client damage claims (alive state, range, LOS, rate limit) and movement transform sanity clamping, enforced host authority on session effects & pickups, and fixed dedicated-server auto-start after post-match lobby recycling.
+- **Spatial Bot Audio, Cover-Aware Explosions, Smoke Concealment & Weapon Timing (#17)**:
+  - Wired bot gunfire and tier-specific footsteps to 3D spatial audio (`AudioManager.play_3d`).
+  - Suppressed enemy world/radar markers when occluded by active smoke volumes.
+  - Made frag grenades, rockets, and flashbangs respect solid cover via LOS raycasts and replicated remote explosive visuals/audio to all peers.
+  - Made fire-rate accumulation and viewmodel motion frame-rate independent and cancelled active reloads cleanly on weapon swap or death.
+- **Browser Lock States, TDM Scoreboard, Post-Match Focus & FFA Ties (#18)**:
+  - Disabled/labelled JOIN in the Public Server Browser for locked/full matches (`joinable == false`).
+  - Added explicit controller/keyboard focus on match completion, made full 8-player TDM scoreboards scrollable so Exit stays visible at `1280×720`, cancelled stale room lookups on cancel/solo deploy, added clean FFA tie/draw detection, and isolated `user://profile.cfg` across all regression tests.
+
+## [0.3.0] - 2026-12-13
+
+### Added & Improved
+- **Tactical Bodycam 3D Visual, Shader & Lighting Overhaul (#15)**:
+  - Added cached procedural PBR texture & material library (`scripts/pbr_materials.gd`) with `FastNoiseLite` albedo, normal, and roughness maps (cracked concrete, wet scuffed floors, rusted steel, brushed gunmetal, tactical Kevlar, gloved hands) applied across all four arenas, weapons, and character rigs.
+  - Added full-screen tactical bodycam post-processing shader (`shaders/bodycam_post.gdshader`) with wide-angle lens distortion, edge chromatic aberration, CMOS grain, cold tactical color grading, vignette, chest-cam `REC ●` OSD, and a live **Bodycam Filter** Settings toggle (enabled by default).
+  - Upgraded first-person camera physics (weapon inertia/sway, chest-mount stride roll, muzzle-flash lighting kick), multi-part weapon & gloved hand detail, shadow-casting weapon-mounted tactical flashlight, arena environmental dressing, and bullet impact scorch decals.
+  - Fixed top-bar HUD overlap at `1280×720` and restored clear visible borders on unchecked Settings & Menu checkboxes.
+- **Tactical Website Redesign & Auto-Updating Downloads (#14)**:
+  - Redesigned `web/` (`biomechwar.kodade.com`) with a dark 2029 tactical bodycam aesthetic, OS-aware hero download CTA, dynamic GitHub Latest Release resolution (with `v0.2.3` fallback), and live room-server telemetry.
+
+## [0.2.3] - 2026-12-13
+
+### Added & Improved
+- **Performance Pooling, Pellet Batching & Non-Blocking Startup (#13)**:
+  - Pooled high-frequency impact FX with shared immutable meshes/materials and capped simultaneous dynamic impact lights in `fx_manager.gd`.
+  - Batched multi-pellet shotgun cosmetic tracers, impact FX, and remote tracer RPCs in `weapon_manager.gd` while preserving per-pellet hit detection.
+  - Skipped unnecessary procedural audio synthesis on headless/dedicated servers in `audio_manager.gd` and made UPnP worker teardown non-blocking on the main thread (`upnp_helper.gd`).
+- **Shared `ArenaSession` Refactor & Bounded HUD Radar (#12)**:
+  - Extracted duplicated player/bot spawning, team assignment, networking lifecycle, and pickup construction across all four arenas into `scripts/arena_session.gd` (~1,200 lines of duplication removed).
+  - Throttled HUD radar group scans to a bounded 15 Hz rate in `scripts/hud.gd`.
+- **Automated Headless Godot Regression Suite & CI Gate (#11)**:
+  - Added unified `tests/run_all.sh` and `.github/workflows/ci.yml` running relay smoke tests, JS/shell checks, headless Godot import, headshot/pickup hit-region tests, bot targeting/FFA tests, 720p menu & arena spawn tests, crouch/controller/8-player dedicated tests, and 2-peer ENet co-op net tests on every PR.
+- **Atomic Signed Release Workflow, Live Web Polling & Quick Play Onboarding (#10)**:
+  - Updated `.github/workflows/release-desktop.yml` to stage releases as Drafts with release notes extracted from `docs/CHANGELOG.md` and publish atomically only after macOS & Windows signing jobs succeed.
+  - Added bounded-timeout, visibility-aware 30s health polling to `web/app.js`.
+  - Surfaced a 1-click **Quick Play** action alongside **Multiplayer** and **Customize** in `scripts/main.gd`.
+
+## [0.2.2] - 2026-12-13
+
+### Added & Fixed
+- **Crouch Hitbox & Stance Sync, Controller Feel & Smart Respawns (#8)**:
+  - Fixed gamepad grenade bindings to target the active `quick_*` actions used by `WeaponManager`.
+  - Synchronized crouch collision capsule height, head hit-region height, remote rig stance, and overhead ceiling clearance checks.
+  - Preserved analog left-stick magnitude (no full-speed normalization on gentle tilt), upgraded camera/FOV transitions to frame-rate-independent exponential smoothing, and added configurable camera shake/motion intensity (`camera_shake_scale`).
+  - Upgraded respawn selection to score candidate spawns by line-of-sight safety, occupancy, recent death avoidance, and distance balance.
+- **Replicated Smoke Volumes & 3D Spatial Combat Soundscape (#7)**:
+  - Host-owned smoke volumes now replicate reliably across all connected peers and register in the `"smoke_volume"` group so bot LOS respects active smoke clouds.
+  - Added pooled `AudioStreamPlayer3D` spatial playback for remote gunfire, explosions, footsteps, distinct bot-tier movement signatures, and separate armor hit / armor break / elimination audio cues.
+- **Enemy Telegraphs, Bot Perception, FFA Targeting & Wave Pacing (#9)**:
+  - Added readable pre-attack acquisition poses, emissive attack telegraphs, directional hit flinches, post-burst recovery poses, heavier Juggernaut stride weight, and local presentation hitstop.
+  - Fixed FFA bots so they fight other bots as well as humans, prioritized visible threats over closer occluded targets, invalidated cached LOS on target switches, respected active smoke volumes, and decoupled tactical difficulty from excessive HP sponging.
+  - Structured Co-op wave pacing with clear tier introductions, pressure/recovery rhythm, upcoming wave composition summaries during intermissions, and Juggernaut boss phase shifts.
+- **Player-Relative Team Identity & Arena Silhouette Contrast (#6)**:
+  - Unified player-relative friendly/enemy colors across world callsigns and radar regardless of cosmetic faction, with colorblind-friendly radar shapes (ally vs enemy).
+  - Tuned fog density, lighting contrast, and Low/Medium/High atmospheric quality presets across all four arenas (including Bio Vault fog balance) so character silhouettes stay readable.
+
+## [0.2.1] - 2026-12-13
+
+### Fixed
+- **Multiplayer Co-op Wave Replication & Squad Lives (#5)**:
+  - Host now reliably replicates wave bot spawns, state updates, and despawns to all connected clients (eliminating `Node not found` RPC errors).
+  - Non-host client deaths now atomically deduct shared squad lives on the host and replicate the respawn/defeat outcome to all peers.
+- **Host-Authoritative Combat, Scoring & Stable Entity IDs (#5)**:
+  - Restricted combat resolution, scoring, and match-end RPCs to host authority so clients cannot spoof damage, kills, or match outcomes.
+  - Replaced callsign-based scoreboard keys with stable peer/entity IDs and automatic visual disambiguation for duplicate callsigns (e.g. `OPERATOR #2`).
+- **Zero-Config Public Address, Room Ownership Auth & Dedicated Lifecycle (#3)**:
+  - Preserved explicit and UPnP-discovered public addresses across `_reset_peer()` and heartbeat metadata allowlists.
+  - Enforced private `host_token` ownership on room heartbeats/updates/deletes, request size caps, and per-IP registration quotas across both `relay-server/server.js` and `relay-server/worker.js`.
+  - Added explicit dedicated-server match states (`LOBBY` / `LOADING` / `PLAYING` / `POST_MATCH`), automatic post-match lobby recycling, and full 8-player dedicated capacity.
+- **Headshot Hit-Regions, Pickup Collision Layers & Honest Hitmarkers (#4)**:
+  - Separated movement collision from dedicated headshot/body damage regions so horizontal headshots register reliably across all player cosmetics and bot tiers.
+  - Moved pickups onto a dedicated non-combat collision layer (disabled while respawning) so inactive pickups never intercept bullets, made pickup claims host-authoritative, and tied hitmarkers to accepted damage.
+- **720p Menu Layout, Browser Error Recovery & 8+ Player Spawns (#2)**:
+  - Added a scrollable selector panel with a sticky Deploy/Settings footer and initial keyboard/controller focus so the Start Menu fits cleanly at `1280×720` across all modes.
+  - Fixed Public Server Browser error/timeout handling so Refresh always recovers cleanly.
+  - Expanded all four arenas (`Sector 7 Ruins`, `Bio Vault`, `Deadlock Bridge`, `Foundry 09`) to 10 distinct validated spawn points.
+- **macOS `.app` Notarization & Stapling (#1)**:
+  - Desktop release workflow now notarizes, staples, and validates `BioMech War.app` before DMG packaging and fails loudly if Apple notarization credentials are missing.
 
 ## [0.2.0] - 2026-12-12
 
