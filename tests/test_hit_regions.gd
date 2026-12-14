@@ -215,6 +215,7 @@ func _run() -> void:
 	root.multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	enet.close()
 	print("\n[Bug #17] Hit confirmation follows the accepted-damage result")
+	root.get_node("MatchManager").start_match()
 	var tdm_bot: CharacterBody3D = BotScript.new()
 	tdm_bot.bot_name = "Bot_TDM"
 	tdm_bot.team_id = "biomech"

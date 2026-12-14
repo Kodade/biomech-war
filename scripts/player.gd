@@ -24,49 +24,12 @@ const GAMEPAD_DEADZONE_DEFAULT: float = 0.16
 const RESPAWN_DELAY: float = 3.0
 const SPAWN_PROTECT_DURATION: float = 2.5
 const NET_SYNC_INTERVAL: float = 0.05  # ~20 Hz transform sync in multiplayer
-## v0.2.1: largest single hit the host accepts from a client (RPG direct hit = 125).
-const MAX_NET_HIT_DAMAGE: float = 130.0
+const Combat := preload("res://scripts/combat_authority.gd")
 ## v0.2.1: minimum seconds between client vest-pickup reports the host will honour.
 const VEST_REPORT_COOLDOWN: float = 1.0
 ## v0.3.1: a client may only report a vest the host granted it within this window
 ## (pickup.gd tells the host-side proxy via host_note_pickup_grant()).
 const VEST_GRANT_WINDOW_MSEC: int = 5000
-
-# ---------------------------------------------------------------------------
-# v0.3.1 host-side hit validation (Astra review Finding #2). A client's damage request is
-# only applied when it is physically plausible from the HOST's view of the world:
-#   - the attacker is alive (with a short grace so trades and in-flight rockets still land),
-#   - the victim is within the claimed weapon's reach (plus lag slack),
-#   - the attacker is not sending hits faster than any real weapon can (token bucket),
-#   - for bullets / plasma, at least one ray from the attacker to the victim is clear of
-#     world geometry (explosive splash is allowed around corners, but still range-checked).
-# ---------------------------------------------------------------------------
-## Seconds after its death that an attacker's hits still count (simultaneous trades, rockets).
-const NET_HIT_DEAD_GRACE_MSEC: int = 300
-const NET_HIT_DEAD_GRACE_EXPLOSIVE_MSEC: int = 5500
-## Extra metres allowed on every range check for interpolation lag and capsule size.
-const NET_HIT_RANGE_SLACK: float = 12.0
-## Range used for weapons the host does not recognise (longest projectile flight + splash).
-const NET_HIT_DEFAULT_RANGE: float = 230.0
-## Furthest each weapon can reach (hitscan max range, or projectile speed x lifetime + splash).
-const NET_HIT_WEAPON_RANGE: Dictionary = {
-	"AR-15": 160.0,
-	"MP5": 160.0,
-	"1911 .45": 160.0,
-	"M24 SNIPER": 160.0,
-	"M870 SHOTGUN": 45.0,
-	"PHASE-40 PLASMA": 216.0,
-	"RPG-7": 190.0,
-	"FRAG GRENADE": 60.0,
-	"EXPLOSIVE": 190.0,
-}
-## Token bucket: an attacker may land a burst of NET_HIT_BURST hits (one full shotgun blast
-## on two targets) and NET_HIT_REFILL_PER_SEC hits per second sustained (MP5 = 14.2 rps).
-const NET_HIT_BURST: float = 18.0
-const NET_HIT_REFILL_PER_SEC: float = 22.0
-## Host-side line-of-sight probes: how far an attacker's reported position may be from the
-## host's copy before we stop using it as an extra (lag-compensating) ray origin.
-const NET_HIT_CLAIMED_POS_TOLERANCE: float = 3.0
 
 # ---------------------------------------------------------------------------
 # v0.3.1 host-side movement validation (Astra review Finding #9). Owners still drive their
@@ -84,9 +47,9 @@ const NET_VERTICAL_SLACK: float = 1.0
 ## Longest gap between packets we credit movement for (bigger gaps are lag, not speed).
 const NET_MAX_SYNC_GAP: float = 1.0
 ## Hard arena limits for any map (generous: every arena fits well inside them).
-const NET_ARENA_LIMIT_XZ: float = 200.0
-const NET_ARENA_MIN_Y: float = -60.0
-const NET_ARENA_MAX_Y: float = 80.0
+const NET_ARENA_LIMIT_XZ := Combat.LIMIT_XZ
+const NET_ARENA_MIN_Y := Combat.MIN_Y
+const NET_ARENA_MAX_Y := Combat.MAX_Y
 ## Below this height a body is in fall-rescue territory, so a jump back up onto the map
 ## (arena_session.rescue_fallen_bodies) is allowed.
 const NET_FALL_RESCUE_Y: float = -8.0
@@ -200,9 +163,7 @@ var _net_move_speed: float = 0.0
 var _last_vest_report_msec: int = -100000
 ## v0.3.1 host-side anti-cheat state (see the NET_* constants above).
 var _vest_grant_msec: int = -100000
-var _net_hit_tokens: float = NET_HIT_BURST
-var _net_hit_token_msec: int = -1
-var _died_at_msec: int = -100000
+var _host_weapons: WeaponManagerScript
 var _net_last_sync_msec: int = -1
 var _net_move_credit: float = NET_MOVE_BURST
 var _net_respawn_anchor: Vector3 = Vector3.ZERO
@@ -226,9 +187,7 @@ var _hit_kick: Vector2 = Vector2.ZERO   # x = back/forward shove (m), y = roll (
 # ---------------------------------------------------------------------------
 # v0.2.1 authority model (multiplayer)
 #   - The HOST owns every operator's hp / armor / death / respawn and all scoring.
-#     Damage dealt on a client is sent to the host as a request (rpc_take_damage); the
-#     host resolves the attacker from the sender's peer id, clamps the amount, applies the
-#     armor / HP rules, and tells the victim's machine the result (_rpc_owner_hit).
+#     Clients send fire input. The host traces shots and simulates projectiles.
 #   - Every death is processed exactly once, on the host: it records the kill, spends a
 #     Co-op squad life (replicated to every peer), and sends the respawn-or-defeat decision
 #     to the victim (_rpc_owner_die). The host also times and triggers the respawn.
@@ -279,13 +238,6 @@ func _is_tdm() -> bool:
 
 func _is_coop() -> bool:
 	return GameConfig.has_method("is_coop") and bool(GameConfig.call("is_coop"))
-
-
-func _is_friendly_fire() -> bool:
-	var raw_ff: Variant = GameConfig.get("friendly_fire")
-	if raw_ff is bool:
-		return bool(raw_ff)
-	return false
 
 
 func _get_node_team(node: Node) -> String:
@@ -419,6 +371,10 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
 		_build_remote_nodes()
+		if _is_server_side():
+			_host_weapons = WeaponManagerScript.new()
+			add_child(_host_weapons)
+			_host_weapons.setup_host(self)
 
 
 func _exit_tree() -> void:
@@ -471,16 +427,6 @@ func _build_collider() -> void:
 	_collider.position = Vector3(0, STAND_HEIGHT * 0.5, 0)
 	add_child(_collider)
 
-
-func _build_remote_nodes() -> void:
-	_build_collider()
-
-	# Articulated third-person character rig configured with this peer's cosmetics.
-	_remote_rig = CharacterRigScript.new()
-	_remote_rig.name = "CharacterRig"
-	add_child(_remote_rig)
-	_remote_rig.setup(remote_gender, remote_skin)
-
 	# Dedicated headshot Area3D (2x damage, bypasses vest armor).
 	# Must remain a DIRECT child of Player so weapon_manager's get_parent().apply_damage() works.
 	# Lives on the dedicated hitbox layer 5 (WeaponManager.HITBOX_LAYER) so hitscan can query
@@ -499,6 +445,16 @@ func _build_remote_nodes() -> void:
 	_remote_head_area.position = Vector3(0, REMOTE_HEAD_HEIGHT, 0)
 	_remote_head_area.add_child(_remote_head_shape)
 	add_child(_remote_head_area)
+
+
+func _build_remote_nodes() -> void:
+	_build_collider()
+
+	# Articulated third-person character rig configured with this peer's cosmetics.
+	_remote_rig = CharacterRigScript.new()
+	_remote_rig.name = "CharacterRig"
+	add_child(_remote_rig)
+	_remote_rig.setup(remote_gender, remote_skin)
 
 	# Floating callsign above the remote player's head.
 	_name_label = Label3D.new()
@@ -798,7 +754,8 @@ func _broadcast_state() -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, dead_state: bool, crouched: bool = false) -> void:
-	if is_local_authority():
+	if is_local_authority() or not Combat.in_arena(pos) or not is_finite(yaw) \
+			or not is_finite(pitch) or not is_finite(move_speed):
 		return
 	# v0.3.1 (Finding #9): the host never trusts a client's transform outright.
 	if _is_multiplayer() and multiplayer.is_server():
@@ -907,6 +864,8 @@ func _apply_capsule_stance(crouched: bool) -> void:
 		return
 	var h: float = CROUCH_HEIGHT if crouched else STAND_HEIGHT
 	cap.height = h
+	if _remote_head_area != null:
+		_remote_head_area.position.y = CROUCH_HEAD_HEIGHT if crouched else REMOTE_HEAD_HEIGHT
 	_collider.position = Vector3(0, h * 0.5, 0)
 
 
@@ -1245,10 +1204,13 @@ func apply_recoil(amount: float) -> void:
 ## Returns true when the damage was accepted (drives the shooter's hitmarker), false when
 ## rejected: dead, match over, co-op/team friendly fire, or spawn shield.
 func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker: Node3D) -> bool:
-	if _dead or _match_ended:
+	if _match_ended or not Combat.accepts(self, attacker, amount):
 		return false
-	if _attack_blocked_by_team_rules(attacker):
-		return false
+	if not _is_server_side():
+		# Prediction only. The shot input was sent once, even for a miss.
+		if _remote_rig != null:
+			_remote_rig.flash_damage(is_headshot)
+		return true
 
 	var attacker_name: String = "BIOMECH"
 	var weapon_name: String = "ELIMINATION"
@@ -1266,35 +1228,8 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 
 	var has_attacker_pos: bool = attacker != null and is_instance_valid(attacker) and attacker is Node3D
 	var attacker_pos: Vector3 = (attacker as Node3D).global_position if has_attacker_pos else Vector3.ZERO
-	# v0.2.1: on a client, damage is only a REQUEST to the host. Play the hit flash locally
-	# for responsiveness if not spawn-protected; the host validates and applies it (see rpc_take_damage).
-	if not _is_server_side():
-		var likely_accepted: bool = not is_spawn_protected()
-		if _remote_rig != null and likely_accepted:
-			_remote_rig.flash_damage(is_headshot)
-		rpc_take_damage.rpc_id(1, amount, is_headshot, is_explosive, attacker_name, weapon_name, attacker_pos, has_attacker_pos)
-		return likely_accepted
-
-	if _spawn_protect_timer > 0.0:
-		return false
-
 	_server_apply_damage(amount, is_headshot, is_explosive, _attacker_entity_id(attacker), attacker_name, weapon_name, attacker_pos, has_attacker_pos)
 	return true
-
-
-## Co-op and Team Deathmatch friendly-fire rules (also re-checked by the host for requests).
-func _attack_blocked_by_team_rules(attacker: Node) -> bool:
-	if attacker == null or not is_instance_valid(attacker) or attacker == self:
-		return false
-	# Co-op Survival: always ignore friendly fire between human players.
-	if _is_coop() and attacker.is_in_group("player"):
-		return true
-	# Friendly-fire guard in TDM: ignore damage from teammates unless friendly fire is enabled.
-	if team_id != "" and not _is_friendly_fire():
-		var attacker_team: String = _get_node_team(attacker)
-		if attacker_team != "" and attacker_team == team_id:
-			return true
-	return false
 
 
 func _attacker_entity_id(attacker: Node) -> String:
@@ -1312,119 +1247,28 @@ func _find_player_by_peer(pid: int) -> Node3D:
 	return null
 
 
-## Client -> Host damage request. The host never trusts the claimed attacker: the attacker
-## is always the SENDER's own operator (clients can only hurt others with their own
-## weapons, since bots and their shots run on the host). Damage is clamped per hit and the
-## friendly-fire rules are re-checked before the authoritative armor / HP rules run.
+## Reliable input stream on the shooter's node. No target, origin, damage or
+## hit region crosses the wire. The sender must own this exact operator.
+func send_weapon_input(action: String, slot: int, aim: Vector3, ads: bool) -> void:
+	if not _is_server_side() and is_local_authority():
+		_rpc_weapon_input.rpc_id(1, action, slot, aim, ads)
+
+
 @rpc("any_peer", "call_remote", "reliable")
-func rpc_take_damage(
-	amount: float,
-	is_headshot: bool,
-	is_explosive: bool,
-	_claimed_attacker_name: String,
-	weapon_name: String,
-	attacker_pos: Vector3 = Vector3.ZERO,
-	has_attacker_pos: bool = false
-) -> void:
-	if not _is_multiplayer() or not multiplayer.is_server():
+func _rpc_weapon_input(action: String, slot: int, aim: Vector3, ads: bool) -> void:
+	if _host_weapons == null or multiplayer.get_remote_sender_id() != peer_id:
 		return
-	var sender: int = multiplayer.get_remote_sender_id()
-	var attacker: Node3D = _find_player_by_peer(sender)
-	if attacker == null:
-		return
-	if _dead or _match_ended or _attack_blocked_by_team_rules(attacker):
-		return
-	var mm: Node = get_node_or_null("/root/MatchManager")
-	if mm != null and mm.has_method("is_match_active") and not mm.is_match_active():
-		return
-	var safe_amount: float = clampf(amount, 0.0, MAX_NET_HIT_DAMAGE)
-	var safe_weapon: String = weapon_name.strip_edges().left(24)
-	if safe_weapon.is_empty():
-		safe_weapon = "ELIMINATION"
-	# v0.3.1 (Finding #2): reject hits that are impossible from the host's view of the world.
-	var reject_reason: String = _host_validate_net_hit(attacker, safe_weapon, is_explosive, attacker_pos, has_attacker_pos)
-	if reject_reason != "":
-		if mm != null and mm.has_method("note_rejected_net_hit"):
-			mm.call("note_rejected_net_hit", sender, reject_reason)
-		return
-	var attacker_name: String = String(attacker.get("display_name"))
-	_server_apply_damage(safe_amount, is_headshot, is_explosive, _attacker_entity_id(attacker), attacker_name, safe_weapon, attacker_pos, has_attacker_pos)
+	var reason := _host_weapons.host_input(action, slot, aim, ads)
+	if reason != "":
+		MatchManager.note_rejected_net_hit(peer_id, reason)
 
 
-## v0.3.1 host only: returns "" when a client's hit on this operator is plausible, or a short
-## reason ("dead_attacker", "range", "rate", "los") when it must be rejected.
-func _host_validate_net_hit(attacker: Node3D, weapon_name: String, is_explosive: bool,
-		claimed_pos: Vector3, has_claimed_pos: bool) -> String:
-	var now: int = Time.get_ticks_msec()
-	# 1. The attacker must be alive (or have died a moment ago: trades, rockets in flight).
-	if attacker.has_method("is_dead") and bool(attacker.call("is_dead")):
-		var died_at: int = int(attacker.get("_died_at_msec")) if "_died_at_msec" in attacker else -100000
-		var grace: int = NET_HIT_DEAD_GRACE_EXPLOSIVE_MSEC if is_explosive or weapon_name == "PHASE-40 PLASMA" \
-				else NET_HIT_DEAD_GRACE_MSEC
-		if now - died_at > grace:
-			return "dead_attacker"
-
-	# 2. The victim must be within the weapon's reach.
-	var max_range: float = float(NET_HIT_WEAPON_RANGE.get(weapon_name, NET_HIT_DEFAULT_RANGE))
-	if attacker.global_position.distance_to(global_position) > max_range + NET_HIT_RANGE_SLACK:
-		return "range"
-
-	# 3. Rate limit on the ATTACKER (shared across every victim it hits).
-	if attacker.has_method("_consume_net_hit_token") and not bool(attacker.call("_consume_net_hit_token", now)):
-		return "rate"
-
-	# 4. Bullets and plasma need a clear line from the attacker to some part of the victim.
-	if not is_explosive and not _host_has_line_of_sight(attacker, claimed_pos, has_claimed_pos):
-		return "los"
-	return ""
-
-
-## v0.3.1 host only: token-bucket rate limit for hits this operator deals over the network.
-func _consume_net_hit_token(now: int) -> bool:
-	if _net_hit_token_msec >= 0:
-		var dt: float = float(now - _net_hit_token_msec) / 1000.0
-		_net_hit_tokens = minf(NET_HIT_BURST, _net_hit_tokens + dt * NET_HIT_REFILL_PER_SEC)
-	_net_hit_token_msec = now
-	if _net_hit_tokens < 1.0:
-		return false
-	_net_hit_tokens -= 1.0
-	return true
-
-
-## v0.3.1 host only: true when at least one ray from the attacker's eye (host copy, or its
-## reported position if that is close to the host copy, to absorb interpolation lag) to
-## the victim's feet / chest / head is not blocked by world geometry. Characters never
-## count as cover here (they would have been hit instead).
-func _host_has_line_of_sight(attacker: Node3D, claimed_pos: Vector3, has_claimed_pos: bool) -> bool:
-	if not is_inside_tree():
-		return true
-	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	if space == null:
-		return true
-	var exclude: Array[RID] = []
-	for group_name in ["player", "biomech_bot"]:
-		for node in get_tree().get_nodes_in_group(group_name):
-			if node is CollisionObject3D:
-				exclude.append((node as CollisionObject3D).get_rid())
-	var attacker_crouched: bool = attacker.has_method("is_crouched") and bool(attacker.call("is_crouched"))
-	var eye_h: float = CROUCH_EYE_HEIGHT if attacker_crouched else STAND_EYE_HEIGHT
-	var origins: Array[Vector3] = [attacker.global_position + Vector3(0, eye_h, 0)]
-	if has_claimed_pos and claimed_pos.distance_to(attacker.global_position) <= NET_HIT_CLAIMED_POS_TOLERANCE:
-		origins.append(claimed_pos + Vector3(0, eye_h, 0))
-	var head_h: float = CROUCH_HEAD_HEIGHT if is_crouched() else REMOTE_HEAD_HEIGHT
-	var targets: Array[Vector3] = [
-		global_position + Vector3(0, head_h, 0),
-		global_position + Vector3(0, head_h * 0.6, 0),
-		global_position + Vector3(0, 0.3, 0),
-	]
-	for from_pt in origins:
-		for to_pt in targets:
-			var query := PhysicsRayQueryParameters3D.create(from_pt, to_pt)
-			query.exclude = exclude
-			query.collide_with_areas = false
-			if space.intersect_ray(query).is_empty():
-				return true
-	return false
+## Retired v0.4.0 endpoint. Fail closed for stale clients.
+@rpc("any_peer", "call_remote", "reliable")
+func rpc_take_damage(_amount: float, _head: bool, _explosive: bool, _name: String,
+		_weapon: String, _pos := Vector3.ZERO, _has_pos := false) -> void:
+	if multiplayer.is_server():
+		MatchManager.note_rejected_net_hit(multiplayer.get_remote_sender_id(), "legacy_damage")
 
 
 ## Solo / host only: the authoritative armor + HP calculation for this operator.
@@ -1501,7 +1345,8 @@ func _server_process_death(killer_id: String, killer_name: String, weapon_name: 
 	if _dead:
 		return
 	_dead = true
-	_died_at_msec = Time.get_ticks_msec()
+	if _host_weapons != null:
+		_host_weapons.clear_scope()
 	_respawn_timer = RESPAWN_DELAY
 	velocity = Vector3.ZERO
 	record_death_position(global_position, peer_id)
@@ -1541,6 +1386,7 @@ func _rpc_owner_die(killer_name: String, is_headshot: bool, weapon_name: String,
 ## Owner-side death presentation (the outcome was already decided by the host / solo game).
 func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = "ELIMINATION", can_respawn: bool = true) -> void:
 	_dead = true
+	_remote_head_shape.set_deferred("disabled", true)
 	hp = 0.0
 	_respawn_timer = RESPAWN_DELAY
 	_coop_can_respawn = can_respawn
@@ -1615,6 +1461,7 @@ func _rpc_owner_respawn(pos: Vector3) -> void:
 ## Owner-side respawn (position chosen by the host / solo game).
 func _respawn(pos: Vector3) -> void:
 	_dead = false
+	_remote_head_shape.set_deferred("disabled", false)
 	_spawn_protect_timer = SPAWN_PROTECT_DURATION
 	hp = 100.0
 	armor = 0.0
@@ -2012,6 +1859,11 @@ func host_note_pickup_grant(pickup_type: String) -> void:
 		return
 	if pickup_type == "vest":
 		_vest_grant_msec = Time.get_ticks_msec()
+	elif _host_weapons != null:
+		if pickup_type == "rpg":
+			_host_weapons.grant_rpg()
+		elif pickup_type == "ammo":
+			_host_weapons.resupply_ammo()
 
 
 ## Records the weapon & headshot flag right before dealing damage so notify_kill()
