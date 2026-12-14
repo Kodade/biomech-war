@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Planned
 - **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
 
+## [0.4.1] - 2026-12-14
+
+### Fixed (P0 Security & Integrity)
+- **Unified Host Combat Authority (#27)**:
+  - Host now resolves multiplayer shots, damage, hit regions, ammo, cooldowns, and projectile impacts authoritatively for both players and bots via `scripts/combat_authority.gd`, rejecting forged or invalid client claims.
+  - Added 64-assertion `tests/test_combat_authority.gd` plus two-peer co-op verification.
+- **Release Tag Provenance & Digest Verification (#26)**:
+  - Bound manual `workflow_dispatch` desktop releases to the exact resolved tag commit SHA and verified `APP_VERSION` match before exporting.
+  - Sanitized workflow inputs through `env:` blocks and added SHA-256 artifact digest verification before signing and publishing.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added & Improved
