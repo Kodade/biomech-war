@@ -226,6 +226,8 @@ func _test_arenas() -> void:
 		if map_id == "bio_vault":
 			_check_server_lab(arena)
 			_check_vault_rooms(arena)
+		if map_id == "foundry_09":
+			_check_foundry(arena)
 		arena.queue_free()
 		current_scene = null
 		await _wait_frames(3)
@@ -295,3 +297,52 @@ func _check_vault_rooms(arena: Node) -> void:
 		_check(room.find_children("*", "CollisionObject3D", true, false).is_empty(), "%s is visual only" % key)
 		_check(not room.find_children("*", "MultiMeshInstance3D", true, false).is_empty(), "%s batches load" % key)
 		room.free()
+
+
+func _check_foundry(arena: Node) -> void:
+	var vats := [Vector3(-21, 0.8, 0), Vector3(21, 0.8, 0)]
+	var ramps := 0
+	var count := 0
+	for body in arena.get_children():
+		if not body is StaticBody3D:
+			continue
+		for col in body.get_children():
+			if not col is CollisionShape3D or col.disabled:
+				continue
+			count += 1
+			if col.shape is CylinderShape3D and is_equal_approx(col.shape.radius, 2.4) and is_equal_approx(col.shape.height, 1.6):
+				vats.erase(col.global_position)
+			if col.shape is BoxShape3D and col.shape.size.x == 3.5 and col.shape.size.y == 0.5:
+				if is_equal_approx(col.global_basis.y.y, cos(deg_to_rad(24.0))):
+					ramps += 1
+	_check(count == 64 and vats.is_empty() and ramps == 4, "Foundry keeps both vats and all four ramps")
+
+	# Exercise the decorative builders even on the headless CI renderer.
+	for key in ["Mill", "Galleries", "Machinery", "Casting"]:
+		var section: Node3D = arena.get_node_or_null(key)
+		var headless := DisplayServer.get_name() == "headless"
+		if headless:
+			_check(section == null, "Foundry skips %s on a server" % key)
+			section = load("res://scripts/foundry/%s.gd" % key.to_lower()).new()
+			root.add_child(section)
+			section.call("build")
+		_check(section != null, "Foundry builds %s" % key)
+		if section == null:
+			continue
+		_check(section.find_children("*", "CollisionObject3D", true, false).is_empty(), "%s adds no collision" % key)
+		if key == "Casting":
+			_check(section.has_node("StreamWest") and not section.has_node("StreamEast"), "Only the west ladle pours")
+			for bath in ["BathWest", "BathEast"]:
+				var pool := section.get_node_or_null(bath) as MeshInstance3D
+				_check(pool != null and pool.position.y > 1.6, "%s clears the solid vat" % bath)
+		if key == "Machinery":
+			var carriers: Array = section.get("_carriers")
+			_check(carriers.size() == 8, "Both conveyors have four carriers")
+			if carriers.size() == 8:
+				var z_west: float = carriers[1].position.z
+				var z_east: float = carriers[5].position.z
+				section.call("_process", 0.5)
+				_check(is_equal_approx(carriers[1].position.z, z_west + 0.6), "West conveyor runs north")
+				_check(is_equal_approx(carriers[5].position.z, z_east - 0.6), "East conveyor runs south")
+		if headless:
+			section.free()

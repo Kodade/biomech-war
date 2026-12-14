@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Rebuilt Foundry 09 for the night shift. Moonlight falls through the roof trusses onto marked routes. The west ladle pours while the east bath cools. Moving chassis trays, hydraulic presses and numbered loading bays keep the existing playable layout.
+
 - Extended Bio-Vault’s lab treatment to central containment, South Cryo Lab, the transfer halls and both maintenance corridors. A ceiling iris, six frosted culture vessels, west brine pumps and east switchboards distinguish the routes. Lighting uses a separate baked bounce atlas for these rooms.
 
 - Rebuilt Bio-Vault’s North Server Lab around a failed coolant line. The six banks keep their original collision and spawn layout. The new room adds service panels, a wet floor, angled work lights, baked indirect lighting and a marked approach to containment.
