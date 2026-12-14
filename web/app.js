@@ -37,16 +37,18 @@
       const release = await getJSON("https://api.github.com/repos/Kodade/biomech-war/releases/latest", controller.signal);
       const tag = release.tag_name;
       if (typeof tag !== "string" || !/^v\d+\.\d+\.\d+([+.-][\w.-]+)?$/.test(tag)) return;
-      const files = {
-        macos: `BioMechWar-${tag}-macOS-signed.dmg`,
-        windows: "BioMechWar-Windows.zip",
-        linux: "BioMechWar-Linux.tar.gz",
+      const patterns = {
+        macos: /-macOS-signed\.dmg$/i,
+        windows: /Windows.*\.zip$/i,
+        linux: /Linux.*\.tar\.gz$/i,
       };
-      const releases = "https://github.com/Kodade/biomech-war/releases";
+      const assets = Array.isArray(release.assets) ? release.assets : [];
       badge.textContent = tag;
-      badge.href = `${releases}/tag/${tag}`;
+      badge.href = release.html_url || badge.href;
       for (const link of platforms) {
-        link.href = `${releases}/download/${tag}/${files[link.dataset.os]}`;
+        const pattern = patterns[link.dataset.os];
+        const asset = assets.find(item => pattern.test(item.name) && item.browser_download_url);
+        link.href = asset?.browser_download_url || badge.href;
       }
       if (recommended) hero.href = recommended.href;
     } catch {
