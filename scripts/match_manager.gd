@@ -566,7 +566,7 @@ func _process(delta: float) -> void:
 
 
 ## Winner when the clock runs out, as [display_name, entity_id]: the leading team in TDM
-## ("RESISTANCE" / "BIOMECH" / "DRAW", no id), otherwise the top scoreboard row
+## ("RESISTANCE" / "BIOMECH" / "DRAW", no id), otherwise the sole kills leader or a draw
 ## (or `fallback_name` if the board is empty).
 func _get_timer_result(fallback_name: String) -> Array:
 	if GameConfig.is_tdm():
@@ -580,6 +580,9 @@ func _get_timer_result(fallback_name: String) -> Array:
 	var sorted_board: Array[Dictionary] = get_scoreboard_sorted()
 	if sorted_board.is_empty():
 		return [fallback_name, get_local_entity_id()]
+	# Deaths and names order the table, but only kills decide a free-for-all.
+	if sorted_board.size() > 1 and sorted_board[0]["kills"] == sorted_board[1]["kills"]:
+		return ["DRAW", ""]
 	return [String(sorted_board[0]["name"]), String(sorted_board[0].get("id", ""))]
 
 
@@ -606,10 +609,8 @@ func _end_match(winner_name: String, winner_id: String = "") -> void:
 		# TDM: we win when our team's display name ("RESISTANCE" / "BIOMECH") won. A DRAW is no win.
 		var local_team: String = get_local_player_team()
 		_player_won = local_team != "" and winner_name == GameConfig.get_team_display_name(local_team)
-	elif winner_id != "":
-		_player_won = winner_id == get_local_entity_id()
 	else:
-		_player_won = (winner_name == get_local_player_name())
+		_player_won = winner_id != "" and winner_id == get_local_entity_id()
 	match_ended.emit(_winner_name, _player_won)
 
 

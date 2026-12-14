@@ -19,7 +19,7 @@ CI tests and desktop exports use **Godot 4.7.2**. The project remains compatible
 ### 2. Open and Play
 1. Launch **Godot 4**.
 2. Click **Import** and select `project.godot` in this folder.
-3. Press **F5** (or click the Play button in the top-right) to drop into **Sector 7 Ruins**.
+3. Press **F5** to open the start menu. Choose a map and click **DEPLOY** for solo play. For a game with friends, see the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md).
 
 ## Controls (Milestone 1 Starter)
 

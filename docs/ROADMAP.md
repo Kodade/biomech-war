@@ -140,7 +140,7 @@ This roadmap is designed for **two people learning game dev + AI-assisted coding
 - [ ] **Bot Difficulty Selector:** `Recruit`, `Veteran`, and `Terminator` presets tuning bot reaction time, accuracy, and aggression.
 - [ ] **Gamepad / Controller Support:** Full dual-stick aiming, triggers for ADS/fire, bumpers for weapon switching/throws, and deadzone tuning (Xbox & PlayStation controllers).
 
-### v0.2.0 — Zero-Config Internet Multiplayer (No Port Forwarding)
+### v0.2.0 — Internet Multiplayer (Automatic UPnP Where Available)
 - [x] Automatic UPnP NAT port mapping, Public Server Browser (`GET /rooms`), and dedicated server CLI (`--dedicated-server --public`).
 - [x] Automated macOS Developer ID + notarization + `.app` stapling and Windows Authenticode signing.
 
