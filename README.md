@@ -21,6 +21,18 @@ CI tests and desktop exports use **Godot 4.7.2**. The project remains compatible
 2. Click **Import** and select `project.godot` in this folder.
 3. Press **F5** to open the start menu. Choose a map and click **DEPLOY** for solo play. For a game with friends, see the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md).
 
+### Graphics and frame rate
+
+Open **Settings → Graphics**, or press **Esc** in a match to preview changes against the current scene. The preset changes only 3D resolution and edge smoothing. The HUD stays at window resolution. Lighting, shadows, materials and the bodycam filter are independent of the preset.
+
+| Preset | 3D scale | MSAA |
+| --- | ---: | ---: |
+| Quality (default) | 100% | 4× |
+| Balanced | 67% | 2× |
+| Performance | 50% | 2× |
+
+Turn on **Show FPS in match** and move through a busy area to compare. Fine-tune the scale from 40% to 100% in one-point steps or change anti-aliasing separately. At 50%, each dimension is halved, so the 3D view renders one quarter of the pixels. Choices save locally.
+
 ## Controls (Milestone 1 Starter)
 
 | Action | Input |

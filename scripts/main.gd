@@ -108,6 +108,7 @@ var _ff_check: CheckBox
 var _difficulty_btn: OptionButton
 
 # Operator Profile panel widgets
+var _preview_camera: Camera3D
 var _preview_rig: CharacterRigScript
 var _profile_title: Label
 var _accent_swatch: ColorRect
@@ -607,6 +608,7 @@ func _build_profile_panel() -> PanelContainer:
 	cam.transform = Transform3D(Basis.looking_at(Vector3(0.0, 0.95, 0.0) - cam_pos, Vector3.UP), cam_pos)
 	cam.fov = 45.0
 	viewport.add_child(cam)
+	_preview_camera = cam
 
 	_preview_rig = CharacterRigScript.new()
 	viewport.add_child(_preview_rig)
@@ -1863,9 +1865,29 @@ func _build_settings_overlay() -> Control:
 		margin.add_theme_constant_override(side, 22)
 	panel.add_child(margin)
 
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	margin.add_child(columns)
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	margin.add_child(vbox)
+	vbox.custom_minimum_size.x = 410
+	vbox.add_theme_constant_override("separation", 9)
+	columns.add_child(vbox)
+	columns.add_child(VSeparator.new())
+	var right := VBoxContainer.new()
+	right.custom_minimum_size.x = 390
+	right.add_theme_constant_override("separation", 9)
+	columns.add_child(right)
+	var heading := Label.new()
+	heading.text = "GRAPHICS"
+	_apply_heading_font(heading, 26)
+	heading.add_theme_color_override("font_color", COLOR_ICE)
+	right.add_child(heading)
+	right.add_child(HSeparator.new())
+	var graphics := preload("res://scripts/graphics_panel.gd").new()
+	graphics.name = "GraphicsPanel"
+	graphics.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(graphics)
+	graphics.add_preview(_preview_camera)
 
 	var title := Label.new()
 	title.text = "SETTINGS"
