@@ -1,6 +1,6 @@
-# BioMech War — continuous integration (v0.2.3).
+# BioMech War — continuous integration.
 #
-# On every push to main and every pull request into main:
+# On every push to main and every pull request:
 #   1. node-shell:  relay server self-test + JS / shell syntax checks (fast, no Godot).
 #   2. godot:       headless Godot 4.7.2 regression suite via tests/run_all.sh
 #                   (re-runs the Node/shell checks too, so the script is the single
@@ -11,7 +11,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -45,8 +44,11 @@ jobs:
       - name: Syntax-check web/app.js
         run: node --check web/app.js
 
-      - name: Syntax-check play.sh
-        run: bash -n play.sh
+      - name: Syntax-check shell scripts
+        run: |
+          bash -n play.sh
+          bash -n scripts/build_site.sh
+          bash -n tests/run_all.sh
 
   godot:
     name: Headless Godot 4.7.2 regression suite
@@ -81,5 +83,5 @@ jobs:
       - name: Godot version
         run: ~/.local/bin/godot --headless --version
 
-      - name: Run tests/run_all.sh
+      - name: Run regressions including PBR scans, audio packs and bodycam projection
         run: GODOT="$HOME/.local/bin/godot" bash tests/run_all.sh

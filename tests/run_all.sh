@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BioMech War — unified regression runner (v0.2.3).
+# BioMech War — unified regression runner.
 #
 # Runs every automated check in one go and exits 0 only if ALL of them pass:
 #   - relay server self-test + JS / shell syntax checks
@@ -20,10 +20,26 @@ LOG_DIR="$(mktemp -d)"
 PASSED=()
 FAILED=()
 
-# Lines that mean a GDScript test broke even if it still exited 0 (e.g. a script error
-# inside a deferred call). Generic engine "ERROR:" lines are not matched, so headless
-# dummy-renderer noise (e.g. 'Parameter "m" is null') does not fail the run.
-SCRIPT_ERROR_RE='SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Cannot call method'
+# Godot can log errors and still exit successfully, especially in deferred calls.
+GODOT_ERROR_RE='ERROR:|SCRIPT ERROR|Parse Error|Failed to load script|Invalid call|Cannot call method'
+
+# The network runner prints a summary and filters some engine errors. Inspect
+# the raw logs too, exempting only the host's two deliberate spoof rejections.
+check_peer_logs() {
+  local out
+  out="$(sed -n 's/^host rc=.* logs=//p' "$1")"
+  local expected="^ERROR: RPC '_rpc_(apply_kill|end_coop_match)' is not allowed on node /root/MatchManager from: [0-9]+\. Mode is (2|\"authority\"), authority is 1\.$"
+  local peer
+  for peer in host client solo; do
+    if [ ! -r "$out/$peer.log" ]; then
+      echo "Missing $peer log"
+    elif [ "$peer" = host ]; then
+      grep -E "$GODOT_ERROR_RE" "$out/$peer.log" | grep -Ev "$expected"
+    else
+      grep -E "$GODOT_ERROR_RE" "$out/$peer.log"
+    fi
+  done
+}
 
 # run_step <name> <command...>: run a command, keep its log, record PASS/FAIL.
 run_step() {
@@ -35,14 +51,16 @@ run_step() {
   local rc=$?
   tail -n 40 "$log"
   local errs=""
-  if [ "${CHECK_SCRIPT_ERRORS:-0}" = 1 ]; then
-    errs="$(grep -E "$SCRIPT_ERROR_RE" "$log" | head -20)"
+  if [ "$name" = run_coop_net_test.sh ]; then
+    errs="$(check_peer_logs "$log" | head -20)"
+  elif [ "${CHECK_GODOT_ERRORS:-0}" = 1 ]; then
+    errs="$(grep -E "$GODOT_ERROR_RE" "$log" | head -20)"
   fi
   if [ "$rc" -eq 0 ] && [ -z "$errs" ]; then
     echo "--> PASS: $name"
     PASSED+=("$name")
   else
-    [ -n "$errs" ] && { echo "Script errors:"; echo "$errs"; }
+    [ -n "$errs" ] && { echo "Godot errors:"; echo "$errs"; }
     echo "--> FAIL: $name (rc=$rc, log: $log)"
     FAILED+=("$name")
   fi
@@ -56,10 +74,10 @@ run_step "bash -n play.sh"               bash -n play.sh
 
 # --- Godot -----------------------------------------------------------------------------
 # Import first so a fresh clone (or CI runner) has .godot/ caches and class UIDs ready.
-CHECK_SCRIPT_ERRORS=1 run_step "godot --import" "$GODOT" --headless --path . --import --quit
+CHECK_GODOT_ERRORS=1 run_step "godot --import" "$GODOT" --headless --path . --import --quit
 
-for t in test_combat_authority test_hit_regions test_bot_targeting test_v022_player_feel test_menu_and_arenas test_match_results test_controls_and_dedicated; do
-  CHECK_SCRIPT_ERRORS=1 run_step "$t.gd" timeout 300 "$GODOT" --headless --path . -s "res://tests/$t.gd"
+for t in test_assets_and_audio test_combat_authority test_hit_regions test_bot_targeting test_v022_player_feel test_menu_and_arenas test_match_results test_controls_and_dedicated; do
+  CHECK_GODOT_ERRORS=1 run_step "$t.gd" timeout 300 "$GODOT" --headless --path . -s "res://tests/$t.gd"
 done
 
 run_step "run_coop_net_test.sh" env GODOT="$GODOT" timeout 300 bash tests/run_coop_net_test.sh
