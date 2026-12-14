@@ -1,9 +1,16 @@
-# Character models (v0.4.0)
+# Character models
 
-BioMech War ships with a **high-craft procedural articulated rig** (`scripts/character_rig.gd`) featuring:
+The operator preview, remote players and bots all use `scripts/character_rig.gd`. The rig contains no collision objects. The original waist and neck pivots still drive head tracking, including the scaled centre used for crouching.
 
-- **Human Resistance:** Tactical helmet with beveled 3-segment amber visor (matching the brand icon), plate-carrier chest rig with pouches & back pack, articulated shoulder pads, hard-shell knee pads, combat boots, and gloved weapon-holding hands.
-- **Biomech Infiltrators & Wave Bots:** Dark weathered gunmetal armor plates over exposed titanium endoskeleton, recessed glowing crimson/amber visor slit, chest reactor core vents, exposed dark hydraulic cables, and heavier tiered pauldrons + dorsal back-reactors for **Enforcer** and **Juggernaut** wave bots.
+- **Resistance** operators wear a cloth gaiter, amber wraparound visor, breathing filters, webbing and a radio pack.
+- **Biomechs** have a split armored brow, red sensor array, exposed joints, vented spine and front and rear power cells. Look for the raised cooling stacks on Enforcers and the heavier gold shoulder shells on Juggernauts.
+
+## Editing the built-in models
+
+1. Edit the profiles in `scripts/characters/field_suit.gd`. A row describes height, half width, half depth and optional offsets in millimetres, relative to its joint.
+2. `section_mesh.gd` groups the geometry by finish and joint. Identical bodies reuse meshes, while each actor owns its damage and light materials.
+3. `limb_motion.gd` poses two rigid segments per limb. The stride follows the character’s displacement in local space. Feet use the actor’s floor plane, so they can clip on slopes or steps.
+4. Run `godot --headless --path . -s res://tests/test_character_motion.gd` after import. Check both factions in the rotating preview and the moving bots in a match.
 
 ## Optional `.glb` Override Path
 
