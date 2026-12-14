@@ -41,31 +41,17 @@ const NET_MAX_PLANAR_SPEED: float = 10.5
 ## Movement credit (metres) that absorbs packet jitter / bursts without raising the
 ## sustained speed cap.
 const NET_MOVE_BURST: float = 3.0
-## Vertical allowance per second (jumps up, falls down) plus per-packet slack.
+## Vertical allowance per second (jumps up, falls down) with a finite jitter reserve.
 const NET_MAX_VERTICAL_SPEED: float = 30.0
 const NET_VERTICAL_SLACK: float = 1.0
 ## Longest gap between packets we credit movement for (bigger gaps are lag, not speed).
 const NET_MAX_SYNC_GAP: float = 1.0
-## Hard arena limits for any map (generous: every arena fits well inside them).
-const NET_ARENA_LIMIT_XZ := Combat.LIMIT_XZ
-const NET_ARENA_MIN_Y := Combat.MIN_Y
-const NET_ARENA_MAX_Y := Combat.MAX_Y
-## Below this height a body is in fall-rescue territory, so a jump back up onto the map
-## (arena_session.rescue_fallen_bodies) is allowed.
-const NET_FALL_RESCUE_Y: float = -8.0
-## After a host-side respawn, packets far from the new spawn are stale (sent before the
-## owner teleported) and are ignored for up to this long.
-const NET_RESPAWN_TOLERANCE: float = 3.0
-const NET_RESPAWN_GRACE_MSEC: int = 1500
+## Rescue only at a known spawn after an actual fall.
+const NET_FALL_RESCUE_Y := -8.0
 ## Snap the owner back when its claimed position is this far from the validated one.
-const NET_CORRECTION_THRESHOLD: float = 2.5
+const NET_CORRECTION_THRESHOLD: float = 0.35
 const NET_CORRECTION_COOLDOWN_MSEC: int = 400
 
-## v0.3.1: flashbangs relayed from another peer must originate near both the thrower's
-## and the victim's operator (flash radius 16 m + throw distance + lag slack).
-const NET_FLASH_MAX_VICTIM_DIST: float = 20.0
-const NET_FLASH_MAX_THROWER_DIST: float = 60.0
-const NET_FLASH_COOLDOWN_MSEC: int = 600
 const REMOTE_HEAD_HEIGHT: float = 1.62
 ## Weapon viewmodel hip position (mirrors weapon_manager.gd _hip_pos). The first-person
 ## sleeves are authored relative to this so they ride along with ADS / recoil / reload.
@@ -166,10 +152,13 @@ var _vest_grant_msec: int = -100000
 var _host_weapons: WeaponManagerScript
 var _net_last_sync_msec: int = -1
 var _net_move_credit: float = NET_MOVE_BURST
-var _net_respawn_anchor: Vector3 = Vector3.ZERO
-var _net_respawn_grace_until_msec: int = 0
-var _net_last_correction_msec: int = -100000
-var _last_flash_msec: Dictionary = {}  # sender peer id -> msec of last accepted flash
+var _net_vertical_credit := NET_VERTICAL_SLACK
+var _net_last_correction_msec := -100000
+var _pending_move: Array = []
+var _movement_seq := 0
+var _snapshot_seq := 0
+var _life := 0
+var _last_host_position := Vector3.ZERO
 ## v0.2.2: replicated crouch stance (local: our own; remote: last value the owner sent).
 var _crouched: bool = false
 var _net_crouched: bool = false
@@ -360,6 +349,7 @@ func _ready() -> void:
 	if _is_multiplayer():
 		_face_arena_center()
 	_net_target_pos = global_position
+	_last_host_position = global_position
 	_net_target_yaw = rotation.y
 	_spawn_protect_timer = SPAWN_PROTECT_DURATION
 	_resolve_team_id()
@@ -693,6 +683,16 @@ func _process_remote(delta: float) -> void:
 	# Smoothly interpolate remote player position & yaw; snap on long teleports (respawn).
 	var blend: float = exp_blend(REMOTE_SMOOTH_SPEED, delta)
 	var previous := global_position
+	if _is_server_side():
+		if not _pending_move.is_empty():
+			_accept_move.callv(_pending_move)
+			_pending_move.clear()
+		previous = _last_host_position
+		_last_host_position = _net_target_pos
+		_net_sync_timer += delta
+		if _net_sync_timer >= NET_SYNC_INTERVAL:
+			_net_sync_timer = 0.0
+			_publish_state(_net_target_yaw, _net_target_pitch, _net_move_speed, _net_crouched)
 	var teleport := previous.distance_to(_net_target_pos) > 8.0
 	if teleport:
 		global_position = _net_target_pos
@@ -700,10 +700,7 @@ func _process_remote(delta: float) -> void:
 		global_position = global_position.lerp(_net_target_pos, blend)
 	rotation.y = lerp_angle(rotation.y, _net_target_yaw, blend)
 
-	# Clients mirror the owner's spawn-shield countdown so apply_damage() can predict
-	# blocked hits. v0.3.1 (Finding #1): the host already ticked its authoritative timer
-	# above, so it must NOT tick it again here: doing both halved every remote operator's
-	# spawn protection on the host (2.5 s -> 1.25 s).
+	# Observers mirror the countdown for visuals only.
 	if not _is_server_side() and _spawn_protect_timer > 0.0 and not _dead:
 		_spawn_protect_timer = maxf(0.0, _spawn_protect_timer - delta)
 
@@ -749,17 +746,59 @@ func _broadcast_state() -> void:
 	if is_on_floor() and not (_dead or _paused or _match_ended):
 		horiz_speed = Vector2(velocity.x, velocity.z).length()
 	var pitch: float = head_pivot.rotation.x if head_pivot != null else 0.0
-	_rpc_sync_state.rpc(global_position, rotation.y, pitch, horiz_speed, _dead, _crouched and not _dead)
+	if multiplayer.is_server():
+		_publish_state(rotation.y, pitch, horiz_speed, _crouched)
+	elif not _dead:
+		_movement_seq += 1
+		_rpc_move.rpc_id(1, _movement_seq, _life, global_position, rotation.y, pitch, horiz_speed, _crouched)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, dead_state: bool, crouched: bool = false) -> void:
-	if is_local_authority() or not Combat.in_arena(pos) or not is_finite(yaw) \
-			or not is_finite(pitch) or not is_finite(move_speed):
+func _rpc_move(seq: int, life: int, pos: Vector3, yaw: float, pitch: float, speed: float, crouch: bool) -> void:
+	if multiplayer.is_server() and multiplayer.get_remote_sender_id() == peer_id:
+		# Coalesce bursts so at most one capsule sweep runs per host frame.
+		if life == _life and seq > _movement_seq and (_pending_move.is_empty() or seq > _pending_move[0]):
+			_pending_move = [seq, life, pos, yaw, pitch, speed, crouch]
+
+
+func _accept_move(seq: int, life: int, pos: Vector3, yaw: float, pitch: float, speed: float, crouch: bool) -> void:
+	if _dead or life != _life or seq <= _movement_seq or not Combat.in_arena(pos) \
+			or not is_finite(yaw) or not is_finite(pitch) or not is_finite(speed):
 		return
-	# v0.3.1 (Finding #9): the host never trusts a client's transform outright.
-	if _is_multiplayer() and multiplayer.is_server():
-		pos = _host_validate_client_position(pos)
+	_movement_seq = seq
+	if crouch and not _net_crouched:
+		_apply_remote_stance(true)
+	var safe := _host_validate_client_position(pos)
+	global_position = safe
+	if _net_crouched and not crouch:
+		crouch = test_move(global_transform, Vector3.UP * (STAND_HEIGHT - CROUCH_HEIGHT))
+	_rpc_sync_state(safe, yaw, pitch, clampf(speed, 0.0, NET_MAX_PLANAR_SPEED), false, crouch)
+
+
+# Publish even when the owner is silent (death, packet loss or respawn).
+func _publish_state(yaw: float, pitch: float, speed: float, crouch: bool) -> void:
+	_snapshot_seq += 1
+	_rpc_snapshot.rpc(_snapshot_seq, global_position, yaw, pitch, speed, _dead, crouch)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _rpc_snapshot(seq: int, pos: Vector3, yaw: float, pitch: float, speed: float, dead: bool, crouch: bool) -> void:
+	if _sent_by_host() and not is_local_authority():
+		_apply_snapshot(seq, pos, yaw, pitch, speed, dead, crouch)
+
+
+func _apply_snapshot(seq: int, pos: Vector3, yaw: float, pitch: float, speed: float, dead: bool, crouch: bool) -> void:
+	if seq <= _snapshot_seq:
+		return
+	_snapshot_seq = seq
+	if dead != _dead:
+		global_position = pos
+		_set_remote_dead_visual(dead)
+	_rpc_sync_state(pos, yaw, pitch, speed, dead, crouch)
+
+
+# Internal only. Player nodes belong to their owners, so this cannot be an authority RPC.
+func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, _dead_state: bool, crouched: bool = false) -> void:
 	_net_target_pos = pos
 	_net_target_yaw = yaw
 	_net_target_pitch = pitch
@@ -769,49 +808,32 @@ func _rpc_sync_state(pos: Vector3, yaw: float, pitch: float, move_speed: float, 
 	if not _dead and crouched != _net_crouched:
 		_apply_remote_stance(crouched)
 
-	# v0.2.1: the host owns life and death. It ignores the owner's dead flag so a client
-	# can never revive itself (or fake a death); other clients mirror it for visuals.
-	if _is_server_side():
-		return
-	if dead_state and not _dead:
-		_set_remote_dead_visual(true)
-	elif not dead_state and _dead:
-		global_position = pos
-		_set_remote_dead_visual(false)
 
-
-## v0.3.1 host only: clamps a client's reported position to what the movement rules allow
-## since its last packet (speed budget + vertical limit), keeps it inside the arena, ignores
-## stale packets right after a respawn, and allows the fall-rescue teleport. If the claim
-## was well off, the owner is snapped back to the validated position.
-func _host_validate_client_position(claimed: Vector3) -> Vector3:
-	var now: int = Time.get_ticks_msec()
-	var ref: Vector3 = _net_target_pos
-	# Dead operators stand still until the host respawns them.
-	if _dead:
+func _host_validate_client_position(safe: Vector3) -> Vector3:
+	var now := Time.get_ticks_msec()
+	var ref := _net_target_pos
+	if _dead or not Combat.in_arena(safe):
 		return ref
-	var safe: Vector3 = Vector3(
-		clampf(claimed.x, -NET_ARENA_LIMIT_XZ, NET_ARENA_LIMIT_XZ),
-		clampf(claimed.y, NET_ARENA_MIN_Y, NET_ARENA_MAX_Y),
-		clampf(claimed.z, -NET_ARENA_LIMIT_XZ, NET_ARENA_LIMIT_XZ))
-	if not is_finite(claimed.x) or not is_finite(claimed.y) or not is_finite(claimed.z):
-		safe = ref
-
-	# Right after a host respawn: drop packets the owner sent before it teleported.
-	if now < _net_respawn_grace_until_msec:
-		if safe.distance_to(_net_respawn_anchor) > NET_RESPAWN_TOLERANCE:
-			return ref
-		_net_respawn_grace_until_msec = 0
-
-	var elapsed: float = NET_MAX_SYNC_GAP
+	var elapsed := 0.0
 	if _net_last_sync_msec >= 0:
-		elapsed = clampf(float(now - _net_last_sync_msec) / 1000.0, NET_SYNC_INTERVAL * 0.5, NET_MAX_SYNC_GAP)
+		elapsed = clampf((now - _net_last_sync_msec) / 1000.0, 0.0, NET_MAX_SYNC_GAP)
 	_net_last_sync_msec = now
 
-	# Fall rescue: a body below the map is put back on a spawn point by its owner.
+	# Mirror ArenaSession's nearest-spawn rule. Never accept an arbitrary
+	# destination merely because the last sample was below the map.
 	if ref.y <= NET_FALL_RESCUE_Y and safe.y > NET_FALL_RESCUE_Y:
-		_net_move_credit = NET_MOVE_BURST
-		return safe
+		var scene := get_tree().current_scene
+		if scene != null and scene.has_method("get_player_spawn_points"):
+			var nearest := ref
+			var best := INF
+			for point: Vector3 in scene.get_player_spawn_points():
+				var distance := Vector2(point.x - ref.x, point.z - ref.z).length_squared()
+				if distance < best:
+					best = distance
+					nearest = point
+			if safe.distance_to(nearest) < 1.0 and Combat.in_arena(nearest) \
+					and not _spawn_blocked(get_world_3d().direct_space_state, nearest):
+				return nearest
 
 	# Planar speed budget: credit refills at the max legal speed. The cap is a small burst
 	# (absorbs packet jitter) plus whatever could legally be covered since the last packet,
@@ -825,11 +847,24 @@ func _host_validate_client_position(claimed: Vector3) -> Vector3:
 		planar_len = _net_move_credit
 	_net_move_credit = maxf(0.0, _net_move_credit - planar_len)
 
-	var max_dy: float = NET_MAX_VERTICAL_SPEED * elapsed + NET_VERTICAL_SLACK
-	var dy: float = clampf(safe.y - ref.y, -max_dy, max_dy)
-	var validated: Vector3 = Vector3(ref.x + planar.x, ref.y + dy, ref.z + planar.y)
-
-	if validated.distance_to(claimed) > NET_CORRECTION_THRESHOLD \
+	var vertical_refill := NET_MAX_VERTICAL_SPEED * elapsed
+	_net_vertical_credit = minf(NET_VERTICAL_SLACK + vertical_refill, _net_vertical_credit + vertical_refill)
+	var dy := clampf(safe.y - ref.y, -_net_vertical_credit, _net_vertical_credit)
+	_net_vertical_credit -= absf(dy)
+	# Sweep the actual stance capsule. A second sweep allows sliding along floors and walls.
+	var motion := Vector3(planar.x, dy, planar.y)
+	var collision := move_and_collide(motion, true)
+	var validated := ref + motion
+	if collision:
+		validated = ref + collision.get_travel()
+		var slide := collision.get_remainder().slide(collision.get_normal())
+		var start := global_transform
+		start.origin = validated
+		if not test_move(start, slide):
+			validated += slide
+	if not Combat.in_arena(validated):
+		validated = ref
+	if validated.distance_to(safe) > NET_CORRECTION_THRESHOLD and peer_id in multiplayer.get_peers() \
 			and now - _net_last_correction_msec >= NET_CORRECTION_COOLDOWN_MSEC:
 		_net_last_correction_msec = now
 		_rpc_owner_correct_position.rpc_id(peer_id, validated)
@@ -922,12 +957,15 @@ func _set_remote_dead_visual(dead_state: bool) -> void:
 
 
 func broadcast_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
-	if _is_multiplayer() and is_local_authority():
+	if _is_multiplayer() and multiplayer.is_server():
 		_rpc_spawn_remote_tracer.rpc(from_pos, to_pos)
 
 
-@rpc("authority", "call_remote", "unreliable")
+@rpc("any_peer", "call_remote", "unreliable")
 func _rpc_spawn_remote_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
+	if not _sent_by_host() or is_local_authority() or not Combat.in_arena(from_pos) \
+			or not to_pos.is_finite() or from_pos.distance_to(to_pos) > 165.0:
+		return
 	var scene := get_tree().current_scene
 	if scene == null:
 		return
@@ -1207,10 +1245,7 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	if _match_ended or not Combat.accepts(self, attacker, amount):
 		return false
 	if not _is_server_side():
-		# Prediction only. The shot input was sent once, even for a miss.
-		if _remote_rig != null:
-			_remote_rig.flash_damage(is_headshot)
-		return true
+		return false
 
 	var attacker_name: String = "BIOMECH"
 	var weapon_name: String = "ELIMINATION"
@@ -1238,15 +1273,6 @@ func _attacker_entity_id(attacker: Node) -> String:
 	return ""
 
 
-func _find_player_by_peer(pid: int) -> Node3D:
-	if pid <= 0:
-		return null
-	for node in get_tree().get_nodes_in_group("player"):
-		if node is Node3D and "peer_id" in node and int(node.get("peer_id")) == pid:
-			return node as Node3D
-	return null
-
-
 ## Reliable input stream on the shooter's node. No target, origin, damage or
 ## hit region crosses the wire. The sender must own this exact operator.
 func send_weapon_input(action: String, slot: int, aim: Vector3, ads: bool) -> void:
@@ -1261,6 +1287,21 @@ func _rpc_weapon_input(action: String, slot: int, aim: Vector3, ads: bool) -> vo
 	var reason := _host_weapons.host_input(action, slot, aim, ads)
 	if reason != "":
 		MatchManager.note_rejected_net_hit(peer_id, reason)
+
+
+func confirm_shot(head: bool, armor_hit: bool, broke: bool, killed: bool) -> void:
+	if not _is_server_side():
+		return
+	if is_local_authority():
+		weapon_manager.present_hit(head, armor_hit, broke, killed)
+	elif peer_id in multiplayer.get_peers():
+		_rpc_confirm_shot.rpc_id(peer_id, head, armor_hit, broke, killed)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_confirm_shot(head: bool, armor_hit: bool, broke: bool, killed: bool) -> void:
+	if _sent_by_host() and is_local_authority():
+		weapon_manager.present_hit(head, armor_hit, broke, killed)
 
 
 ## Retired v0.4.0 endpoint. Fail closed for stale clients.
@@ -1295,6 +1336,8 @@ func _server_apply_damage(
 	var armor_broke: bool = absorbed > 0.0 and armor <= 0.0
 	hp = maxf(0.0, hp - dmg)
 
+	if _is_multiplayer():
+		_rpc_damage_flash.rpc(is_headshot)
 	if is_local_authority():
 		_play_local_hit_feedback(absorbed > 0.0, armor_broke, attacker_pos, has_attacker_pos)
 	else:
@@ -1304,6 +1347,12 @@ func _server_apply_damage(
 
 	if hp <= 0.0:
 		_server_process_death(attacker_id, attacker_name, weapon_name, is_headshot)
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _rpc_damage_flash(head: bool) -> void:
+	if _sent_by_host() and _remote_rig != null and not _dead:
+		_remote_rig.flash_damage(head)
 
 
 ## Owner-side hit effects: HUD vitals, damage flash, direction marker, rumble, armor sound.
@@ -1441,20 +1490,22 @@ func _server_respawn() -> void:
 		global_position = pos
 		_face_arena_center()
 		_net_target_pos = pos
-		# v0.3.1: re-anchor movement validation on the new spawn point.
-		_net_respawn_anchor = pos
-		_net_respawn_grace_until_msec = Time.get_ticks_msec() + NET_RESPAWN_GRACE_MSEC
+		_life += 1
+		_net_vertical_credit = NET_VERTICAL_SLACK
+		_net_move_speed = 0.0
+		_net_target_yaw = rotation.y
 		_net_move_credit = NET_MOVE_BURST
 		_net_last_sync_msec = -1
 		_set_remote_dead_visual(false)
-		_rpc_owner_respawn.rpc_id(peer_id, pos)
+		_rpc_owner_respawn.rpc_id(peer_id, pos, _life)
 
 
 ## Host -> owner: respawn now at `pos`.
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_owner_respawn(pos: Vector3) -> void:
+func _rpc_owner_respawn(pos: Vector3, life: int) -> void:
 	if not _sent_by_host() or not is_local_authority():
 		return
+	_life = life
 	_respawn(pos)
 
 
@@ -1719,7 +1770,7 @@ func _on_match_ended(winner_name: String, player_won: bool) -> void:
 
 
 func apply_flashbang(origin: Vector3, intensity: float) -> void:
-	if _dead or _match_ended:
+	if _dead or _match_ended or not _is_server_side():
 		return
 	if _is_multiplayer() and not is_local_authority():
 		if _remote_rig != null:
@@ -1729,32 +1780,10 @@ func apply_flashbang(origin: Vector3, intensity: float) -> void:
 	_apply_local_flashbang(origin, intensity)
 
 
-## Thrower's machine -> victim's owner. v0.3.1 (Finding #13): any peer can send this, so
-## the victim validates it: the sender must be the host or a living operator standing
-## within throwing distance of the blast, the blast must be near us, intensity is clamped,
-## and each sender is rate-limited.
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_apply_flashbang(origin: Vector3, intensity: float) -> void:
-	if not is_local_authority():
-		return
-	var sender: int = multiplayer.get_remote_sender_id()
-	if sender != 1 and sender != 0:
-		var thrower: Node3D = _find_player_by_peer(sender)
-		if thrower == null or thrower == self:
-			return
-		if thrower.has_method("is_dead") and bool(thrower.call("is_dead")):
-			return
-		if thrower.global_position.distance_to(origin) > NET_FLASH_MAX_THROWER_DIST:
-			return
-		var now: int = Time.get_ticks_msec()
-		if now - int(_last_flash_msec.get(sender, -100000)) < NET_FLASH_COOLDOWN_MSEC:
-			return
-		_last_flash_msec[sender] = now
-	if not is_finite(origin.x) or not is_finite(origin.y) or not is_finite(origin.z):
-		return
-	if origin.distance_to(global_position + Vector3(0, 1.4, 0)) > NET_FLASH_MAX_VICTIM_DIST:
-		return
-	_apply_local_flashbang(origin, clampf(intensity, 0.0, 1.0))
+	if _sent_by_host() and is_local_authority() and not _dead:
+		_apply_local_flashbang(origin, clampf(intensity, 0.0, 1.0))
 
 
 func _apply_local_flashbang(origin: Vector3, intensity: float) -> void:

@@ -32,3 +32,31 @@ static func accepts(target: Node3D, attacker: Node3D, amount: float) -> bool:
 	if GameConfig.is_coop() and attacker.is_in_group("player") and target.is_in_group("player"):
 		return false
 	return GameConfig.friendly_fire or target.team_id == "" or target.team_id != attacker.team_id
+
+
+## Accumulate all pellets or blast victims before notifying the shooter once.
+class ShotResult:
+	var hit := false
+	var head := false
+	var armor_hit := false
+	var broke := false
+	var killed := false
+
+	func apply(target: Object, amount: float, headshot: bool, explosive: bool, attacker: Node3D) -> bool:
+		if target.has_method("is_dead") and target.is_dead():
+			return false
+		var before := float(target.armor) if "armor" in target else 0.0
+		var accepted: Variant = target.apply_damage(amount, headshot, explosive, attacker)
+		if typeof(accepted) == TYPE_BOOL and not accepted:
+			return false
+		if target != attacker:
+			hit = true
+			head = head or headshot
+			armor_hit = armor_hit or (before > 0.0 and target.armor < before)
+			broke = broke or (before > 0.0 and target.armor <= 0.0)
+			killed = killed or (target.has_method("is_dead") and target.is_dead())
+		return true
+
+	func finish(shooter: Node3D) -> void:
+		if hit and is_instance_valid(shooter) and shooter.has_method("confirm_shot"):
+			shooter.confirm_shot(head, armor_hit, broke, killed)
