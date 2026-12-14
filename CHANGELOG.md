@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-14
+
 ### Characters and animation
 
 - Resistance operators have amber wraparound visors, respirators and layered field gear. Biomechs have red sensor arrays, articulated armor and distinct Enforcer and Juggernaut silhouettes.
