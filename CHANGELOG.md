@@ -6,17 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-- Rebuilt Sector 7 Ruins as a moonlit freight district. A derailed train marks the north yard, fires burn behind the factories, and puddles reflect the broken overpass. The ramps, cover, spawns and patrol routes stay in place.
+## [0.4.4] - 2026-12-14
 
-- Added saved Quality, Balanced and Performance presets, fine 3D render scaling, anti-aliasing and an optional FPS counter. Preview changes in Settings or against the live arena from the pause menu. Existing profiles keep native resolution and 4× MSAA.
+### Four rebuilt arenas
 
-- Rebuilt Foundry 09 for the night shift. Moonlight falls through the roof trusses onto marked routes. The west ladle pours while the east bath cools. Moving chassis trays, hydraulic presses and numbered loading bays keep the existing playable layout.
+- **Deadlock Bridge** crosses a burning waterfront. Look for a stranded taxi, a wrecked convoy and broken suspension cables above the wet highway. The lower catwalks have new service pipes, lights and views of the harbor.
+- **Sector 7 Ruins** has a derailed train above the north station, shattered factories, smoking wrecks and a rain-soaked road under the overpass.
+- **Foundry 09** runs a night shift with a pouring ladle, cooling bath, moving trays and hydraulic presses.
+- **Bio-Vault** has a leaking server lab, frosted cryo vessels, a central containment iris and distinct east and west service corridors.
 
-- Extended Bio-Vault’s lab treatment to central containment, South Cryo Lab, the transfer halls and both maintenance corridors. A ceiling iris, six frosted culture vessels, west brine pumps and east switchboards distinguish the routes. Lighting uses a separate baked bounce atlas for these rooms.
+### Graphics and performance
 
-- Rebuilt Bio-Vault’s North Server Lab around a failed coolant line. The six banks keep their original collision and spawn layout. The new room adds service panels, a wet floor, angled work lights, baked indirect lighting and a marked approach to containment.
+- Choose Quality, Balanced or Performance, or tune 3D render scale from 40% to 100% and adjust anti-aliasing. Preview changes in Settings or during a match from the pause menu. The HUD stays sharp at lower 3D resolutions.
+- Enable the optional FPS counter to check performance. Existing profiles keep their original graphics defaults. For high-resolution Apple M2 displays, try 40% scale with 2× MSAA.
 
-The [roadmap](https://github.com/Kodade/biomech-war/blob/main/docs/ROADMAP.md) continues with v0.5.0 esports-grade server authority.
+### Match results
+
+- Fixed scoring and results for players who share a callsign, including a player named Quickdraw.
 
 ## [0.4.3] - 2026-12-14
 

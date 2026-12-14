@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.2.0** — Zero-Config Internet Multiplayer (Auto-UPnP NAT + Live Public Server Browser), Bot Difficulty Presets, Full Gamepad/Controller Support, Co-op Wave Survival (10 Waves + Bosses), Team Deathmatch, Free-For-All, 4 Arena Maps, 10 Weapon/Tactical Classes, Saved Operator Profile & Settings, In-App Update Alert, and Automated macOS (Notarized) + Windows (Azure Artifact Signed) Desktop Exports (Godot 4.3–4.7+, GDScript).
+Status: **v0.4.4** — Four rebuilt arenas and saved graphics controls. See [the changelog](CHANGELOG.md) for release details.
 
 ## Key documents
 

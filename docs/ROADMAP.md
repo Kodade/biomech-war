@@ -109,7 +109,7 @@ This roadmap is designed for **two people learning game dev + AI-assisted coding
 
 ---
 
-## Upcoming Release Plan (v0.1.x → v0.2.0)
+## Earlier release plans (v0.1.x → v0.3.1)
 
 ### v0.1.4 — 3 New Arena Maps + Map Selector
 - [ ] **Foundry 09 (Cybernetics Assembly Plant):** Multi-level catwalks, glowing crimson assembly vats, steam vents, central RPG pedestal.
@@ -153,15 +153,23 @@ This roadmap is designed for **two people learning game dev + AI-assisted coding
 
 ---
 
-## Upcoming Release Plan (v0.4.0 → v0.5.0)
+## Release plan through v0.5.0
 
-### v0.4.0 — AAA CC0 3D Asset & Studio Foley Audio Overhaul *(Next)*
-- [ ] **Real CC0 `.glb` 3D Assets:** Replace box/cylinder primitives with open-licensed (CC0) high-detail tactical weapons (AR-15, MP5, 1911, M870, M24, RPG, Phase-40), articulated gloved hands, biomech/resistance character models, and ruined industrial arena props (barricades, shipping containers, burned-out vehicles, rubble, pipes, streetlamps).
-- [ ] **High-Res CC0 PBR Material Library:** Real tiled albedo/normal/roughness/AO maps (concrete, wet asphalt, rusted steel, industrial brick, gunmetal) replacing procedural noise where appropriate.
-- [ ] **Studio-Grade CC0 Foley & Weapon Audio:** Replace synthesized procedural clips with punchy CC0 `.ogg` weapon reports, mechanical reloads, brass shell clinks, metallic biomech footsteps, explosions, outdoor/indoor reverb buses, and a 2029 ambient battleground soundbed.
-- [ ] **Next-Gen Bodycam Polish:** Dynamic auto-exposure adaptation (dark interior → bright exterior), ejecting brass casings, lingering muzzle smoke, volumetric flashlight dust cone, and optional bodycam audio EQ filter.
+See the [changelog](CHANGELOG.md) for the v0.4.0–v0.4.3 asset, audio and gameplay work.
 
-### v0.5.0 — Esports-Grade Server Authority & Competitive Netcode *(Planned)*
+| Version | Focus |
+| --- | --- |
+| v0.4.4 | Rebuild all four arenas, add graphics controls and measure rendering performance. |
+| v0.4.5 | Improve character models and animation while keeping movement and hitboxes consistent across characters. |
+| v0.4.6 | Update the HUD and menus. |
+| v0.4.7 | Improve audio and immersion. |
+| Review break | Playtest all four arenas, repeat performance checks, review the game and fix regressions before multiplayer work. |
+| v0.5.0 | Multiplayer and release candidate. Verify joining and scoring across separate households, including players with identical callsigns. |
+
+### Multiplayer ideas for evaluation
+
+These earlier proposals remain available for planning. The v0.5.0 scope depends on the review and network testing.
+
 - [ ] **True Server-Authoritative Movement & Client-Side Prediction:** Move authoritative character physics ticks to the host/dedicated server with client input buffering, local prediction, and smooth server-reconciliation rollback (eliminating client-trusted transforms).
 - [ ] **Lag-Compensated Hitscan & Projectile Rewind:** Maintain per-tick server hitbox history snapshots (~250ms ring buffer) so the host re-simulates and validates every shot against lag-compensated target poses (zero client-trusted damage claims).
 - [ ] **Competitive Dedicated Server Hardening:** Tick-rate tuning, packet-loss telemetry HUD, spectator/replay hooks, and WebRTC / relay transport exploration for strict symmetric-NAT networks.
