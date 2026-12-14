@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Feet follow forward, backward and sideways movement. Remote players bend their knees to crouch. Hands follow the held prop through movement, aiming and recovery. Characters buckle at the knees and settle onto their backs when defeated.
 - Shared meshes reduce draw calls in groups. Cosmetic choices retain the same movement, health and hit regions.
 
+### Fixed
+
+- The menu now shows the installed game version.
+
 ## [0.4.4] - 2026-12-14
 
 ### Four rebuilt arenas
