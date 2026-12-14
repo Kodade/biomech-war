@@ -68,6 +68,7 @@ run_step() {
 
 # --- Node & shell checks -------------------------------------------------------------
 run_step "relay-server self-test"        "$NODE" relay-server/server.js --self-test
+run_step "Node and Worker relay contract" "$NODE" relay-server/test_contract.js
 run_step "node --check relay-server/worker.js" "$NODE" --check relay-server/worker.js
 run_step "node --check web/app.js"       "$NODE" --check web/app.js
 run_step "bash -n play.sh"               bash -n play.sh

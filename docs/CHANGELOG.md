@@ -6,8 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Planned
-- **v0.3.0:** Custom weapon attachments, voice/text lobby chat, and community arena maps.
+The [roadmap](https://github.com/Kodade/biomech-war/blob/main/docs/ROADMAP.md) continues with v0.4.3 maintenance work ahead of v0.5.0.
 
 ## [0.4.2] - 2026-12-14
 

@@ -2,17 +2,18 @@
 
 **BioMech War** is a gritty, *Terminator*-inspired biomechanical first-person shooter set in **Sector 7 Ruins (2029 Future-War Night)**. Built in **Godot 4** as a hands-on project to learn game development and AI-assisted coding together.
 
-## Features (v0.1.2)
+[Download v0.4.2 from GitHub Releases](https://github.com/Kodade/biomech-war/releases) · [Read the changelog](CHANGELOG.md)
 
-- **Arsenal:** AR-15, MP5, 1911 .45 Pistol, RPG-7, Frag Grenade, Flashbang, Bulletproof Vests (+100 Armor), and Ammo Crates.
-- **Playable Characters:** Cosmetic **Man / Woman** selector + **Human Resistance** or **Biomech Infiltrator** skins (equal hitboxes, HP, and movement speed for fair PvP).
-- **Smart Biomech AI Bots:** 4-state Terminator AI (`PATROL`, `CHASE`, `ATTACK`, `STUNNED`) with line-of-sight detection, strafing plasma bursts, and flashbang stun reactions.
-- **Arena Match Loop:** 10-minute timer, 25-kill target, Hold-`Tab` live scoreboard, 3s respawn countdown, `Esc` pause menu, and Victory/Defeat summary screen.
-- **2–8 Player Multiplayer:** Localhost, LAN Wi-Fi, Tailscale, and **`S7-XXXX` Internet Room Codes** + headless `--dedicated-server` CLI mode.
+## Features in v0.4.2
+
+- Play free-for-all or team deathmatch across four arenas, or team up for ten waves of co-op survival with bosses.
+- Host or join a match over LAN, Tailscale or the internet. Share an `S7-XXXX` room code or browse public servers.
+- Choose a bot difficulty, save your operator profile and use a controller or keyboard and mouse. Character choices are cosmetic.
+- Explore arenas with textured surfaces, spatial audio and optional bodycam effects. Multiplayer hosts validate movement and combat results.
 
 ## Quick Start (macOS / Linux / Windows)
 
-1. **Install Godot 4.3+:**
+1. **Install Godot 4.7.2 (tested, 4.3+ compatible):**
    - **macOS:** `brew install --cask godot` (or [godotengine.org/download/macos](https://godotengine.org/download/macos))
    - **Arch / Omarchy Linux:** `sudo pacman -S godot`
    - **Windows:** `winget install GodotEngine.GodotEngine`

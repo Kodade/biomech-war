@@ -44,6 +44,7 @@ const CORS_HEADERS = {
 let healthCache = { at: 0, count: 0 };
 // Isolate-local per-IP registration timestamps (avoids burning KV write quota).
 const registrationsByIp = new Map();
+let nextQuotaSweep = 0;
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -155,6 +156,13 @@ function tokensMatch(expected, actual) {
 function checkRegistrationQuota(ip, now = Date.now()) {
   const key = ip || "unknown";
   const cutoff = now - RATE_LIMIT_WINDOW_MS;
+  // Sweep on traffic because an idle isolate has no reliable background timer.
+  if (now >= nextQuotaSweep) {
+    nextQuotaSweep = now + RATE_LIMIT_WINDOW_MS;
+    for (const [address, timestamps] of registrationsByIp) {
+      if (timestamps[timestamps.length - 1] <= cutoff) registrationsByIp.delete(address);
+    }
+  }
   const recent = (registrationsByIp.get(key) || []).filter((ts) => ts > cutoff);
   if (recent.length >= MAX_REGISTRATIONS_PER_IP) {
     registrationsByIp.set(key, recent);
@@ -254,11 +262,27 @@ async function readJsonBody(request, { allowEmpty = false } = {}) {
   if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
     return { error: "Request body too large", status: 413 };
   }
-  const buffer = await request.arrayBuffer();
-  if (buffer.byteLength > MAX_BODY_BYTES) {
-    return { error: "Request body too large", status: 413 };
+  // Content-Length can be absent. Bound memory even for many tiny chunks.
+  const buffer = new Uint8Array(MAX_BODY_BYTES);
+  let size = 0;
+  if (request.body) {
+    const reader = request.body.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (size + value.byteLength > MAX_BODY_BYTES) {
+          await reader.cancel().catch(() => {});
+          return { error: "Request body too large", status: 413 };
+        }
+        buffer.set(value, size);
+        size += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
+    }
   }
-  const text = new TextDecoder().decode(buffer).trim();
+  const text = new TextDecoder().decode(buffer.subarray(0, size)).trim();
   if (!text) {
     return allowEmpty ? { body: {} } : { error: "Invalid JSON body", status: 400 };
   }

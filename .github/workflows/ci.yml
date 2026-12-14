@@ -35,8 +35,14 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Check canonical changelog against the docs mirror
+        run: cmp CHANGELOG.md docs/CHANGELOG.md
+
       - name: Relay server self-test
         run: node relay-server/server.js --self-test
+
+      - name: Test Node and Worker relay contract
+        run: node relay-server/test_contract.js
 
       - name: Syntax-check relay-server/worker.js
         run: node --check relay-server/worker.js

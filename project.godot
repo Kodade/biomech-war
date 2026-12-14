@@ -1,5 +1,5 @@
 ; Engine configuration file.
-; BioMech War — Godot 4.3+ Starter Project
+; BioMech War — tested with Godot 4.7.2, compatible with 4.3+
 
 config_version=5
 
