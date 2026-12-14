@@ -26,6 +26,8 @@ extends Node3D
 ## - Bots spawn in solo, or in multiplayer only when GameConfig.include_bots_in_mp is true
 ## - get_player_spawn_points() returns 10 safe ground-level respawn spots
 
+const Lab = preload("res://scripts/server_lab/room.gd")
+const LabLayout = preload("res://scripts/server_lab/layout.gd")
 const PBR = preload("res://scripts/pbr_materials.gd")
 
 const ArenaSessionScript := preload("res://scripts/arena_session.gd")
@@ -218,6 +220,7 @@ func _build_atmosphere() -> void:
 	key_light.light_color = Color(0.60, 0.80, 1.0)
 	key_light.light_energy = 1.4
 	key_light.shadow_enabled = false
+	key_light.light_cull_mask &= ~LabLayout.NORTH_LAYER
 	key_light.rotation_degrees = Vector3(-60, 25, 0)
 	add_child(key_light)
 
@@ -226,6 +229,7 @@ func _build_atmosphere() -> void:
 	rim.light_color = Color(0.45, 0.72, 0.94)
 	rim.light_energy = 0.36
 	rim.shadow_enabled = false
+	rim.light_cull_mask &= ~LabLayout.NORTH_LAYER
 	rim.rotation_degrees = Vector3(-30, -155, 0)
 	add_child(rim)
 
@@ -250,8 +254,10 @@ func _build_shell() -> void:
 
 	# Cold blue ceiling strip lights (visual) with a few real lights for readability.
 	for x in [-21.0, -9.0, 0.0, 9.0, 21.0]:
-		_add_visual_box(Vector3(x, CEILING_Y - 0.03, 0), Vector3(0.25, 0.05, 40.0), _strip_mat)
-	for p in [Vector3(0, 0, 16), Vector3(0, 0, -16), Vector3(-12, 0, 0), Vector3(12, 0, 0),
+		# The north lab has independent light fittings beyond the divider.
+		var end := 20.0 if absf(x) > CORRIDOR_WALL_X else DIVIDER_Z
+		_add_visual_box(Vector3(x, CEILING_Y - 0.03, (end - 20.0) * 0.5), Vector3(0.25, 0.05, end + 20.0), _strip_mat)
+	for p in [Vector3(0, 0, -16), Vector3(-12, 0, 0), Vector3(12, 0, 0),
 			Vector3(-21, 0, 12), Vector3(-21, 0, -12), Vector3(21, 0, 12), Vector3(21, 0, -12)]:
 		var lp: Vector3 = p
 		var strip_light := OmniLight3D.new()
@@ -332,29 +338,14 @@ func _add_door_frame(center: Vector3, wall_along_x: bool) -> void:
 # =========================================================================
 
 func _build_server_lab() -> void:
-	# Rack centers (floor level). Each rack is a 4m x 2.4m x 1m block of solid cover.
-	var racks := [
-		Vector3(-12, 0, 13.5), Vector3(12, 0, 13.5),
-		Vector3(-12, 0, 18.5), Vector3(12, 0, 18.5),
-		Vector3(-4.5, 0, 16), Vector3(4.5, 0, 16),
-	]
-	for r in racks:
-		var c: Vector3 = r
-		_add_block(c + Vector3(0, 1.2, 0), Vector3(4.0, 2.4, 1.0), _rack_mat)
-		# Blinking-looking LED rows on both faces (visual only).
-		for row in range(5):
-			var y: float = 0.4 + float(row) * 0.42
-			_add_visual_box(c + Vector3(-0.6 + 0.3 * float(row % 3), y, 0.51), Vector3(1.6, 0.04, 0.02), _led_mat)
-			_add_visual_box(c + Vector3(0.6 - 0.3 * float(row % 2), y, -0.51), Vector3(1.4, 0.04, 0.02), _led_mat)
-		# Overhead cable trays above each rack.
-		_add_visual_box(c + Vector3(0, CEILING_Y - 0.35, 0), Vector3(4.2, 0.12, 0.6), _steel_mat)
-
-	var lab_light := OmniLight3D.new()
-	lab_light.light_color = Color(0.4, 0.95, 0.85)
-	lab_light.light_energy = 0.7
-	lab_light.omni_range = 10.0
-	lab_light.position = Vector3(0, 2.6, 16)
-	add_child(lab_light)
+	# Keep the same six gameplay colliders on clients and headless servers.
+	for center: Vector3 in LabLayout.RACKS:
+		_add_block(center + Vector3.UP * 1.2, LabLayout.BANK_SIZE, null)
+	if DisplayServer.get_name() != "headless" and not OS.has_feature("dedicated_server"):
+		var room := Lab.new()
+		room.name = "NorthServerLab"
+		add_child(room)
+		room.build(_session.get_atmosphere_quality())
 
 
 # =========================================================================
@@ -524,20 +515,14 @@ func _add_emergency_light(pos: Vector3, phase: float, energy: float) -> void:
 
 ## Zone color-coded floor guide lines and wall signage so players immediately
 ## orient inside the underground bunker:
-## - North Server Lab: emerald-teal guide stripe & wall stencil
+## - North Server Lab: drains and return-wall stencil in server_lab/room.gd
 ## - South Cryo Lab: ice-cyan guide stripe & wall stencil
 ## - West & East Maintenance Corridors: warm amber guide lines & corridor labels
 ## - Central Containment Chamber: "CONTAINMENT // RPG" markers above all 4 doors
 func _build_landmark_cues() -> void:
-	var server_teal := Color(0.28, 0.92, 0.74)
 	var corridor_amber := Color(1.0, 0.66, 0.18)
 
-	var teal_mat := _make_emissive(server_teal, 2.0)
 	var amber_mat := _make_emissive(corridor_amber, 2.0)
-
-	# North Server Lab floor guide stripe + back-wall stencil
-	_add_visual_box(Vector3(0, 0.015, 20.5), Vector3(26.0, 0.02, 0.16), teal_mat)
-	_add_landmark_sign(Vector3(0, 3.35, HALF_SIZE - 0.45), Vector3(0, 180, 0), "NORTH // SERVER LAB", server_teal)
 
 	# South Cryo Lab floor guide stripe + back-wall stencil
 	_add_visual_box(Vector3(0, 0.015, -20.5), Vector3(26.0, 0.02, 0.16), _cyan_glow_mat)
@@ -592,6 +577,10 @@ func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Materia
 	box_shape.size = size
 	col.shape = box_shape
 	body.add_child(col)
+	if mat == null:
+		# Server banks have a separate, batched visual shell.
+		add_child(body)
+		return
 
 	var mesh := MeshInstance3D.new()
 	var box_mesh := BoxMesh.new()
