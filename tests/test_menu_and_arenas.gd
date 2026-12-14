@@ -285,6 +285,8 @@ func _test_arenas() -> void:
 		if map_id == "bio_vault":
 			_check_server_lab(arena)
 			_check_vault_rooms(arena)
+		if map_id == "deadlock_bridge":
+			_check_bridge(arena)
 		if map_id == "sector7_ruins":
 			_check_ruins(arena)
 		if map_id == "foundry_09":
@@ -292,6 +294,56 @@ func _test_arenas() -> void:
 		arena.queue_free()
 		current_scene = null
 		await _wait_frames(3)
+
+
+func _check_bridge(arena: Node) -> void:
+	var trucks := [Vector3(-3.5, 0.75, 0), Vector3(3.5, 0.75, 0)]
+	var cars := [Vector3(-2.5, 0.55, 13), Vector3(2.5, 0.55, -13),
+		Vector3(0, 0.55, 31.5), Vector3(0, 0.55, -31.5)]
+	var ramps := [Vector3(-12.5, 0, 30), Vector3(-12.5, 0, -30),
+		Vector3(12.5, 0, 30), Vector3(12.5, 0, -30)]
+	var count := 0
+	for body in arena.find_children("*", "StaticBody3D", true, false):
+		for col in body.get_children():
+			if not col is CollisionShape3D or col.disabled or not col.shape is BoxShape3D:
+				continue
+			count += 1
+			var size: Vector3 = col.shape.size
+			if size == Vector3(2.6, 1.5, 7):
+				trucks.erase(col.global_position)
+			elif size == Vector3(2, 0.9, 4.4):
+				cars.erase(col.global_position)
+			elif size.x == 5 and size.y == 0.5:
+				var top: Vector3 = col.global_transform * Vector3(0, size.y / 2, -size.z / 2)
+				for target: Vector3 in ramps.duplicate():
+					if top.distance_to(target) < 0.001:
+						ramps.erase(target)
+	_check(count == 69 and trucks.is_empty() and cars.is_empty() and ramps.is_empty(),
+		"Deadlock retains 69 solids, both trucks, four cars and four ramp landings")
+	_check(arena.call("get_player_spawn_points").size() == 10 and arena.call("_get_bot_spawns").size() == 5
+		and arena.call("_get_pickup_defs").size() == 6, "Deadlock retains spawns, patrols and pickups")
+
+	# The server omits every cosmetic section. Instantiate them separately so
+	# CI still catches broken constructors, empty batches and extra collision.
+	var headless := DisplayServer.get_name() == "headless"
+	for key in ["Harbor", "Span", "Catwalks", "Convoy"]:
+		var section := arena.get_node_or_null(key)
+		if headless:
+			_check(section == null, "Headless Deadlock skips %s" % key)
+			section = load("res://scripts/bridge/%s.gd" % key.to_lower()).new()
+			root.add_child(section)
+			if key == "Convoy":
+				section.call("truck", Transform3D.IDENTITY, null)
+				section.call("car", Transform3D.IDENTITY)
+			else:
+				section.call("build")
+			if key == "Catwalks":
+				section.call("ramp", Transform3D.IDENTITY, 12.0)
+		_check(section != null and not section.find_children("*", "MultiMeshInstance3D", true, false).is_empty()
+			and section.find_children("*", "CollisionObject3D", true, false).is_empty(),
+			"Deadlock %s adds batched visuals without collision" % key)
+		if headless:
+			section.free()
 
 
 func _check_ruins(arena: Node) -> void:
