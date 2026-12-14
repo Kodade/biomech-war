@@ -42,7 +42,7 @@ extends Node
 # Settings
 # ---------------------------------------------------------------------------
 
-const ProjectileSmokeScript := preload("res://scripts/projectile_smoke.gd")
+const SmokeManager := preload("res://scripts/smoke_manager.gd")
 
 ## Samples per second. 22050 Hz is plenty for punchy game SFX and keeps the
 ## generated clips small and fast to build.
@@ -54,11 +54,6 @@ const POOL_2D_SIZE: int = 16
 const POOL_3D_SIZE: int = 24
 const DEFAULT_MAX_DISTANCE_3D: float = 80.0
 
-## Host-authoritative smoke volume validation limits.
-const SMOKE_MIN_RADIUS: float = 2.0
-const SMOKE_MAX_RADIUS: float = 12.0
-const SMOKE_MIN_DURATION: float = 2.0
-const SMOKE_MAX_DURATION: float = 25.0
 const Combat := preload("res://scripts/combat_authority.gd")
 const ImpactFX := preload("res://scripts/fx_manager.gd")
 
@@ -152,8 +147,13 @@ var _play_rng := RandomNumberGenerator.new()
 ## Default bus for clips without a CLIP_BUS entry. Uses "SFX" if the project has one.
 var _bus: StringName = &"Master"
 
-## Host-tracked active smoke volumes for authoritative replication & inspection.
-var _active_smoke_volumes: Array[Dictionary] = []
+var _smoke := SmokeManager.new()
+
+
+func _init() -> void:
+	_smoke.name = "SmokeManager"
+	_smoke.presented.connect(play_smoke_hiss)
+	add_child(_smoke)
 
 
 func _ready() -> void:
@@ -684,70 +684,18 @@ func play_pickup(pickup_type: String) -> void:
 # HOST-AUTHORITATIVE SMOKE VOLUME REPLICATION & SPATIAL AUDIO RPCS
 # ===========================================================================
 
-## Requests a host-owned smoke detonation/volume event so every peer renders the
-## identical smoke cloud and hears the 3D pressurized pop + hiss.
-func replicate_smoke_volume(origin: Vector3, radius: float = 5.5, duration: float = 10.0) -> void:
-	if not origin.is_finite():
-		return
-	var safe_radius: float = clampf(radius, SMOKE_MIN_RADIUS, SMOKE_MAX_RADIUS)
-	var safe_duration: float = clampf(duration, SMOKE_MIN_DURATION, SMOKE_MAX_DURATION)
-
-	if not _is_multiplayer():
-		var local_expiry: int = Time.get_ticks_msec() + int(round(safe_duration * 1000.0))
-		_record_smoke_volume(origin, safe_radius, safe_duration, local_expiry)
-		_spawn_replicated_smoke_local(origin, safe_radius, safe_duration, local_expiry)
-		return
-
-	if _is_host():
-		_host_broadcast_smoke_volume(origin, safe_radius, safe_duration)
+## Compatibility entry points for existing projectiles and RPC callers.
+func replicate_smoke_volume(origin: Vector3, radius := 5.5, duration := 10.0) -> void:
+	_smoke.spawn_smoke_volume(origin, radius, duration)
 
 
-## Returns currently active host-tracked smoke volume descriptors (pruned by expiry).
 func get_active_smoke_volumes() -> Array[Dictionary]:
-	_prune_expired_smoke_volumes()
-	return _active_smoke_volumes.duplicate(true)
-
-
-func _host_broadcast_smoke_volume(origin: Vector3, radius: float, duration: float) -> void:
-	var safe_radius: float = clampf(radius, SMOKE_MIN_RADIUS, SMOKE_MAX_RADIUS)
-	var safe_duration: float = clampf(duration, SMOKE_MIN_DURATION, SMOKE_MAX_DURATION)
-	var expiry_msec: int = Time.get_ticks_msec() + int(round(safe_duration * 1000.0))
-	_record_smoke_volume(origin, safe_radius, safe_duration, expiry_msec)
-	_rpc_spawn_smoke_volume.rpc(origin, safe_radius, safe_duration, expiry_msec)
-
-
-func _record_smoke_volume(origin: Vector3, radius: float, duration: float, expiry_msec: int) -> void:
-	_prune_expired_smoke_volumes()
-	_active_smoke_volumes.append({
-		"origin": origin,
-		"radius": radius,
-		"duration": duration,
-		"expiry_msec": expiry_msec,
-	})
-
-
-func _prune_expired_smoke_volumes() -> void:
-	var now: int = Time.get_ticks_msec()
-	var kept: Array[Dictionary] = []
-	for vol: Dictionary in _active_smoke_volumes:
-		if int(vol.get("expiry_msec", 0)) > now:
-			kept.append(vol)
-	_active_smoke_volumes = kept
+	return _smoke.get_active_smoke_volumes()
 
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_spawn_smoke_volume(origin: Vector3, radius: float, duration: float, server_expiry_msec: int) -> void:
-	_spawn_replicated_smoke_local(origin, radius, duration, server_expiry_msec)
-
-
-func _spawn_replicated_smoke_local(origin: Vector3, radius: float, duration: float, server_expiry_msec: int) -> void:
-	play_smoke_hiss(origin)
-	var tree: SceneTree = get_tree()
-	if tree == null:
-		return
-	var scene_root: Node = tree.current_scene
-	if scene_root != null and is_instance_valid(scene_root):
-		ProjectileSmokeScript.spawn_smoke_volume(scene_root, origin, radius, duration, server_expiry_msec)
+	_smoke._rpc_spawn_smoke_volume(origin, radius, duration, server_expiry_msec)
 
 
 @rpc("authority", "call_remote", "unreliable")

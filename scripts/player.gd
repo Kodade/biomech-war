@@ -445,6 +445,7 @@ func _build_remote_nodes() -> void:
 	_remote_rig.name = "CharacterRig"
 	add_child(_remote_rig)
 	_remote_rig.setup(remote_gender, remote_skin)
+	_remote_rig.set_weapon_model(WeaponManagerScript.SLOT_MODELS[1])
 
 	# Floating callsign above the remote player's head.
 	_name_label = Label3D.new()
@@ -778,23 +779,33 @@ func _accept_move(seq: int, life: int, pos: Vector3, yaw: float, pitch: float, s
 # Publish even when the owner is silent (death, packet loss or respawn).
 func _publish_state(yaw: float, pitch: float, speed: float, crouch: bool) -> void:
 	_snapshot_seq += 1
-	_rpc_snapshot.rpc(_snapshot_seq, global_position, yaw, pitch, speed, _dead, crouch)
+	# Repeat the host-approved model for late joiners and dropped snapshots.
+	var manager := _host_weapons if _host_weapons != null else weapon_manager
+	var slot: int = manager.current_slot if manager else 0
+	_sync_remote_model(slot)
+	_rpc_snapshot.rpc(_snapshot_seq, global_position, yaw, pitch, speed, _dead, crouch, slot)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _rpc_snapshot(seq: int, pos: Vector3, yaw: float, pitch: float, speed: float, dead: bool, crouch: bool) -> void:
+func _rpc_snapshot(seq: int, pos: Vector3, yaw: float, pitch: float, speed: float, dead: bool, crouch: bool, slot := 0) -> void:
 	if _sent_by_host() and not is_local_authority():
-		_apply_snapshot(seq, pos, yaw, pitch, speed, dead, crouch)
+		_apply_snapshot(seq, pos, yaw, pitch, speed, dead, crouch, slot)
 
 
-func _apply_snapshot(seq: int, pos: Vector3, yaw: float, pitch: float, speed: float, dead: bool, crouch: bool) -> void:
+func _apply_snapshot(seq: int, pos: Vector3, yaw: float, pitch: float, speed: float, dead: bool, crouch: bool, slot := 0) -> void:
 	if seq <= _snapshot_seq:
 		return
 	_snapshot_seq = seq
+	_sync_remote_model(slot)
 	if dead != _dead:
 		global_position = pos
 		_set_remote_dead_visual(dead)
 	_rpc_sync_state(pos, yaw, pitch, speed, dead, crouch)
+
+
+func _sync_remote_model(slot: int) -> void:
+	if _remote_rig and slot > 0 and slot < WeaponManagerScript.SLOT_MODELS.size():
+		_remote_rig.set_weapon_model(WeaponManagerScript.SLOT_MODELS[slot])
 
 
 # Internal only. Player nodes belong to their owners, so this cannot be an authority RPC.

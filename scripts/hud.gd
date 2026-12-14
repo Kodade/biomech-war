@@ -6,6 +6,7 @@ extends CanvasLayer
 
 signal resume_requested()
 
+const WorldMarkerProjector := preload("res://scripts/world_marker_projector.gd")
 const ProjectileSmoke := preload("res://scripts/projectile_smoke.gd")
 const MapRegistryScript := preload("res://scripts/map_registry.gd")
 
@@ -1349,17 +1350,8 @@ func _has_enemy_line_of_sight(cam: Camera3D, local_player: Node3D, target: Node3
 	return collider == target
 
 
-## bodycam_post samples the scene at p * (0.93 + 0.034 * |p|²) in centered
-## coordinates. Invert that cubic along the same ray with Newton's method.
 static func _bodycam_marker_position(projected: Vector2, view: Vector2) -> Vector2:
-	var source := projected / view * 2.0 - Vector2.ONE
-	var cubic := 0.034 * source.length_squared()
-	var scale := 1.0
-	# Solve 0.93 * scale + cubic * scale³ = 1 to subpixel precision.
-	for step in range(3):
-		var term := cubic * scale * scale
-		scale -= (scale * (0.93 + term) - 1.0) / (0.93 + 3.0 * term)
-	return (source * scale + Vector2.ONE) * 0.5 * view
+	return WorldMarkerProjector.bodycam_marker_position(projected, view)
 
 
 func _draw_world_indicators() -> void:
@@ -1395,11 +1387,7 @@ func _draw_world_indicators() -> void:
 		var is_boss: bool = _is_boss_target(target_node)
 		var head_offset_y: float = 2.85 if is_boss else 2.28
 		var marker_world: Vector3 = target_node.global_position + Vector3(0.0, head_offset_y, 0.0)
-		if cam.is_position_behind(marker_world):
-			continue
-		var screen_pos: Vector2 = cam.unproject_position(marker_world)
-		if _filter.visible:
-			screen_pos = _bodycam_marker_position(screen_pos, view)
+		var screen_pos := WorldMarkerProjector.project(cam, marker_world, view, _filter.visible)
 		if not screen_rect.has_point(screen_pos):
 			continue
 

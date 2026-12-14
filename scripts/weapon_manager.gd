@@ -70,6 +70,10 @@ var _next_fire := 0.0
 var camera: Node3D
 var owner_player: CharacterBody3D
 
+# Share the slot index with observers without sending strings in every snapshot.
+const SLOT_MODELS := ["", "ar15", "mp5", "pistol_1911", "rpg7", "frag", "flashbang",
+		"shotgun_m870", "sniper_m24", "plasma_rifle", "smoke"]
+
 # Weapon definitions matching docs/DESIGN.md
 var weapons: Dictionary = {
 	1: {
@@ -84,7 +88,7 @@ var weapons: Dictionary = {
 		"reload_time": 1.9,
 		"recoil": 0.018,
 		"unlocked": true,
-		"model_id": "ar15",
+		"model_id": SLOT_MODELS[1],
 		"hip_pos": Vector3(0.24, -0.20, -0.44),
 		"ads_pos": Vector3(0.0, -0.082, -0.28),
 	},
@@ -100,7 +104,7 @@ var weapons: Dictionary = {
 		"reload_time": 1.6,
 		"recoil": 0.012,
 		"unlocked": true,
-		"model_id": "mp5",
+		"model_id": SLOT_MODELS[2],
 		"hip_pos": Vector3(0.23, -0.19, -0.40),
 		"ads_pos": Vector3(0.0, -0.058, -0.26),
 	},
@@ -116,7 +120,7 @@ var weapons: Dictionary = {
 		"reload_time": 1.3,
 		"recoil": 0.024,
 		"unlocked": true,
-		"model_id": "pistol_1911",
+		"model_id": SLOT_MODELS[3],
 		"hip_pos": Vector3(0.22, -0.18, -0.38),
 		"ads_pos": Vector3(0.0, -0.052, -0.32),
 	},
@@ -132,7 +136,7 @@ var weapons: Dictionary = {
 		"reload_time": 2.4,
 		"recoil": 0.06,
 		"unlocked": false,
-		"model_id": "rpg7",
+		"model_id": SLOT_MODELS[4],
 		"hip_pos": Vector3(0.28, -0.21, -0.44),
 		"ads_pos": Vector3(0.058, -0.068, -0.26),
 	},
@@ -148,7 +152,7 @@ var weapons: Dictionary = {
 		"reload_time": 0.4,
 		"recoil": 0.01,
 		"unlocked": true,
-		"model_id": "frag",
+		"model_id": SLOT_MODELS[5],
 		"hip_pos": Vector3(0.24, -0.22, -0.40),
 		"ads_pos": Vector3(0.14, -0.16, -0.34),
 	},
@@ -164,7 +168,7 @@ var weapons: Dictionary = {
 		"reload_time": 0.4,
 		"recoil": 0.01,
 		"unlocked": true,
-		"model_id": "flashbang",
+		"model_id": SLOT_MODELS[6],
 		"hip_pos": Vector3(0.24, -0.22, -0.40),
 		"ads_pos": Vector3(0.14, -0.16, -0.34),
 	},
@@ -183,7 +187,7 @@ var weapons: Dictionary = {
 		"reload_time": 2.2,
 		"recoil": 0.05,
 		"unlocked": true,
-		"model_id": "shotgun_m870",
+		"model_id": SLOT_MODELS[7],
 		"hip_pos": Vector3(0.25, -0.21, -0.46),
 		"ads_pos": Vector3(0.0, -0.074, -0.30),
 	},
@@ -201,7 +205,7 @@ var weapons: Dictionary = {
 		"scoped": true,
 		"hip_spread_deg": 2.5,     # unscoped shots wander; scope in for pinpoint accuracy
 		"unlocked": true,
-		"model_id": "sniper_m24",
+		"model_id": SLOT_MODELS[8],
 		"hip_pos": Vector3(0.25, -0.21, -0.48),
 		"ads_pos": Vector3(0.0, -0.086, -0.30),
 	},
@@ -220,7 +224,7 @@ var weapons: Dictionary = {
 		"heat": 0.0,
 		"overheated": false,
 		"unlocked": false,         # granted with the RPG by the contested Power Crate
-		"model_id": "plasma_rifle",
+		"model_id": SLOT_MODELS[9],
 		"hip_pos": Vector3(0.25, -0.21, -0.45),
 		"ads_pos": Vector3(0.0, -0.078, -0.28),
 	},
@@ -236,7 +240,7 @@ var weapons: Dictionary = {
 		"reload_time": 0.4,
 		"recoil": 0.01,
 		"unlocked": true,
-		"model_id": "smoke",
+		"model_id": SLOT_MODELS[10],
 		"hip_pos": Vector3(0.24, -0.22, -0.40),
 		"ads_pos": Vector3(0.14, -0.16, -0.34),
 	},
@@ -267,7 +271,7 @@ var _ads_pos: Vector3 = Vector3(0.0, -0.082, -0.28)
 var _base_pos: Vector3 = Vector3(0.24, -0.20, -0.44)
 var _recoil_offset: Vector3 = Vector3.ZERO
 var _recoil_rot: Vector3 = Vector3.ZERO
-var _reload_blend: float = 0.0
+var _reload_pose: WeaponModelsScript.ReloadPose
 var _is_scoped: bool = false
 var _plasma_cool_delay: float = 0.0
 var _plasma_heat_shown: int = -1
@@ -434,7 +438,7 @@ func _process(delta: float) -> void:
 		if _muzzle_flash_timer <= 0.0 and _muzzle_light:
 			_muzzle_light.visible = false
 
-	# Smooth ADS interpolation, recoil recovery, and reload tilt animation
+	# Smooth ADS interpolation, recoil recovery, and reload animation
 	var is_ads := Input.is_action_pressed("ads") and not _reloading
 	var target_pos := _ads_pos if is_ads else _hip_pos
 	_base_pos = _base_pos.lerp(target_pos, 1.0 - exp(-delta * 14.0))
@@ -442,14 +446,10 @@ func _process(delta: float) -> void:
 	_recoil_offset = _recoil_offset.lerp(Vector3.ZERO, 1.0 - exp(-delta * 16.0))
 	_recoil_rot = _recoil_rot.lerp(Vector3.ZERO, 1.0 - exp(-delta * 14.0))
 
-	var target_reload := 1.0 if _reloading else 0.0
-	_reload_blend = lerp(_reload_blend, target_reload, 1.0 - exp(-delta * 10.0))
+	if _reloading and _reload_pose:
+		_reload_pose.sample(1.0 - _reload_remaining / float(weapons[current_slot].reload_time))
 
-	# Reload tilts the weapon down-left smoothly while swapping magazines
-	var reload_pos := Vector3(-0.08, -0.11, 0.05) * _reload_blend
-	var reload_rot := Vector3(deg_to_rad(-22.0), deg_to_rad(18.0), deg_to_rad(28.0)) * _reload_blend
-
-	position = _base_pos + reload_pos + _recoil_offset
+	position = _base_pos + _recoil_offset
 	# Local view delta covers both mouse and controller. Only move the model.
 	if is_instance_valid(camera):
 		var view := camera.global_basis
@@ -458,7 +458,7 @@ func _process(delta: float) -> void:
 		# Smooth angular velocity so a constant turn feels the same at any FPS.
 		var target_lag := turn * (0.32 / (12.0 * maxf(delta, 0.00001)))
 		_view_lag = _view_lag.lerp(target_lag, 1.0 - exp(-12.0 * delta)).limit_length(0.065)
-	rotation = reload_rot + _recoil_rot + _view_lag * (0.0 if is_ads else GameConfig.get_camera_shake_scale())
+	rotation = _recoil_rot + _view_lag * (0.0 if is_ads else GameConfig.get_camera_shake_scale())
 
 	# Sniper scope: holding ADS on a "scoped" weapon swaps to the full-screen optic overlay
 	var cur: Dictionary = weapons[current_slot]
@@ -603,6 +603,8 @@ func _handle_reload() -> void:
 # A single countdown cannot deliver a stale timeout after switching away and back.
 func _cancel_reload() -> void:
 	if _reloading:
+		if _reload_pose:
+			_reload_pose.sample(0.0)
 		_reloading = false
 		_reload_remaining = 0.0
 		_emit_state()
@@ -616,8 +618,7 @@ func _finish_reload() -> void:
 	var loaded: int = mini(needed, int(w["reserve"]))
 	w["mag"] = int(w["mag"]) + loaded
 	w["reserve"] = int(w["reserve"]) - loaded
-	_reloading = false
-	_emit_state()
+	_cancel_reload()
 
 
 func _handle_firing() -> void:
@@ -1141,6 +1142,7 @@ func _refresh_viewmodel() -> void:
 	var model_id: String = w["model_id"]
 	var model: Node3D = WeaponModelsScript.build_weapon_model(model_id)
 	_viewmodel_root.add_child(model)
+	_reload_pose = WeaponModelsScript.ReloadPose.new(model)
 	_port = model.find_child("CaseExit", true, false) as Node3D
 	# Player creates FPSleeves just after setup. Keep its scope/death visibility
 	# logic intact by toggling only the two legacy arm children.

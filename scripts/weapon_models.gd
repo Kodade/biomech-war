@@ -121,7 +121,7 @@ static func _build_ar15() -> Node3D:
 	_add_box(root, Vector3(0.048, 0.044, 0.22), Vector3(0.0, 0.014, 0.02), gunmetal, Vector3.ZERO, "UpperReceiver")
 	_add_box(root, Vector3(0.044, 0.042, 0.16), Vector3(0.0, -0.020, 0.03), gunmetal, Vector3.ZERO, "LowerReceiver")
 	_add_box(root, Vector3(0.008, 0.016, 0.065), Vector3(0.025, 0.016, -0.01), steel, Vector3.ZERO, "DustCover")
-	_add_box(root, Vector3(0.032, 0.010, 0.028), Vector3(0.0, 0.034, 0.135), steel, Vector3.ZERO, "ChargingHandle")
+	_add_box(_pivot(root, "Action"), Vector3(0.032, 0.010, 0.028), Vector3(0.0, 0.034, 0.135), steel, Vector3.ZERO, "ChargingHandle")
 
 	# Full-length top Picatinny rail
 	_add_box(root, Vector3(0.024, 0.010, 0.38), Vector3(0.0, 0.040, -0.08), steel, Vector3.ZERO, "TopRail")
@@ -253,9 +253,10 @@ static func _build_pistol_1911() -> Node3D:
 	var tritium := _make_emissive_mat(Color(0.25, 1.0, 0.45), Color(0.18, 1.0, 0.38), 4.8)
 
 	# Brushed-steel slide with rounded crown & recessed ejection port
-	_add_box(root, Vector3(0.032, 0.034, 0.215), Vector3(0.0, 0.022, -0.025), brushed_steel, Vector3.ZERO, "Slide")
-	_add_cylinder(root, 0.0155, 0.0155, 0.215, Vector3(0.0, 0.034, -0.025), brushed_steel, Vector3(-90.0, 0.0, 0.0), 16, "SlideCrown")
-	_add_box(root, Vector3(0.010, 0.012, 0.038), Vector3(0.013, 0.030, -0.015), dark_frame, Vector3.ZERO, "EjectionPort")
+	var action := _pivot(root, "Action")
+	_add_box(action, Vector3(0.032, 0.034, 0.215), Vector3(0.0, 0.022, -0.025), brushed_steel, Vector3.ZERO, "Slide")
+	_add_cylinder(action, 0.0155, 0.0155, 0.215, Vector3(0.0, 0.034, -0.025), brushed_steel, Vector3(-90.0, 0.0, 0.0), 16, "SlideCrown")
+	_add_box(action, Vector3(0.010, 0.012, 0.038), Vector3(0.013, 0.030, -0.015), dark_frame, Vector3.ZERO, "EjectionPort")
 
 	# Barrel tip & dark lower frame
 	_add_cylinder(root, 0.0085, 0.0085, 0.024, Vector3(0.0, 0.024, -0.138), dark_frame, Vector3(-90.0, 0.0, 0.0), 14, "BarrelTip")
@@ -446,10 +447,11 @@ static func _build_shotgun_m870() -> Node3D:
 	_add_box(root, Vector3(0.036, 0.056, 0.026), Vector3(0.0, 0.009, -0.455), chrome, Vector3.ZERO, "TubeClamp")
 
 	# Ribbed tactical pump forend wrapping the underbarrel magazine tube
-	_add_cylinder(root, 0.024, 0.024, 0.19, Vector3(0.0, -0.006, -0.26), gunmetal_dark, Vector3(-90.0, 0.0, 0.0), 16, "PumpForend")
+	var action := _pivot(root, "Action")
+	_add_cylinder(action, 0.024, 0.024, 0.19, Vector3(0.0, -0.006, -0.26), gunmetal_dark, Vector3(-90.0, 0.0, 0.0), 16, "PumpForend")
 	var pump_ribs: Array[float] = [-0.190, -0.218, -0.246, -0.274, -0.302, -0.330]
 	for z_rib: float in pump_ribs:
-		_add_cylinder(root, 0.0265, 0.0265, 0.010, Vector3(0.0, -0.006, z_rib), gunmetal, Vector3(-90.0, 0.0, 0.0), 16)
+		_add_cylinder(action, 0.0265, 0.0265, 0.010, Vector3(0.0, -0.006, z_rib), gunmetal, Vector3(-90.0, 0.0, 0.0), 16)
 
 	# Trigger guard, angled tactical grip, and full shotgun stock with recoil pad
 	_add_box(root, Vector3(0.018, 0.006, 0.055), Vector3(0.0, -0.042, 0.045), gunmetal_dark, Vector3.ZERO, "TriggerGuard")
@@ -510,9 +512,10 @@ static func _build_sniper_m24() -> Node3D:
 	_add_box(root, Vector3(0.032, 0.024, 0.085), Vector3(0.0, -0.032, -0.03), gunmetal, Vector3.ZERO, "InternalMag")
 
 	# Chrome bolt body + protruding right-side tactical bolt handle & knob
-	_add_cylinder(root, 0.011, 0.011, 0.12, Vector3(0.010, 0.024, 0.03), chrome, Vector3(-90.0, 0.0, 0.0), 14, "BoltBody")
-	_add_cylinder(root, 0.005, 0.005, 0.052, Vector3(0.034, 0.016, 0.075), chrome, Vector3(0.0, 0.0, 72.0), 12, "BoltHandle")
-	_add_sphere(root, 0.011, Vector3(0.060, 0.007, 0.075), matte_stock, Vector3.ONE, "BoltKnob")
+	var action := _pivot(root, "Action")
+	_add_cylinder(action, 0.011, 0.011, 0.12, Vector3(0.010, 0.024, 0.03), chrome, Vector3(-90.0, 0.0, 0.0), 14, "BoltBody")
+	_add_cylinder(action, 0.005, 0.005, 0.052, Vector3(0.034, 0.016, 0.075), chrome, Vector3(0.0, 0.0, 72.0), 12, "BoltHandle")
+	_add_sphere(action, 0.011, Vector3(0.060, 0.007, 0.075), matte_stock, Vector3.ONE, "BoltKnob")
 
 	# Long free-floated fluted barrel + slotted tactical muzzle brake
 	_add_cylinder(root, 0.0115, 0.0135, 0.54, Vector3(0.0, 0.020, -0.38), gunmetal, Vector3(-90.0, 0.0, 0.0), 18, "FlutedBarrel")
@@ -854,9 +857,18 @@ static func _case_exit(root: Node3D, pos: Vector3) -> void:
 	root.add_child(port)
 
 
+## Identity pivots preserve the authored mesh coordinates.
+static func _pivot(parent: Node3D, label: String) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.name = label
+	parent.add_child(pivot)
+	return pivot
+
+
 ## Step along an arc so the base and the raised ribs follow the body.
 static func _magazine(root: Node3D, start: Vector3, width: float, depth: float,
 		length: float, bend: float, metal: Material, trim: Material) -> void:
+	var magazine := _pivot(root, "Magazine")
 	var pos := start
 	var step := length / 8.0
 	for i in 8:
@@ -864,12 +876,48 @@ static func _magazine(root: Node3D, start: Vector3, width: float, depth: float,
 		var rot := Vector3(rad_to_deg(angle), 0, 0)
 		var down := Vector3.DOWN.rotated(Vector3.RIGHT, angle)
 		var center := pos + down * step * 0.5
-		_add_box(root, Vector3(width, step + 0.005, depth), center, metal, rot)
+		_add_box(magazine, Vector3(width, step + 0.005, depth), center, metal, rot)
 		for side in [-1, 1]:
 			var offset := Vector3(0, 0, side * depth * 0.29).rotated(Vector3.RIGHT, angle)
-			_add_box(root, Vector3(width + 0.003, step + 0.003, 0.004), center + offset, trim, rot)
+			_add_box(magazine, Vector3(width + 0.003, step + 0.003, 0.004), center + offset, trim, rot)
 		pos += down * step
-	_add_box(root, Vector3(width + 0.004, 0.012, depth + 0.004), pos, trim, Vector3(rad_to_deg(bend), 0, 0))
+	_add_box(magazine, Vector3(width + 0.004, 0.012, depth + 0.004), pos, trim, Vector3(rad_to_deg(bend), 0, 0))
+
+
+## Sample from the original transforms so interrupted animations never accumulate drift.
+class ReloadPose:
+	var model: Node3D
+	var rest: Transform3D
+	var hand: Node3D
+	var hand_rest: Vector3
+	var magazine: Node3D
+	var action: Node3D
+
+	func _init(root: Node3D) -> void:
+		model = root
+		rest = root.transform
+		hand = root.get_node_or_null("Gloves/Left")
+		if hand:
+			hand_rest = hand.position
+		magazine = root.get_node_or_null("Magazine")
+		action = root.get_node_or_null("Action")
+
+	func sample(t: float) -> void:
+		var lift := smoothstep(0.0, 0.2, t) - smoothstep(0.8, 1.0, t)
+		var reach := smoothstep(0.04, 0.24, t) - smoothstep(0.6, 0.76, t)
+		var dip := smoothstep(0.24, 0.41, t) - smoothstep(0.44, 0.61, t)
+		var kick := smoothstep(0.68, 0.76, t) - smoothstep(0.76, 0.86, t)
+		model.transform = rest
+		model.position += Vector3(-0.08, -0.04, 0.05) * lift
+		model.rotate_object_local(Vector3.BACK, lift * 0.45)
+		var offset := Vector3(-0.035, -0.19, 0.02) * dip
+		if magazine:
+			magazine.position = offset
+		if action:
+			action.position = Vector3.BACK * 0.055 * kick
+		if hand:
+			hand.position = hand_rest.lerp(Vector3(0, -0.105, -0.04), reach) + offset
+			hand.position += Vector3.BACK * 0.055 * kick
 
 
 ## Each hand lives in its grip's coordinate system. Roll the support hand
