@@ -2,7 +2,7 @@ extends Node3D
 ## Sub-Level Bio-Vault (Underground Lab) — v0.1.4A arena map for BioMech War.
 ##
 ## A claustrophobic ~48m x 48m underground cybernetics research bunker:
-## - Low concrete ceiling (4.5m), dark server racks and cold blue strip lights
+## - Low service ceiling (4.5m), chilled server racks and suspended lighting
 ## - Glowing cyan cryogenic tubes (#8CD9FF) in the south Cryo Lab
 ## - Flickering crimson emergency lights (#FF2A1F)
 ## - West & east maintenance corridors flanking the whole vault
@@ -28,6 +28,11 @@ extends Node3D
 
 const Lab = preload("res://scripts/server_lab/room.gd")
 const LabLayout = preload("res://scripts/server_lab/layout.gd")
+const Kit = preload("res://scripts/vault/kit.gd")
+const Chamber = preload("res://scripts/vault/containment.gd")
+const Cryo = preload("res://scripts/vault/cryo.gd")
+const Transfer = preload("res://scripts/vault/hall.gd")
+const Service = preload("res://scripts/vault/service.gd")
 const PBR = preload("res://scripts/pbr_materials.gd")
 
 const ArenaSessionScript := preload("res://scripts/arena_session.gd")
@@ -48,26 +53,15 @@ const DIVIDER_Z: float = 9.0
 const CHAMBER_HALF: float = 6.0
 const FALL_RESCUE_Y: float = -10.0
 
-const CYAN := Color(0.549, 0.851, 1.0)     # #8CD9FF cryo glow
-const CRIMSON := Color(1.0, 0.165, 0.12)   # #FF2A1F emergency red
-const COLD_BLUE := Color(0.549, 0.722, 1.0) # #8CB8FF strip lights
+const CRIMSON := Color(1.0, 0.165, 0.12)
+var _floor_mat: Material
+var _concrete_mat: Material
+var _ceiling_mat: Material
+var _chamber: Kit
 
-# --- Materials ---
-var _floor_mat: StandardMaterial3D
-var _concrete_mat: StandardMaterial3D
-var _steel_mat: StandardMaterial3D
-var _rack_mat: StandardMaterial3D
-var _pipe_mat: StandardMaterial3D
-var _glass_mat: StandardMaterial3D
-var _cyan_glow_mat: StandardMaterial3D
-var _strip_mat: StandardMaterial3D
-var _red_trim_mat: StandardMaterial3D
-var _led_mat: StandardMaterial3D
 
 ## Flickering emergency lights: each entry is [OmniLight3D, StandardMaterial3D, phase, base_energy].
 var _emergency_lights: Array = []
-## Slowly pulsing cryo tube lights: each entry is [OmniLight3D, phase].
-var _cryo_lights: Array = []
 var _time: float = 0.0
 
 ## Safe, ground-level player spawn spots (10 distinct points clear of racks, cryo tubes,
@@ -88,16 +82,20 @@ var _player_spawn_points: Array[Vector3] = [
 
 func _ready() -> void:
 	_session = ArenaSessionScript.attach(self, _player_spawn_points)
-	_init_materials()
+	# Share the same collision builders on all peers, with visuals only on clients.
+	if DisplayServer.get_name() != "headless" and not OS.has_feature("dedicated_server"):
+		_chamber = Chamber.new()
+		_floor_mat = _chamber.surface(Kit.FLOOR)
+		_concrete_mat = _chamber.surface(Kit.PLASTER)
+		_ceiling_mat = _chamber.surface(Kit.STEEL)
 	_build_atmosphere()
 	_build_shell()
 	_build_interior_walls()
 	_build_server_lab()
-	_build_cryo_lab()
-	_build_containment_chamber()
-	_build_corridor_details()
-	_build_emergency_lights()
-	_build_landmark_cues()
+	_build_tubes_and_cover()
+	if _chamber != null:
+		_build_interiors()
+		_build_emergency_lights()
 	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
 
 
@@ -125,11 +123,6 @@ func _process(delta: float) -> void:
 		light.light_energy = base * pulse * cut
 		mat.emission_energy_multiplier = lerpf(0.6, 5.0, pulse) * cut
 
-	# Cryo tubes breathe gently.
-	for entry in _cryo_lights:
-		var cryo: OmniLight3D = entry[0]
-		cryo.light_energy = 1.3 + 0.35 * sin(_time * 1.3 + float(entry[1]))
-
 
 ## Safety net: if a player or bot ever ends up below the floor, put it back on a spawn point.
 func _physics_process(_delta: float) -> void:
@@ -138,41 +131,8 @@ func _physics_process(_delta: float) -> void:
 
 
 # =========================================================================
-#  MATERIALS & ATMOSPHERE
+#  ATMOSPHERE
 # =========================================================================
-
-func _init_materials() -> void:
-	# Slightly lifted floor/wall/rack values so dark character silhouettes read crisply underground.
-	_floor_mat = PBR.surface("concrete", Color(0.13, 0.15, 0.18).lightened(0.19), 0.18, 0.88)
-	_concrete_mat = PBR.surface("concrete", Color(0.22, 0.25, 0.29).lightened(0.19), 0.0, 0.90)
-	_steel_mat = PBR.surface("trim", Color(0.21, 0.24, 0.29).lightened(0.19), 0.78, 0.36)
-	_rack_mat = PBR.surface("grate", Color(0.11, 0.125, 0.155).lightened(0.19), 0.65, 0.42)
-	_pipe_mat = PBR.surface("trim", Color(0.17, 0.20, 0.24).lightened(0.19), 0.82, 0.40)
-
-	_glass_mat = StandardMaterial3D.new()
-	_glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_glass_mat.albedo_color = Color(CYAN.r, CYAN.g, CYAN.b, 0.22)
-	_glass_mat.emission_enabled = true
-	_glass_mat.emission = CYAN
-	_glass_mat.emission_energy_multiplier = 0.9
-	_glass_mat.roughness = 0.05
-	_glass_mat.metallic = 0.2
-
-	_cyan_glow_mat = _make_emissive(CYAN, 3.5)
-	_strip_mat = _make_emissive(COLD_BLUE, 2.2)
-	_red_trim_mat = _make_emissive(CRIMSON, 2.5)
-	_led_mat = _make_emissive(Color(0.4, 0.95, 0.85), 2.8)
-
-
-func _make_emissive(color: Color, energy: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = color
-	mat.emission_enabled = true
-	mat.emission = color
-	mat.emission_energy_multiplier = energy
-	return mat
-
 
 func _build_atmosphere() -> void:
 	var quality: String = _session.get_atmosphere_quality()
@@ -220,7 +180,7 @@ func _build_atmosphere() -> void:
 	key_light.light_color = Color(0.60, 0.80, 1.0)
 	key_light.light_energy = 1.4
 	key_light.shadow_enabled = false
-	key_light.light_cull_mask &= ~LabLayout.NORTH_LAYER
+	key_light.light_cull_mask &= ~(LabLayout.NORTH_LAYER | Kit.VAULT_LAYER)
 	key_light.rotation_degrees = Vector3(-60, 25, 0)
 	add_child(key_light)
 
@@ -229,7 +189,7 @@ func _build_atmosphere() -> void:
 	rim.light_color = Color(0.45, 0.72, 0.94)
 	rim.light_energy = 0.36
 	rim.shadow_enabled = false
-	rim.light_cull_mask &= ~LabLayout.NORTH_LAYER
+	rim.light_cull_mask &= ~(LabLayout.NORTH_LAYER | Kit.VAULT_LAYER)
 	rim.rotation_degrees = Vector3(-30, -155, 0)
 	add_child(rim)
 
@@ -241,32 +201,13 @@ func _build_atmosphere() -> void:
 func _build_shell() -> void:
 	var size: float = HALF_SIZE * 2.0
 	_add_block(Vector3(0, -0.5, 0), Vector3(size, 1, size), _floor_mat)
-	_add_block(Vector3(0, CEILING_Y + 0.25, 0), Vector3(size, 0.5, size), _concrete_mat)
+	_add_block(Vector3(0, CEILING_Y + 0.25, 0), Vector3(size, 0.5, size), _ceiling_mat)
 
-	for side in [-1, 1]:
-		_add_visual_box(Vector3(0, 0.21, side * (HALF_SIZE - 0.42)), Vector3(size, 0.42, 0.12), _steel_mat)
-		_add_visual_box(Vector3(side * (HALF_SIZE - 0.42), 0.21, 0), Vector3(0.12, 0.42, size), _steel_mat)
 	var h: float = CEILING_Y
 	_add_block(Vector3(0, h * 0.5, -HALF_SIZE), Vector3(size, h, 0.8), _concrete_mat)
 	_add_block(Vector3(0, h * 0.5, HALF_SIZE), Vector3(size, h, 0.8), _concrete_mat)
 	_add_block(Vector3(-HALF_SIZE, h * 0.5, 0), Vector3(0.8, h, size), _concrete_mat)
 	_add_block(Vector3(HALF_SIZE, h * 0.5, 0), Vector3(0.8, h, size), _concrete_mat)
-
-	# Cold blue ceiling strip lights (visual) with a few real lights for readability.
-	for x in [-21.0, -9.0, 0.0, 9.0, 21.0]:
-		# The north lab has independent light fittings beyond the divider.
-		var end := 20.0 if absf(x) > CORRIDOR_WALL_X else DIVIDER_Z
-		_add_visual_box(Vector3(x, CEILING_Y - 0.03, (end - 20.0) * 0.5), Vector3(0.25, 0.05, end + 20.0), _strip_mat)
-	for p in [Vector3(0, 0, -16), Vector3(-12, 0, 0), Vector3(12, 0, 0),
-			Vector3(-21, 0, 12), Vector3(-21, 0, -12), Vector3(21, 0, 12), Vector3(21, 0, -12)]:
-		var lp: Vector3 = p
-		var strip_light := OmniLight3D.new()
-		strip_light.light_color = COLD_BLUE
-		strip_light.light_energy = 1.6
-		strip_light.shadow_enabled = lp.x == 0.0 and _session.get_atmosphere_quality() == "high"
-		strip_light.omni_range = 9.0
-		strip_light.position = Vector3(lp.x, CEILING_Y - 0.4, lp.z)
-		add_child(strip_light)
 
 
 # =========================================================================
@@ -321,16 +262,14 @@ func _add_wall_along_z(x: float, z_from: float, z_to: float, door_centers: Array
 			Vector3(WALL_THICKNESS, CEILING_Y, z_to - cursor), _concrete_mat)
 
 
-## Concrete lintel above a doorway plus a thin crimson warning strip.
+## Solid lintel. Each room supplies the visible frame and local signage.
 func _add_door_frame(center: Vector3, wall_along_x: bool) -> void:
 	var lintel_h: float = CEILING_Y - DOOR_HEIGHT
 	var lintel_y: float = DOOR_HEIGHT + lintel_h * 0.5
 	if wall_along_x:
 		_add_block(Vector3(center.x, lintel_y, center.z), Vector3(DOOR_WIDTH, lintel_h, WALL_THICKNESS), _concrete_mat)
-		_add_visual_box(Vector3(center.x, DOOR_HEIGHT - 0.05, center.z), Vector3(DOOR_WIDTH, 0.08, WALL_THICKNESS + 0.04), _red_trim_mat)
 	else:
 		_add_block(Vector3(center.x, lintel_y, center.z), Vector3(WALL_THICKNESS, lintel_h, DOOR_WIDTH), _concrete_mat)
-		_add_visual_box(Vector3(center.x, DOOR_HEIGHT - 0.05, center.z), Vector3(WALL_THICKNESS + 0.04, 0.08, DOOR_WIDTH), _red_trim_mat)
 
 
 # =========================================================================
@@ -340,8 +279,8 @@ func _add_door_frame(center: Vector3, wall_along_x: bool) -> void:
 func _build_server_lab() -> void:
 	# Keep the same six gameplay colliders on clients and headless servers.
 	for center: Vector3 in LabLayout.RACKS:
-		_add_block(center + Vector3.UP * 1.2, LabLayout.BANK_SIZE, null)
-	if DisplayServer.get_name() != "headless" and not OS.has_feature("dedicated_server"):
+		_add_block(center + Vector3.UP * 1.2, LabLayout.BANK_SIZE, null, "metal")
+	if _chamber != null:
 		var room := Lab.new()
 		room.name = "NorthServerLab"
 		add_child(room)
@@ -349,128 +288,45 @@ func _build_server_lab() -> void:
 
 
 # =========================================================================
-#  SOUTH CRYO LAB
+#  CRYO VESSELS AND HALL COVER
 # =========================================================================
 
-func _build_cryo_lab() -> void:
-	var tubes := [
-		Vector3(-12, 0, -13), Vector3(-12, 0, -19),
-		Vector3(12, 0, -13), Vector3(12, 0, -19),
-		Vector3(-5, 0, -16), Vector3(5, 0, -16),
-	]
-	for i in tubes.size():
-		_add_cryo_tube(tubes[i] as Vector3, float(i) * 1.1)
+func _build_tubes_and_cover() -> void:
+	for base: Vector3 in Cryo.VESSELS:
+		var body := StaticBody3D.new()
+		body.set_meta("audio_surface", "metal")
+		body.position = base + Vector3(0, 1.85, 0)
+		var col := CollisionShape3D.new()
+		var shape := CylinderShape3D.new()
+		shape.radius = 0.85
+		shape.height = 3.7
+		col.shape = shape
+		body.add_child(col)
+		add_child(body)
 
-
-## One cryogenic tube: steel base & cap, glowing cyan glass cylinder, dark specimen silhouette.
-func _add_cryo_tube(base: Vector3, phase: float) -> void:
-	var tube_h: float = 3.0
-	# Solid collision for the whole tube (players and bullets stop at the glass).
-	var body := StaticBody3D.new()
-	body.set_meta("audio_surface", "metal")
-	body.position = base + Vector3(0, 1.85, 0)
-	var col := CollisionShape3D.new()
-	var shape := CylinderShape3D.new()
-	shape.radius = 0.85
-	shape.height = 3.7
-	col.shape = shape
-	body.add_child(col)
-	add_child(body)
-
-	_add_visual_cylinder(base + Vector3(0, 0.2, 0), 0.95, 0.4, _steel_mat)            # base
-	_add_visual_cylinder(base + Vector3(0, 0.4 + tube_h + 0.15, 0), 0.95, 0.3, _steel_mat) # cap
-	_add_visual_cylinder(base + Vector3(0, 0.4 + tube_h * 0.5, 0), 0.75, tube_h, _glass_mat)
-	_add_visual_cylinder(base + Vector3(0, 0.42, 0), 0.7, 0.04, _cyan_glow_mat)        # glowing floor of the tube
-
-	# Floating specimen (dark endoskeleton silhouette).
-	var specimen := MeshInstance3D.new()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.28
-	capsule.height = 1.7
-	specimen.mesh = capsule
-	specimen.material_override = _rack_mat
-	specimen.position = base + Vector3(0, 1.95, 0)
-	add_child(specimen)
-
-	var glow := OmniLight3D.new()
-	glow.light_color = CYAN
-	glow.light_energy = 1.3
-	glow.omni_range = 5.5
-	glow.position = base + Vector3(0, 2.0, 0)
-	add_child(glow)
-	_cryo_lights.append([glow, phase])
-
-
-# =========================================================================
-#  CENTRAL CONTAINMENT CHAMBER
-# =========================================================================
-
-func _build_containment_chamber() -> void:
-	# Glowing floor ring around the RPG spawn.
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 1.6
-	torus.outer_radius = 1.85
-	ring.mesh = torus
-	ring.material_override = _cyan_glow_mat
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ring.position = Vector3(0, 0.03, 0)
-	add_child(ring)
-
-	# Containment emitter hanging from the ceiling (visual only, above head height).
-	_add_visual_cylinder(Vector3(0, CEILING_Y - 0.45, 0), 1.5, 0.9, _steel_mat)
-	_add_visual_cylinder(Vector3(0, CEILING_Y - 0.95, 0), 1.2, 0.1, _cyan_glow_mat)
-
-	# Cyan trim along the chamber's inner wall bases.
-	var inner: float = CHAMBER_HALF - WALL_THICKNESS * 0.5 - 0.02
-	for side in [-1.0, 1.0]:
-		_add_visual_box(Vector3(0, 0.08, inner * side), Vector3(CHAMBER_HALF * 2.0 - 1.0, 0.06, 0.04), _cyan_glow_mat)
-		_add_visual_box(Vector3(inner * side, 0.08, 0), Vector3(0.04, 0.06, CHAMBER_HALF * 2.0 - 1.0), _cyan_glow_mat)
-
-	var core_light := OmniLight3D.new()
-	core_light.light_color = CYAN
-	core_light.light_energy = 2.2
-	core_light.omni_range = 8.0
-	core_light.position = Vector3(0, 2.6, 0)
-	add_child(core_light)
-
-
-# =========================================================================
-#  MAINTENANCE CORRIDORS & HALL DETAILS
-# =========================================================================
-
-func _build_corridor_details() -> void:
-	# Pipes running the full length of both corridors, along the outer walls (visual only).
-	for side in [-1.0, 1.0]:
-		var x: float = (HALF_SIZE - 0.7) * side
-		for k in range(3):
-			var pipe := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.12 + 0.04 * float(k)
-			cyl.bottom_radius = cyl.top_radius
-			cyl.height = HALF_SIZE * 2.0 - 1.0
-			pipe.mesh = cyl
-			pipe.material_override = _pipe_mat
-			pipe.rotation_degrees = Vector3(90, 0, 0)
-			pipe.position = Vector3(x, 3.2 + 0.35 * float(k), 0)
-			add_child(pipe)
-
-		# Suspended return vents and indicator lamps beside each pipe run.
-		for z in [-16, -6, 6, 16]:
-			var vent := Vector3(x - side * 0.85, CEILING_Y - 0.14, z)
-			_add_visual_box(vent, Vector3(1.18, 0.28, 2.4), _steel_mat)
-			_add_visual_box(vent + Vector3.DOWN * 0.15, Vector3(1, 0.04, 2.12), _rack_mat)
-			_add_visual_box(vent + Vector3(-side * 0.59, 0, 0), Vector3(0.04, 0.07, 0.48), _led_mat)
-			_add_visual_box(Vector3(x, 3.72, z), Vector3(0.45, 1.56, 0.10), _steel_mat)
-
-	# Supply crates in the hall corners (cover that stays off every bot route).
-	for p in [Vector3(-14, 0, 5), Vector3(14, 0, -5), Vector3(-14, 0, -5), Vector3(14, 0, 5)]:
-		var c: Vector3 = p
-		_add_block(c + Vector3(0, 0.6, 0), Vector3(1.2, 1.2, 1.2), _steel_mat)
+	for center: Vector3 in Transfer.CRATES:
+		_add_block(center + Vector3.UP * 0.6, Vector3(1.2, 1.2, 1.2), null, "metal")
 
 	# Collapsed ceiling debris at the corridor dead-ends (visual + cover, off the patrol line).
 	_add_prop_block(Vector3(-22.6, 0.45, -22.4), Vector3(1.6, 0.9, 1.4), Vector3(0, 23, 8), _concrete_mat)
 	_add_prop_block(Vector3(22.6, 0.45, 22.4), Vector3(1.6, 0.9, 1.4), Vector3(0, -31, -6), _concrete_mat)
+
+
+func _build_interiors() -> void:
+	_add_room(_chamber, "Containment")
+	_add_room(Cryo.new(), "CryoLab")
+	_add_room(Transfer.new(), "TransferHall")
+	for side in [-1, 1]:
+		var run := Service.new()
+		run.side = side
+		_add_room(run, "WestRun" if side < 0 else "EastRun")
+
+
+func _add_room(room: Kit, title: String) -> void:
+	room.name = title
+	room.quality = _session.get_atmosphere_quality()
+	add_child(room)
+	room.build()
 
 
 func _build_emergency_lights() -> void:
@@ -510,66 +366,17 @@ func _add_emergency_light(pos: Vector3, phase: float, energy: float) -> void:
 
 
 # =========================================================================
-#  DESIGN #7A: VISUAL LANDMARK CUES (NO COLLISION CHANGES)
-# =========================================================================
-
-## Zone color-coded floor guide lines and wall signage so players immediately
-## orient inside the underground bunker:
-## - North Server Lab: drains and return-wall stencil in server_lab/room.gd
-## - South Cryo Lab: ice-cyan guide stripe & wall stencil
-## - West & East Maintenance Corridors: warm amber guide lines & corridor labels
-## - Central Containment Chamber: "CONTAINMENT // RPG" markers above all 4 doors
-func _build_landmark_cues() -> void:
-	var corridor_amber := Color(1.0, 0.66, 0.18)
-
-	var amber_mat := _make_emissive(corridor_amber, 2.0)
-
-	# South Cryo Lab floor guide stripe + back-wall stencil
-	_add_visual_box(Vector3(0, 0.015, -20.5), Vector3(26.0, 0.02, 0.16), _cyan_glow_mat)
-	_add_landmark_sign(Vector3(0, 3.35, -HALF_SIZE + 0.45), Vector3(0, 0, 0), "SOUTH // CRYO LAB", CYAN)
-
-	# West & East Maintenance Corridor amber floor guide strips & wall callouts
-	for side: float in [-1.0, 1.0]:
-		var cx: float = 21.0 * side
-		_add_visual_box(Vector3(cx, 0.015, 0), Vector3(0.16, 0.02, 42.0), amber_mat)
-		var lbl: String = "EAST CORRIDOR" if side > 0.0 else "WEST CORRIDOR"
-		var yaw: float = -90.0 if side > 0.0 else 90.0
-		_add_landmark_sign(Vector3((HALF_SIZE - 0.45) * side, 3.35, 0.0), Vector3(0, yaw, 0), lbl, corridor_amber)
-
-	# Central Containment Chamber doorway headers (outer faces of all 4 entrances)
-	var door_face: float = CHAMBER_HALF + WALL_THICKNESS * 0.5 + 0.04
-	_add_landmark_sign(Vector3(0, 3.45, door_face), Vector3(0, 0, 0), "CONTAINMENT // RPG", CYAN)
-	_add_landmark_sign(Vector3(0, 3.45, -door_face), Vector3(0, 180, 0), "CONTAINMENT // RPG", CYAN)
-	_add_landmark_sign(Vector3(door_face, 3.45, 0), Vector3(0, 90, 0), "CONTAINMENT // RPG", CYAN)
-	_add_landmark_sign(Vector3(-door_face, 3.45, 0), Vector3(0, -90, 0), "CONTAINMENT // RPG", CYAN)
-
-
-func _add_landmark_sign(pos: Vector3, rot_deg: Vector3, text: String, color: Color) -> void:
-	var lbl := Label3D.new()
-	lbl.text = text
-	lbl.position = pos
-	lbl.rotation_degrees = rot_deg
-	lbl.font_size = 44
-	lbl.pixel_size = 0.0095
-	lbl.outline_size = 8
-	lbl.modulate = color
-	lbl.shaded = false
-	lbl.double_sided = false
-	add_child(lbl)
-
-
-# =========================================================================
 #  GEOMETRY HELPERS
 # =========================================================================
 
-func _add_block(pos: Vector3, size: Vector3, mat: Material) -> void:
-	_add_prop_block(pos, size, Vector3.ZERO, mat)
+func _add_block(pos: Vector3, size: Vector3, mat: Material, sound := "concrete") -> void:
+	_add_prop_block(pos, size, Vector3.ZERO, mat, sound)
 
 
 ## Solid (optionally rotated) box: StaticBody3D so bullets & players collide with it.
-func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Material) -> void:
+func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Material, sound := "concrete") -> void:
 	var body := StaticBody3D.new()
-	body.set_meta("audio_surface", "concrete" if mat in [_floor_mat, _concrete_mat] else "metal")
+	body.set_meta("audio_surface", sound)
 	body.position = pos
 	body.rotation_degrees = rot_deg
 	var col := CollisionShape3D.new()
@@ -578,7 +385,7 @@ func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Materia
 	col.shape = box_shape
 	body.add_child(col)
 	if mat == null:
-		# Server banks have a separate, batched visual shell.
+		# Headless hosts only need shapes. Banks and crates have batched shells.
 		add_child(body)
 		return
 
@@ -587,32 +394,9 @@ func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Materia
 	box_mesh.size = size
 	mesh.mesh = box_mesh
 	mesh.material_override = mat
+	mesh.layers = Kit.VAULT_LAYER
 	body.add_child(mesh)
 	add_child(body)
-
-
-func _add_visual_box(pos: Vector3, size: Vector3, mat: Material) -> void:
-	var mesh := MeshInstance3D.new()
-	var box_mesh := BoxMesh.new()
-	box_mesh.size = size
-	mesh.mesh = box_mesh
-	mesh.material_override = mat
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mesh.position = pos
-	add_child(mesh)
-
-
-func _add_visual_cylinder(pos: Vector3, radius: float, height: float, mat: Material) -> void:
-	var mesh := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = height
-	mesh.mesh = cyl
-	mesh.material_override = mat
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mesh.position = pos
-	add_child(mesh)
 
 
 # =========================================================================

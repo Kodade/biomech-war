@@ -225,6 +225,7 @@ func _test_arenas() -> void:
 
 		if map_id == "bio_vault":
 			_check_server_lab(arena)
+			_check_vault_rooms(arena)
 		arena.queue_free()
 		current_scene = null
 		await _wait_frames(3)
@@ -252,3 +253,45 @@ func _check_server_lab(arena: Node) -> void:
 		_check(not arena.has_node("NorthServerLab"), "headless arena skips room rendering")
 	var atlas := load("res://assets/textures/server_lab_bounce.png") as Texture2D
 	_check(atlas != null and atlas.get_size() == Vector2(72, 120), "four 72 x 30 bounce slices load")
+
+
+func _check_vault_rooms(arena: Node) -> void:
+	var tubes := [Vector3(-12, 1.85, -13), Vector3(-12, 1.85, -19),
+		Vector3(12, 1.85, -13), Vector3(12, 1.85, -19),
+		Vector3(-5, 1.85, -16), Vector3(5, 1.85, -16)]
+	var crates := [Vector3(-14, 0.6, 5), Vector3(14, 0.6, -5),
+		Vector3(-14, 0.6, -5), Vector3(14, 0.6, 5)]
+	var count := 0
+	for body in arena.get_children():
+		if not body is StaticBody3D:
+			continue
+		for col in body.get_children():
+			if not col is CollisionShape3D or col.disabled:
+				continue
+			count += 1
+			if body.get_meta("audio_surface", "") != "metal":
+				continue
+			if col.shape is CylinderShape3D and is_equal_approx(col.shape.radius, 0.85) and is_equal_approx(col.shape.height, 3.7):
+				tubes.erase(col.global_position)
+			if col.shape is BoxShape3D and col.shape.size == Vector3(1.2, 1.2, 1.2):
+				crates.erase(col.global_position)
+	_check(count == 64 and tubes.is_empty() and crates.is_empty(), "Bio-Vault keeps all tubes and supply crates")
+	_check(arena.has_method("_physics_process"), "Bio-Vault still checks for fallen players")
+	var atlas := load("res://assets/textures/vault_bounce.png") as Texture2D
+	_check(atlas != null and atlas.get_size() == Vector2(96, 384), "four 96 x 96 vault bounce slices load")
+	if DisplayServer.get_name() != "headless":
+		return
+	for key in ["Containment", "CryoLab", "TransferHall", "WestRun", "EastRun"]:
+		_check(not arena.has_node(key), "%s skips headless rendering" % key)
+	# CI otherwise never runs the procedural visual builders. Build isolated rooms
+	# and check they don't introduce any extra collision volumes on a client.
+	for key in ["containment", "cryo", "hall", "service", "service_west"]:
+		var source: String = "service" if key == "service_west" else key
+		var room: Node3D = load("res://scripts/vault/%s.gd" % source).new()
+		if key == "service_west":
+			room.set("side", -1)
+		root.add_child(room)
+		room.call("build")
+		_check(room.find_children("*", "CollisionObject3D", true, false).is_empty(), "%s is visual only" % key)
+		_check(not room.find_children("*", "MultiMeshInstance3D", true, false).is_empty(), "%s batches load" % key)
+		room.free()

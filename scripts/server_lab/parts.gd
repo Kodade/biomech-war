@@ -6,6 +6,9 @@ const FontFace = preload("res://assets/fonts/chakra-petch-latin-700-normal.woff2
 enum { STEEL, FLOOR, PLASTER, GRILLE, RUBBER, LAMP, INDICATOR }
 var _materials: Array[Material] = []
 var _batches := {}
+# Place a run of parts relative to one doorway, vessel or machine.
+var frame := Transform3D.IDENTITY
+var render_layer := Layout.NORTH_LAYER
 
 
 func _init() -> void:
@@ -48,7 +51,7 @@ func _part(kind: int, round_part: bool, placement: Transform3D, color: Color) ->
 	var key := Vector2i(kind, int(round_part))
 	if not _batches.has(key):
 		_batches[key] = []
-	_batches[key].append([placement, color.srgb_to_linear()])
+	_batches[key].append([frame * placement, color.srgb_to_linear()])
 
 
 func finish() -> void:
@@ -73,7 +76,7 @@ func finish() -> void:
 			batch.set_instance_transform(i, entries[i][0])
 			batch.set_instance_color(i, entries[i][1])
 		var group := MultiMeshInstance3D.new()
-		group.layers = Layout.NORTH_LAYER
+		group.layers = render_layer
 		group.multimesh = batch
 		if key.x in [LAMP, INDICATOR, GRILLE]:
 			group.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -91,7 +94,6 @@ func stencil(pos: Vector3, caption: String, height: float, color: Color, yaw := 
 	label.modulate = color
 	label.shaded = true
 	label.double_sided = false
-	label.layers = Layout.NORTH_LAYER
-	label.position = pos
-	label.rotation.y = yaw
+	label.layers = render_layer
+	label.transform = frame * Transform3D(Basis(Vector3.UP, yaw), pos)
 	add_child(label)
