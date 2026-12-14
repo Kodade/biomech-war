@@ -85,6 +85,7 @@ func _run() -> void:
 	var gc: Node = root.get_node("GameConfig")
 	var original_mode: String = str(gc.get("game_mode"))
 
+	_test_graphics_defaults()
 	await _test_menu(gc)
 	await _test_bodycam_hud(gc)
 	gc.set("game_mode", original_mode)
@@ -99,6 +100,24 @@ func _run() -> void:
 # ---------------------------------------------------------------------------
 # Start Menu
 # ---------------------------------------------------------------------------
+
+func _test_graphics_defaults() -> void:
+	var graphics := preload("res://scripts/graphics_settings.gd").new()
+	var cfg := ConfigFile.new()
+	graphics.select_preset(0)
+	graphics.read_config(cfg)
+	_check(graphics.scale_percent == 100 and graphics.msaa == Viewport.MSAA_4X
+			and not graphics.show_fps, "legacy profile keeps the native graphics defaults")
+	cfg.set_value("graphics", "scale_percent", -3)
+	cfg.set_value("graphics", "msaa", 213)
+	cfg.set_value("graphics", "show_fps", "invalid")
+	graphics.read_config(cfg)
+	_check(graphics.scale_percent == graphics.MIN_SCALE and graphics.msaa == Viewport.MSAA_4X
+			and not graphics.show_fps, "corrupt graphics settings fall back safely")
+	cfg.set_value("graphics", "scale_percent", 200)
+	graphics.read_config(cfg)
+	_check(graphics.scale_percent == 100, "render scale cannot exceed native")
+
 
 func _test_menu(gc: Node) -> void:
 	print("\n[Menu] Start Menu at %dx%d" % [VIEW_SIZE.x, VIEW_SIZE.y])
@@ -147,7 +166,30 @@ func _test_menu(gc: Node) -> void:
 	toggle.button_pressed = not previous
 	_check(gc.get("bodycam_filter") != previous, "Settings updates the filter preference")
 	toggle.button_pressed = previous
+
+	var graphics = gc.get("graphics")
+	var panel = menu.find_child("GraphicsPanel", true, false)
+	_check(_fits(panel, bounds), "graphics controls and preview fit in Settings")
+	for i in 3:
+		panel.preset.item_selected.emit(i)
+		_check(graphics.preset_index() == i and graphics.scale_percent == [50, 67, 100][i]
+				and graphics.msaa == [1, 1, 2][i], "preset %d sets scale and MSAA" % i)
+	root.size = Vector2i(1920, 1200)
+	await _wait_frames(2)
+	_check(panel._resolution.text.contains("HUD  1920 × 1080"), "resize counts backing pixels once and excludes bars")
+	root.size = VIEW_SIZE
+	await _wait_frames(2)
+	panel.samples.item_selected.emit(0)
+	panel.fps.button_pressed = true
+	panel.scale_slider.value = 58
+	_check(graphics.preset_index() == -1 and panel.preset.text == "Custom", "manual settings show Custom")
+	# Close immediately, before the scale debounce timer can run.
 	menu.call("_close_settings")
+	graphics.select_preset(2)
+	graphics.show_fps = false
+	root.get_node("ProfileManager").call("load_profile")
+	_check(graphics.scale_percent == 58 and graphics.msaa == 0 and graphics.show_fps,
+			"custom scale, MSAA and FPS survive a profile reload")
 	menu.queue_free()
 	current_scene = null
 	await _wait_frames(2)
@@ -177,6 +219,23 @@ func _test_bodycam_hud(gc: Node) -> void:
 		for enabled in [false, true]:
 			hud.call("_set_bodycam", enabled)
 			_check(effect.visible == enabled and clock.visible == enabled, "filter and OSD toggle together")
+		hud.call("show_pause_menu", true)
+		await _wait_frames(2)
+		var panel = hud.find_child("GraphicsPanel", true, false)
+		_check(_fits(hud.get("_pause_panel"), root.get_visible_rect()), "pause controls fit in %s" % mode)
+		_check(panel.scale_slider.value == 58 and panel.fps.button_pressed, "pause reflects settings from menu")
+		paused = true
+		panel.scale_slider.value = 62
+		panel.fps.button_pressed = false
+		await _wait_frames(2)
+		_check(gc.get("graphics").scale_percent == 62 and not hud.get("_fps_label").visible,
+				"graphics update during solo pause")
+		panel.fps.button_pressed = true
+		panel.scale_slider.value = 58
+		hud.call("show_pause_menu", false)
+		paused = false
+		await _wait_frames(2)
+		_check(_fits(hud.get("_fps_label"), root.get_visible_rect()), "FPS visible in match")
 		hud.queue_free()
 		await _wait_frames(2)
 	gc.set("bodycam_filter", previous)

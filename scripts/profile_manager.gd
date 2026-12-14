@@ -9,12 +9,13 @@ extends Node
 ##   Windows: %APPDATA%\Godot\app_userdata\BioMech War\
 ##   Linux:   ~/.local/share/godot/app_userdata/BioMech War/
 ##
-## The file has three sections:
+## The file has four sections:
 ##   [operator]  callsign, gender, skin, starting_primary, selected_map, matchmaker_url,
 ##               game_mode, player_team (v0.1.7), bot_difficulty (v0.1.9)
 ##   [settings]  mouse_sensitivity, master_volume, base_fov, fullscreen,
 ##               gamepad_sensitivity, gamepad_deadzone, invert_y (v0.1.9),
 ##               camera_shake_scale (v0.2.2)
+##   [graphics]  scale_percent, msaa, show_fps
 ##   [career]    total_kills, total_deaths, matches_played, matches_won, last_map_id,
 ##               highest_wave (v0.1.8 Co-op best wave reached)
 ##
@@ -62,6 +63,7 @@ var highest_wave: int = 0     # v0.1.8: best Co-op Wave Survival wave ever reach
 
 func _ready() -> void:
 	load_profile()
+	GameConfig.graphics.apply(get_tree().root)
 	apply_settings()
 
 
@@ -109,6 +111,7 @@ func load_profile() -> void:
 	if VALID_DIFFICULTIES.has(diff):
 		GameConfig.bot_difficulty = diff
 
+	GameConfig.graphics.read_config(cfg)
 	# --- [settings] ---
 	var sens: float = float(cfg.get_value("settings", "mouse_sensitivity", GameConfig.mouse_sensitivity))
 	GameConfig.mouse_sensitivity = clampf(sens, SENSITIVITY_MIN, SENSITIVITY_MAX)
@@ -151,6 +154,7 @@ func save_profile() -> void:
 	cfg.set_value("operator", "player_team", GameConfig.player_team)
 	cfg.set_value("operator", "bot_difficulty", GameConfig.bot_difficulty)
 
+	GameConfig.graphics.write_config(cfg)
 	cfg.set_value("settings", "mouse_sensitivity", GameConfig.mouse_sensitivity)
 	cfg.set_value("settings", "master_volume", GameConfig.master_volume)
 	cfg.set_value("settings", "base_fov", GameConfig.base_fov)

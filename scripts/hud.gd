@@ -139,6 +139,7 @@ var _scoreboard_rows_box: VBoxContainer
 var _respawn_panel: PanelContainer
 var _respawn_label: Label
 var _pause_backdrop: ColorRect
+var _fps_label := Label.new()
 var _pause_panel: PanelContainer
 var _resume_btn: Button
 var _end_backdrop: ColorRect
@@ -512,7 +513,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	var second := int(Time.get_unix_time_from_system())
-	if _rec_clock.visible and second != _last_second:
+	if _fps_label.visible != GameConfig.graphics.show_fps:
+		_fps_label.visible = GameConfig.graphics.show_fps
+	if _fps_label.visible and (second != _last_second or _fps_label.text.is_empty()):
+		_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+	if second != _last_second:
 		_last_second = second
 		_rec_clock.text = "REC ● 2029-12-13 %s // S7-BODYCAM-04" % Time.get_time_string_from_system()
 
@@ -758,6 +763,19 @@ func _build_ui() -> void:
 
 	# v0.2.0: Top-right compact multiplayer NET status pill (shown only in MP matches)
 	_build_net_status_pill()
+
+	# Below network status, above kill feed. This stays at native resolution.
+	_fps_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_fps_label.offset_left = -160
+	_fps_label.offset_right = -20
+	_fps_label.offset_top = 42
+	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fps_label.add_theme_font_size_override("font_size", 15)
+	_fps_label.add_theme_constant_override("outline_size", 4)
+	_apply_mono_font(_fps_label)
+	_fps_label.visible = GameConfig.graphics.show_fps
+	add_child(_fps_label)
 
 	# Top-right live Kill Feed (last 4 kills, fades out after 5s)
 	kill_feed_box = VBoxContainer.new()
@@ -2229,16 +2247,17 @@ func _build_scoreboard_overlay() -> void:
 func _build_pause_menu() -> void:
 	_pause_backdrop = ColorRect.new()
 	_pause_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_pause_backdrop.color = Color(0.02, 0.04, 0.08, 0.65)
+	# Keep the live scene unobscured for the graphics preview.
+	_pause_backdrop.color = Color.TRANSPARENT
 	_pause_backdrop.visible = false
 	add_child(_pause_backdrop)
 
 	_pause_panel = PanelContainer.new()
-	_pause_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_pause_panel.offset_left = -190
-	_pause_panel.offset_right = 190
-	_pause_panel.offset_top = -125
-	_pause_panel.offset_bottom = 125
+	_pause_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_pause_panel.offset_left = -468
+	_pause_panel.offset_right = -20
+	_pause_panel.offset_top = -298
+	_pause_panel.offset_bottom = 298
 	_pause_panel.visible = false
 	_pause_panel.add_theme_stylebox_override(
 		"panel",
@@ -2248,7 +2267,7 @@ func _build_pause_menu() -> void:
 
 	var box := VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 14)
+	box.add_theme_constant_override("separation", 9)
 	_pause_panel.add_child(box)
 
 	var title := Label.new()
@@ -2267,6 +2286,10 @@ func _build_pause_menu() -> void:
 	subtitle.add_theme_color_override("font_color", BRAND_BLUE)
 	box.add_child(subtitle)
 
+	box.add_child(HSeparator.new())
+	var graphics := preload("res://scripts/graphics_panel.gd").new()
+	graphics.name = "GraphicsPanel"
+	box.add_child(graphics)
 	var filter_toggle := CheckButton.new()
 	filter_toggle.text = "Bodycam Filter"
 	filter_toggle.button_pressed = GameConfig.bodycam_filter
@@ -2284,7 +2307,8 @@ func _build_pause_menu() -> void:
 	menu_btn.pressed.connect(_on_main_menu_pressed)
 	box.add_child(menu_btn)
 
-	var controls: Array[Control] = [filter_toggle, _resume_btn, menu_btn]
+	var controls: Array[Control] = [graphics.preset, graphics.scale_slider, graphics.samples,
+			graphics.fps, filter_toggle, _resume_btn, menu_btn]
 	for i in range(controls.size()):
 		var control := controls[i]
 		control.focus_mode = Control.FOCUS_ALL

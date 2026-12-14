@@ -28,6 +28,7 @@ var active_room_code: String = ""             # Room code we are currently hosti
 var mouse_sensitivity: float = 0.0022         # Radians of camera turn per pixel of mouse motion
 var master_volume: float = 1.0                # 0.0 (muted) .. 1.0 (full) — applied to the Master bus
 var base_fov: float = 78.0                    # Hip-fire camera field of view in degrees
+var graphics := preload("res://scripts/graphics_settings.gd").new()
 var bodycam_filter: bool = true
 var fullscreen: bool = false                  # Window mode on desktop builds
 
