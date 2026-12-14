@@ -1,0 +1,34 @@
+extends RefCounted
+## Common impact gate for hitscan, projectiles and host AI. No network damage
+## payload ever enters this path. The caller has already resolved the collision.
+
+const LIMIT_XZ := 200.0
+const MIN_Y := -60.0
+const MAX_Y := 80.0
+
+
+static func in_arena(pos: Vector3) -> bool:
+	return pos.is_finite() and absf(pos.x) <= LIMIT_XZ and absf(pos.z) <= LIMIT_XZ \
+			and pos.y >= MIN_Y and pos.y <= MAX_Y
+
+
+static func available(actor: Node3D) -> bool:
+	return is_instance_valid(actor) and actor.is_inside_tree() and in_arena(actor.global_position) \
+			and not (actor.has_method("is_dead") and actor.is_dead()) \
+			and not (actor.has_method("is_spawn_protected") and actor.is_spawn_protected())
+
+
+static func accepts(target: Node3D, attacker: Node3D, amount: float) -> bool:
+	if not is_finite(amount) or amount <= 0.0 or not available(target):
+		return false
+	# Local environment damage has no shooter. Never turn an expired projectile
+	# owner into an environmental hit.
+	if attacker == null:
+		return true
+	if not available(attacker) or not MatchManager.is_match_active():
+		return false
+	if target == attacker:
+		return true
+	if GameConfig.is_coop() and attacker.is_in_group("player") and target.is_in_group("player"):
+		return false
+	return GameConfig.friendly_fire or target.team_id == "" or target.team_id != attacker.team_id

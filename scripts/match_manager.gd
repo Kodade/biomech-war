@@ -50,7 +50,7 @@ var _winner_name: String = ""
 var _player_won: bool = false
 var _timer_sync_accum: float = 0.0
 ## v0.3.1 (Finding #2) host-only anti-cheat ledger: peer id -> { reason -> count } of client
-## damage requests the host rejected this match (impossible range / rate / line of sight).
+## combat inputs the host rejected this match (invalid slot, fire rate or legacy damage).
 var _rejected_net_hits: Dictionary = {}
 var _last_reject_log_msec: Dictionary = {}  # peer id -> msec of last console warning
 const REJECT_LOG_INTERVAL_MSEC: int = 5000
@@ -151,7 +151,7 @@ func is_match_active() -> bool:
 	return _active
 
 
-## v0.3.1 host only: player.gd reports every client hit request it refused. Counts are kept
+## v0.3.1 host only: Players and bots report refused combat messages. Counts are kept
 ## per peer and reason, and a throttled warning goes to the server console so a dedicated
 ## server operator can spot a cheating client.
 func note_rejected_net_hit(pid: int, reason: String) -> void:

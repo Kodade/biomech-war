@@ -129,8 +129,7 @@ const HEAD_HEIGHT: float = 1.62   # default head-hitbox centre (matches the rig'
 const RESPAWN_DELAY: float = 5.0
 const CORPSE_TIME: float = 1.6    # how long the collapsed body stays visible
 const BOT_SYNC_INTERVAL: float = 1.0 / 15.0  # ~15 Hz state sync from host to clients
-## v0.2.1: largest single hit the host accepts from a client (RPG direct hit = 125).
-const MAX_NET_HIT_DAMAGE: float = 130.0
+const Combat := preload("res://scripts/combat_authority.gd")
 
 const PLASMA_COLOR := Color(1.0, 0.08, 0.06)
 const RESISTANCE_PLASMA_COLOR := Color(0.25, 0.78, 1.0)
@@ -231,13 +230,6 @@ func get_team_id() -> String:
 
 func _get_plasma_color() -> Color:
 	return RESISTANCE_PLASMA_COLOR if team_id == "resistance" else PLASMA_COLOR
-
-
-func _is_friendly_fire() -> bool:
-	var raw_ff: Variant = GameConfig.get("friendly_fire")
-	if raw_ff is bool:
-		return bool(raw_ff)
-	return false
 
 
 func _get_node_team(node: Node) -> String:
@@ -1370,13 +1362,11 @@ func _sync_head_hitbox() -> void:
 ## Returns true when the damage was accepted (drives the shooter's hitmarker), false when
 ## rejected (already dead, or TDM friendly fire with friendly fire disabled).
 func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker: Node3D) -> bool:
-	if _dead:
+	if not Combat.accepts(self, attacker, amount):
 		return false
-
-	# Friendly-fire guard in TDM: ignore damage from teammates unless friendly fire is enabled.
-	if team_id != "" and not _is_friendly_fire() and attacker != null and attacker != self:
-		if _is_same_team(attacker):
-			return false
+	if _is_multiplayer() and not _is_host():
+		rig.flash_damage(is_headshot)
+		return true
 
 	var attacker_name: String = "YOU"
 	var weapon_name: String = "AR-15"
@@ -1392,50 +1382,15 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	if is_explosive and weapon_name == "AR-15":
 		weapon_name = "EXPLOSIVE"
 
-	# In multiplayer, clients forward bot damage to the Host (peer_id = 1) so
-	# bot HP, aggro, death, and kill reporting remain host-authoritative.
-	# The client only plays the hit flash locally for responsiveness.
-	if _is_multiplayer() and not _is_host():
-		rig.flash_damage(is_headshot)
-		rpc_bot_damage.rpc_id(1, amount, is_headshot, is_explosive, attacker_name, weapon_name)
-		return true
-
 	_apply_local_bot_damage(amount, is_headshot, is_explosive, attacker, attacker_name, weapon_name)
 	return true
 
 
-## Client -> Host damage request. v0.2.1: the host never trusts the claimed attacker name;
-## the attacker is always the sender's own operator, and the damage is clamped to a sane
-## per-hit maximum before the normal host-side armor / HP / death rules run.
+## Retired v0.4.0 endpoint. Only host-simulated attacks can damage bots.
 @rpc("any_peer", "call_remote", "reliable")
-func rpc_bot_damage(
-	amount: float,
-	is_headshot: bool,
-	is_explosive: bool,
-	_claimed_attacker_name: String,
-	weapon_name: String
-) -> void:
-	if not _is_multiplayer() or not _is_host():
-		return
-	var sender: int = multiplayer.get_remote_sender_id()
-	var attacker_node: Node3D = _find_player_by_peer(sender)
-	if attacker_node == null:
-		return
-	var attacker_name: String = String(attacker_node.get("display_name"))
-	var safe_amount: float = clampf(amount, 0.0, MAX_NET_HIT_DAMAGE)
-	var safe_weapon: String = weapon_name.strip_edges().left(24)
-	if safe_weapon.is_empty():
-		safe_weapon = "AR-15"
-	_apply_local_bot_damage(safe_amount, is_headshot, is_explosive, attacker_node, attacker_name, safe_weapon)
-
-
-func _find_player_by_peer(pid: int) -> Node3D:
-	if pid <= 0:
-		return null
-	for node in get_tree().get_nodes_in_group("player"):
-		if node is Node3D and "peer_id" in node and int(node.get("peer_id")) == pid:
-			return node as Node3D
-	return null
+func rpc_bot_damage(_amount: float, _head: bool, _explosive: bool, _name: String, _weapon: String) -> void:
+	if multiplayer.is_server():
+		MatchManager.note_rejected_net_hit(multiplayer.get_remote_sender_id(), "legacy_damage")
 
 
 ## Stable scoreboard id for whoever dealt the killing blow ("" if unknown).
@@ -1455,12 +1410,6 @@ func _apply_local_bot_damage(
 	attacker_name: String,
 	weapon_name: String
 ) -> void:
-	if _dead:
-		return
-	if team_id != "" and not _is_friendly_fire() and attacker != null and attacker != self:
-		if _is_same_team(attacker):
-			return
-
 	var dmg: float = amount * (2.0 if is_headshot else 1.0)
 	if not is_headshot and armor > 0.0:
 		var absorb_ratio: float = 0.40 if is_explosive else 0.65

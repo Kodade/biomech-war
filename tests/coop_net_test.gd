@@ -14,8 +14,8 @@ extends Node
 ## Timeline (seconds after the arena loads):
 ##   ~1.5  host WaveDirector starts Wave 1 (3 bots immediately, the rest fed by timer)
 ##    4.0  both peers report their WaveBot_* nodes
-##    4.3  client shoots WaveBot_1_1 twice (host validates, kills it, credits the client)
-##    4.5  client self-damages for 500 (a request the HOST must validate and apply)
+##    4.3  client sends forged damage followed by one real sniper input
+##    4.7  host verifies the forgery failed, then triggers an environmental death
 ##    4.6  client tries to spoof a kill + match end with authority-only RPCs (host must reject)
 ##    6.5  both peers report squad lives, the client's death, the despawned bot, the scoreboard
 ##    8.0  client checks the host respawned it, then quits; host quits at 9.0
@@ -138,25 +138,42 @@ func _process(delta: float) -> void:
 		_log("wave bots: %s" % ", ".join(names))
 		_check("wave1_bots_exist", names.size() >= 3 and names.has("WaveBot_1_1") and names.has("WaveBot_1_3"), "%d WaveBot nodes" % names.size())
 
+	# Stage a clear shot above the arena. Freeze only the host proxies so
+	# client-supplied positions cannot determine the result.
+	if role == "host" and not _did_bot_kill and _arena_time >= 3.5:
+		_did_bot_kill = true
+		var shooter: Node = scene.get_node("Player_%d" % multiplayer.get_peers()[0])
+		var bot: Node = scene.get_node("WaveBot_1_1")
+		shooter.set_process(false)
+		shooter.global_position = Vector3(0, 40, 0)
+		shooter.hp = 100.0
+		shooter.armor = 40.0
+		bot.set_physics_process(false)
+		bot.global_position = Vector3(0, 40, -8)
+		bot.hp = 100.0
+		bot.armor = 100.0
+
 	if role == "client" and not _did_bot_kill and _arena_time >= 4.3:
 		_did_bot_kill = true
-		var me_shooter: Node = _local_player(scene)
-		var target: Node = scene.get_node_or_null("WaveBot_1_1")
-		_log("client shooting WaveBot_1_1 (2 headshots, requests to host)")
-		if target != null and me_shooter != null:
-			# 999 is clamped by the host to MAX_NET_HIT_DAMAGE (130) per hit; 2 headshots kill.
-			target.call("apply_damage", 999.0, true, false, me_shooter)
-			target.call("apply_damage", 999.0, true, false, me_shooter)
-
-	if role == "client" and not _did_damage and _arena_time >= 4.5:
-		_did_damage = true
 		_lives_at_damage = MatchManager.squad_lives
 		var me: Node = _local_player(scene)
-		_log("client lives before death: %d; self-damaging 500 (host must apply it)" % _lives_at_damage)
-		if me != null:
-			me.call("apply_damage", 500.0, false, true, me)
-		# Locally the client must NOT have decided its own death: only the host does.
-		_check("client_death_not_local", me != null and not bool(me.call("is_dead")), "client decided death locally")
+		var bot: Node = scene.get_node("WaveBot_1_1")
+		for amount in [999.0, NAN, INF, -1.0]:
+			bot.rpc_bot_damage.rpc_id(1, amount, true, true, "fake", "FAKE")
+			me.rpc_take_damage.rpc_id(1, amount, true, true, "fake", "FAKE", Vector3.ZERO, false)
+		me.send_weapon_input("equip", 8, Vector3.FORWARD, true)
+		me.send_weapon_input("fire", 8, Vector3.FORWARD, true)
+		_check("client_death_not_local", not me.is_dead())
+
+	if role == "host" and not _did_damage and _arena_time >= 4.7:
+		_did_damage = true
+		var shooter: Node = scene.get_node("Player_%d" % multiplayer.get_peers()[0])
+		_check("forged_damage_rejected", MatchManager.get_rejected_net_hits(shooter.peer_id) >= 8
+				and shooter.hp == 100.0 and shooter.armor == 40.0)
+		var bot: Node = scene.get_node("WaveBot_1_1")
+		_check("host_resolved_sniper_headshot", bot.is_dead() and bot.hp == -70.0 and bot.armor == 100.0)
+		shooter.set_process(true)
+		shooter.apply_damage(500.0, false, true, null)
 
 	if role == "client" and not _did_spoof and _arena_time >= 4.6:
 		_did_spoof = true

@@ -64,7 +64,10 @@ signal weapon_fired(recoil_amount: float)
 ## Emitted when ADS starts/stops on a weapon with "scoped": true (the M24 Sniper).
 signal scope_toggled(is_scoped: bool)
 
-var camera: Camera3D
+const Combat := preload("res://scripts/combat_authority.gd")
+var _host_proxy := false
+var _next_fire := 0.0
+var camera: Node3D
 var owner_player: CharacterBody3D
 
 # Weapon definitions matching docs/DESIGN.md
@@ -281,6 +284,81 @@ var _pellet_tracer_ends: PackedVector3Array = PackedVector3Array()
 var _pellet_tracer_hit_target: Array[bool] = []
 
 
+## A remote player on the server needs inventory and physics, but no camera,
+## input polling or first-person model. This node doubles as the aim transform.
+func setup_host(player: CharacterBody3D) -> void:
+	_host_proxy = true
+	owner_player = player
+	camera = self
+	_plasma_script = load(PLASMA_PROJECTILE_PATH)
+
+
+func _send_input(action: String, slot: int) -> void:
+	if not _host_proxy and is_instance_valid(owner_player) and owner_player.has_method("send_weapon_input"):
+		owner_player.send_weapon_input(action, slot, -camera.global_basis.z, Input.is_action_pressed("ads"))
+
+
+## One reliable message per trigger event, including misses. Limit cadence
+## across slots and targets, allowing one frame of jitter without accumulating it.
+func host_input(action: String, slot: int, aim: Vector3, ads: bool) -> String:
+	if not _host_proxy or owner_player.is_dead() or not MatchManager.is_match_active():
+		return "inactive"
+	if not aim.is_finite() or absf(aim.length_squared() - 1.0) > 0.001:
+		return "aim"
+	if not weapons.has(slot) or not weapons[slot].unlocked:
+		return "slot"
+	var w: Dictionary = weapons[slot]
+	if action == "equip":
+		switch_slot(slot)
+		return ""
+	var quick := action == "quick" and slot == 5
+	if not quick and slot != current_slot:
+		return "unequipped"
+	if action == "reload":
+		if _reloading or w.type in ["plasma", "frag", "flash", "smoke"] or w.mag >= w.mag_size or w.reserve <= 0:
+			return "reload"
+		_reloading = true
+		_reload_remaining = w.reload_time
+		return ""
+	if action == "cancel_reload":
+		_cancel_reload()
+		return ""
+	if not Combat.available(owner_player):
+		return "protected"
+	if not quick and (action != "fire" or _reloading):
+		return "action"
+	if w.type not in ["hitscan", "shotgun", "rocket", "plasma", "frag"]:
+		return "action"
+	var now := Time.get_ticks_usec() / 1000000.0
+	if now + 0.025 < _next_fire:
+		return "rate"
+	if w.type == "plasma":
+		if w.overheated:
+			return "heat"
+		_add_heat(w)
+	elif w.mag <= 0:
+		return "empty"
+	else:
+		w.mag -= 1
+	_cancel_reload()
+	_next_fire = maxf(now, _next_fire) + float(w.fire_rate)
+	position = Vector3.UP * (owner_player.CROUCH_EYE_HEIGHT if owner_player.is_crouched() else owner_player.STAND_EYE_HEIGHT)
+	global_basis = Basis.looking_at(aim, Vector3.RIGHT if absf(aim.y) > 0.999 else Vector3.UP)
+	match w.type:
+		"hitscan":
+			_fire_hitscan(w.damage, w.name, 0.0 if ads else float(w.get("hip_spread_deg", 0.0)))
+		"shotgun":
+			for pellet in range(w.pellets):
+				_fire_hitscan(w.damage, w.name, w.spread_deg * (0.75 if ads else 1.0), false, true)
+		"rocket":
+			_fire_rocket()
+		"frag":
+			_throw_grenade(false)
+		"plasma":
+			_spawn_plasma_bolt(w)
+	return ""
+
+
 func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	camera = p_camera
 	_previous_view = camera.global_basis
@@ -290,6 +368,7 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 
 	# Equip the player's chosen starting primary (AR-15 / MP5 / M870 / M24)
 	current_slot = int(STARTING_PRIMARY_SLOTS.get(GameConfig.starting_primary, 1))
+	_send_input.call_deferred("equip", current_slot)
 
 	# Optional v0.1.5 projectile scripts (see PLASMA_PROJECTILE_PATH note above)
 	if ResourceLoader.exists(PLASMA_PROJECTILE_PATH):
@@ -336,6 +415,9 @@ func _process(delta: float) -> void:
 		_reload_remaining -= delta
 		if _reload_remaining <= 0.0:
 			_finish_reload()
+	if _host_proxy:
+		_update_plasma_heat(delta)
+		return
 	if _cooldown > 0.0:
 		_cooldown -= delta
 
@@ -436,6 +518,7 @@ func switch_slot(slot: int) -> void:
 		return
 	_cancel_reload()
 	current_slot = slot
+	_send_input("equip", slot)
 	_set_scoped(false)
 	_refresh_viewmodel()
 	_emit_state()
@@ -470,14 +553,19 @@ func cycle_weapon(direction: int) -> void:
 
 
 func _handle_quick_throws() -> void:
-	if Input.is_action_just_pressed("quick_frag") and weapons[5]["mag"] > 0:
+	if Input.is_action_just_pressed("quick_frag") and weapons[5]["mag"] > 0 \
+			and _cooldown <= 0.0 and not owner_player.is_spawn_protected():
+		_cooldown = weapons[5].fire_rate
 		_cancel_reload()
-		_throw_grenade(false)
+		_send_input("quick", 5)
+		if owner_player._is_server_side():
+			_throw_grenade(false)
 		weapons[5]["mag"] -= 1
 		if current_slot == 5:
 			_emit_state()
 	elif Input.is_action_just_pressed("quick_flash") and weapons[6]["mag"] > 0:
 		_cancel_reload()
+		_send_input("cancel_reload", current_slot)
 		_throw_grenade(true)
 		weapons[6]["mag"] -= 1
 		if current_slot == 6:
@@ -485,6 +573,7 @@ func _handle_quick_throws() -> void:
 	elif Input.is_action_just_pressed("quick_smoke") and weapons[SLOT_SMOKE]["mag"] > 0:
 		if _throw_smoke():
 			_cancel_reload()
+			_send_input("cancel_reload", current_slot)
 			weapons[SLOT_SMOKE]["mag"] -= 1
 			if current_slot == SLOT_SMOKE:
 				_emit_state()
@@ -498,6 +587,7 @@ func _handle_reload() -> void:
 		return
 	if w["mag"] >= w["mag_size"] or w["reserve"] <= 0:
 		return
+	_send_input("reload", current_slot)
 	_reload_remaining = float(w["reload_time"])
 	_reloading = true
 	var am := get_node_or_null("/root/AudioManager")
@@ -530,7 +620,7 @@ func _handle_firing() -> void:
 	var w: Dictionary = weapons[current_slot]
 	var automatic := bool(w["auto"])
 	var trigger := Input.is_action_pressed("fire") if automatic else Input.is_action_just_pressed("fire")
-	if _reloading or not trigger:
+	if _reloading or not trigger or owner_player.is_spawn_protected():
 		_cooldown = maxf(0.0, _cooldown)
 		return
 	# Only sustained automatic fire carries overshoot. Bound catch-up after a stall.
@@ -562,6 +652,8 @@ func _fire_once(w: Dictionary) -> void:
 	if w["type"] == "smoke" and _smoke_script == null:
 		return
 
+	if w.type not in ["flash", "smoke"]:
+		_send_input("fire", current_slot)
 	w["mag"] -= 1
 	_cooldown += float(w["fire_rate"])
 
@@ -603,9 +695,11 @@ func _fire_once(w: Dictionary) -> void:
 				am.play_gunshot(w["name"])
 				if am.has_method("broadcast_gunshot_3d"):
 					am.broadcast_gunshot_3d(w["name"], muzzle_pos)
-			_fire_rocket()
+			if owner_player._is_server_side():
+				_fire_rocket()
 		"frag":
-			_throw_grenade(false)
+			if owner_player._is_server_side():
+				_throw_grenade(false)
 		"flash":
 			_throw_grenade(true)
 		"smoke":
@@ -625,8 +719,8 @@ func _fire_plasma(w: Dictionary) -> void:
 		return
 
 	_cooldown += float(w["fire_rate"])
-	_plasma_cool_delay = PLASMA_COOL_DELAY
-	w["heat"] = minf(100.0, float(w["heat"]) + PLASMA_HEAT_PER_SHOT)
+	_send_input("fire", current_slot)
+	_add_heat(w)
 
 	var ads_held: bool = Input.is_action_pressed("ads")
 	var recoil_amount: float = float(w["recoil"]) * (0.55 if ads_held else 1.0)
@@ -645,6 +739,12 @@ func _fire_plasma(w: Dictionary) -> void:
 			am.broadcast_gunshot_3d(w["name"], _get_muzzle_world_position())
 	_trigger_muzzle_flash()
 	_spawn_plasma_bolt(w)
+	_emit_state()
+
+
+func _add_heat(w: Dictionary) -> void:
+	_plasma_cool_delay = PLASMA_COOL_DELAY
+	w["heat"] = minf(100.0, float(w["heat"]) + PLASMA_HEAT_PER_SHOT)
 
 	if float(w["heat"]) >= 100.0:
 		w["overheated"] = true
@@ -655,7 +755,6 @@ func _fire_plasma(w: Dictionary) -> void:
 		vent_timer.timeout.connect(_finish_overheat.bind(vent_timer))
 		add_child(vent_timer)
 		_plasma_cool_delay = 0.0  # vent immediately while locked out
-	_emit_state()
 
 
 func _finish_overheat(vent_timer: Timer) -> void:
@@ -682,7 +781,7 @@ func _spawn_plasma_bolt(w: Dictionary) -> void:
 	bolt.set("shooter", owner_player)
 	bolt.set("weapon_name", weapon_name)
 	get_tree().current_scene.add_child(bolt)
-	var spawn_pos: Vector3 = camera.global_position + dir * 0.9
+	var spawn_pos: Vector3 = _launch_position(dir, 0.9)
 	var muzzle_pos: Vector3 = _get_muzzle_world_position()
 	if _active_muzzle != null and muzzle_pos.distance_to(camera.global_position) < 2.0:
 		spawn_pos = muzzle_pos + dir * 0.15
@@ -821,6 +920,12 @@ func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
 			var t: float = clampf((dist - SHOTGUN_FULL_DMG_RANGE) / (SHOTGUN_MIN_DMG_RANGE - SHOTGUN_FULL_DMG_RANGE), 0.0, 1.0)
 			damage *= lerpf(1.0, SHOTGUN_MIN_DMG_MULT, t)
 
+		if _host_proxy:
+			if target != null:
+				owner_player.set_last_attack_context(weapon_name, is_headshot)
+				_deal_damage(target, damage, is_headshot)
+			return HIT_MISS
+
 		if target != null:
 			is_metal = true
 			if owner_player and owner_player.has_method("set_last_attack_context"):
@@ -858,6 +963,8 @@ func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
 			if am_impact != null and am_impact.has_method("broadcast_impact_3d"):
 				am_impact.broadcast_impact_3d(end_point, is_metal)
 
+	if _host_proxy:
+		return HIT_MISS
 	if _pellet_batch_active:
 		_pellet_tracer_ends.append(end_point)
 		_pellet_tracer_hit_target.append(result == HIT_BODY or result == HIT_HEAD)
@@ -958,6 +1065,9 @@ func resolve_hitscan(origin: Vector3, target_point: Vector3) -> Dictionary:
 	var exclude: Array[RID] = []
 	if owner_player != null and owner_player is CollisionObject3D:
 		exclude.append((owner_player as CollisionObject3D).get_rid())
+		var head := owner_player.get_node_or_null("HeadHitbox") as Area3D
+		if head != null:
+			exclude.append(head.get_rid())
 
 	var body_query := PhysicsRayQueryParameters3D.create(origin, target_point, WORLD_BODY_MASK, exclude)
 	body_query.collide_with_bodies = true
