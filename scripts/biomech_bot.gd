@@ -161,6 +161,10 @@ var _burst_bloom: float = 0.25          # extra spread per follow-up shot in a b
 var _aim_tolerance_deg: float = 25.0    # must face the target this well before winding up
 var _flank_angle: float = 0.0           # radians: skilled bots approach at an angle
 var _flank_sign: float = 1.0
+var _chase_anchor := Vector3.ZERO
+var _chase_elapsed := 0.0
+var _escape_time := 0.0
+var _escape_dir := Vector3.ZERO
 var state: State = State.PATROL
 var last_known_player_pos: Vector3 = Vector3.ZERO
 
@@ -896,6 +900,10 @@ func _set_state(new_state: State) -> void:
 		rig.clear_combat_pose()
 		_send_cue(Cue.AIM_OFF)
 	match new_state:
+		State.CHASE:
+			_chase_anchor = global_position
+			_chase_elapsed = 0.0
+			_escape_time = 0.0
 		State.ATTACK:
 			# A beat to "acquire" the target before the first burst (fairness).
 			# Shorter if the bot was already hunting you (it was expecting you).
@@ -964,17 +972,38 @@ func _tick_chase(delta: float) -> Vector3:
 		_face_direction(_flat(-global_transform.basis.z).rotated(Vector3.UP, delta * 2.5), delta)
 		return Vector3.ZERO
 	var dir := flat / dist
-	# Skilled bots close in at an angle (flanking) instead of a straight beeline,
-	# then straighten out for the last few metres. Walls flip the flank side.
-	if _flank_angle > 0.0 and dist > 6.0:
-		var flank_dir: Vector3 = dir.rotated(Vector3.UP, _flank_angle * _flank_sign)
-		if _is_blocked(flank_dir, 1.5):
-			_flank_sign *= -1.0
-			flank_dir = dir.rotated(Vector3.UP, _flank_angle * _flank_sign)
-		if not _is_blocked(flank_dir, 1.5):
-			dir = flank_dir
+	dir = _steer_chase(dir, dist, delta)
 	_face_direction(dir, delta)
 	return dir * _chase_speed
+
+
+# Probe with the whole capsule so a clear centre ray cannot snag a shoulder.
+# Commit to one side around cover. If pinned, back out before trying the other side.
+func _steer_chase(forward: Vector3, distance: float, delta: float) -> Vector3:
+	_chase_elapsed += delta
+	if _chase_elapsed >= 0.55:
+		if _flat(global_position - _chase_anchor).length() < 0.25:
+			_flank_sign *= -1.0
+			_escape_time = 0.4
+			_escape_dir = forward.rotated(Vector3.UP, _flank_sign * deg_to_rad(125.0))
+		_chase_elapsed = 0.0
+		_chase_anchor = global_position
+	if _escape_time > 0.0:
+		_escape_time -= delta
+		if not test_move(global_transform, _escape_dir * 0.5):
+			return _escape_dir
+		return -forward
+	var reach := minf(distance, 1.6)
+	var preferred := forward.rotated(Vector3.UP, _flank_angle * _flank_sign) if distance > 6.0 else forward
+	if not test_move(global_transform, preferred * reach):
+		return preferred
+	for side in [_flank_sign, -_flank_sign]:
+		for angle in [0.0, 35.0, 65.0, 90.0, 115.0]:
+			var probe := forward.rotated(Vector3.UP, deg_to_rad(angle) * side)
+			if not test_move(global_transform, probe * reach):
+				_flank_sign = side
+				return probe
+	return -forward
 
 
 # --- ATTACK -----------------------------------------------------------------
@@ -1101,6 +1130,7 @@ func _fire_plasma_shot() -> void:
 	if not hit.is_empty():
 		end_point = hit["position"] as Vector3
 		var collider: Object = hit.get("collider")
+		var category := FxManagerScript.impact_category(collider)
 		var hit_target: bool = false
 		if collider is Node3D:
 			var hit_node: Node3D = collider as Node3D
@@ -1119,7 +1149,7 @@ func _fire_plasma_shot() -> void:
 		var scene := get_tree().current_scene
 		if scene != null:
 			var hit_normal: Vector3 = hit.get("normal", Vector3.UP) as Vector3
-			FxManagerScript.spawn_impact_sparks(scene, end_point, hit_normal, hit_target)
+			AudioManager.broadcast_impacts([{"position": end_point, "normal": hit_normal, "category": category}])
 
 	_spawn_plasma_tracer(muzzle, end_point)
 	if _is_multiplayer() and _is_host():
@@ -1167,6 +1197,7 @@ func _rpc_combat_cue(cue: int, value: float, dir: Vector3) -> void:
 		Cue.RECOVER:
 			rig.start_recovery(clampf(value, 0.05, 1.0))
 		Cue.FLINCH, Cue.FLINCH_HEAD:
+			rig.flash_damage(cue == Cue.FLINCH_HEAD)
 			rig.play_hit_flinch(dir, clampf(value, 0.0, 1.5), cue == Cue.FLINCH_HEAD)
 
 
@@ -1365,8 +1396,7 @@ func apply_damage(amount: float, is_headshot: bool, is_explosive: bool, attacker
 	if not Combat.accepts(self, attacker, amount):
 		return false
 	if _is_multiplayer() and not _is_host():
-		rig.flash_damage(is_headshot)
-		return true
+		return false
 
 	var attacker_name: String = "YOU"
 	var weapon_name: String = "AR-15"
@@ -1446,23 +1476,8 @@ func _apply_local_bot_damage(
 			_memory_timer = MEMORY_TIME
 
 
-func apply_flashbang(origin: Vector3, intensity: float) -> void:
-	if _dead:
-		return
-	if _is_multiplayer() and not _is_host():
-		rig.flash_color(Color(0.6, 0.85, 1.0), 0.4)
-		_rpc_bot_flashbang.rpc_id(1, origin, intensity)
-		return
-	_stun_timer = STUN_TIME
-	_set_state(State.STUNNED)
-	rig.flash_color(Color(0.6, 0.85, 1.0), 0.4)
-
-
-@rpc("any_peer", "call_local", "reliable")
-func _rpc_bot_flashbang(_origin: Vector3, _intensity: float) -> void:
-	if _is_multiplayer() and not _is_host():
-		return
-	if _dead:
+func apply_flashbang(_origin: Vector3, _intensity: float) -> void:
+	if _dead or not _is_host():
 		return
 	_stun_timer = STUN_TIME
 	_set_state(State.STUNNED)

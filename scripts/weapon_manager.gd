@@ -273,7 +273,6 @@ var _plasma_cool_delay: float = 0.0
 var _plasma_heat_shown: int = -1
 var _plasma_script: Script = null
 var _smoke_script: Script = null
-var _last_hit_feedback: Dictionary = {}
 
 # Shotgun pellet batching state. While _pellet_batch_active is true, _fire_hitscan()
 # queues its cosmetic output here instead of spawning FX / sending RPCs per pellet.
@@ -291,6 +290,7 @@ func setup_host(player: CharacterBody3D) -> void:
 	owner_player = player
 	camera = self
 	_plasma_script = load(PLASMA_PROJECTILE_PATH)
+	_smoke_script = load(SMOKE_PROJECTILE_PATH)
 
 
 func _send_input(action: String, slot: int) -> void:
@@ -311,7 +311,7 @@ func host_input(action: String, slot: int, aim: Vector3, ads: bool) -> String:
 	if action == "equip":
 		switch_slot(slot)
 		return ""
-	var quick := action == "quick" and slot == 5
+	var quick := action == "quick" and slot in [5, 6, SLOT_SMOKE]
 	if not quick and slot != current_slot:
 		return "unequipped"
 	if action == "reload":
@@ -327,7 +327,7 @@ func host_input(action: String, slot: int, aim: Vector3, ads: bool) -> String:
 		return "protected"
 	if not quick and (action != "fire" or _reloading):
 		return "action"
-	if w.type not in ["hitscan", "shotgun", "rocket", "plasma", "frag"]:
+	if w.type not in ["hitscan", "shotgun", "rocket", "plasma", "frag", "flash", "smoke"]:
 		return "action"
 	var now := Time.get_ticks_usec() / 1000000.0
 	if now + 0.025 < _next_fire:
@@ -344,12 +344,18 @@ func host_input(action: String, slot: int, aim: Vector3, ads: bool) -> String:
 	_next_fire = maxf(now, _next_fire) + float(w.fire_rate)
 	position = Vector3.UP * (owner_player.CROUCH_EYE_HEIGHT if owner_player.is_crouched() else owner_player.STAND_EYE_HEIGHT)
 	global_basis = Basis.looking_at(aim, Vector3.RIGHT if absf(aim.y) > 0.999 else Vector3.UP)
+	if w.type in ["hitscan", "shotgun", "rocket", "plasma"]:
+		AudioManager.play_gunshot_3d(w.name, global_position)
+		AudioManager.broadcast_gunshot_3d(w.name, global_position, owner_player.peer_id)
 	match w.type:
 		"hitscan":
 			_fire_hitscan(w.damage, w.name, 0.0 if ads else float(w.get("hip_spread_deg", 0.0)))
 		"shotgun":
-			for pellet in range(w.pellets):
-				_fire_hitscan(w.damage, w.name, w.spread_deg * (0.75 if ads else 1.0), false, true)
+			_fire_shotgun(w, ads)
+		"flash":
+			_throw_grenade(true)
+		"smoke":
+			_throw_smoke()
 		"rocket":
 			_fire_rocket()
 		"frag":
@@ -553,30 +559,28 @@ func cycle_weapon(direction: int) -> void:
 
 
 func _handle_quick_throws() -> void:
-	if Input.is_action_just_pressed("quick_frag") and weapons[5]["mag"] > 0 \
-			and _cooldown <= 0.0 and not owner_player.is_spawn_protected():
-		_cooldown = weapons[5].fire_rate
-		_cancel_reload()
-		_send_input("quick", 5)
-		if owner_player._is_server_side():
-			_throw_grenade(false)
-		weapons[5]["mag"] -= 1
-		if current_slot == 5:
-			_emit_state()
-	elif Input.is_action_just_pressed("quick_flash") and weapons[6]["mag"] > 0:
-		_cancel_reload()
-		_send_input("cancel_reload", current_slot)
-		_throw_grenade(true)
-		weapons[6]["mag"] -= 1
-		if current_slot == 6:
-			_emit_state()
-	elif Input.is_action_just_pressed("quick_smoke") and weapons[SLOT_SMOKE]["mag"] > 0:
-		if _throw_smoke():
-			_cancel_reload()
-			_send_input("cancel_reload", current_slot)
-			weapons[SLOT_SMOKE]["mag"] -= 1
-			if current_slot == SLOT_SMOKE:
-				_emit_state()
+	if Input.is_action_just_pressed("quick_frag") and weapons[5].mag > 0:
+		_quick_tactical(5)
+	elif Input.is_action_just_pressed("quick_flash") and weapons[6].mag > 0:
+		_quick_tactical(6)
+	elif Input.is_action_just_pressed("quick_smoke") and weapons[SLOT_SMOKE].mag > 0:
+		_quick_tactical(SLOT_SMOKE)
+
+
+func _quick_tactical(slot: int) -> void:
+	if _cooldown > 0.0 or owner_player.is_spawn_protected():
+		return
+	_cancel_reload()
+	_send_input("quick", slot)
+	if owner_player._is_server_side():
+		if slot in [5, 6]:
+			_throw_grenade(slot == 6)
+		elif not _throw_smoke():
+			return
+	_cooldown = weapons[slot].fire_rate
+	weapons[slot].mag -= 1
+	if current_slot == slot:
+		_emit_state()
 
 
 func _handle_reload() -> void:
@@ -652,8 +656,7 @@ func _fire_once(w: Dictionary) -> void:
 	if w["type"] == "smoke" and _smoke_script == null:
 		return
 
-	if w.type not in ["flash", "smoke"]:
-		_send_input("fire", current_slot)
+	_send_input("fire", current_slot)
 	w["mag"] -= 1
 	_cooldown += float(w["fire_rate"])
 
@@ -688,7 +691,7 @@ func _fire_once(w: Dictionary) -> void:
 				am.play_gunshot(w["name"])
 				if am.has_method("broadcast_gunshot_3d"):
 					am.broadcast_gunshot_3d(w["name"], muzzle_pos)
-			_fire_shotgun(w)
+			_fire_shotgun(w, Input.is_action_pressed("ads"))
 		"rocket":
 			_trigger_muzzle_flash()
 			if am != null:
@@ -701,9 +704,11 @@ func _fire_once(w: Dictionary) -> void:
 			if owner_player._is_server_side():
 				_throw_grenade(false)
 		"flash":
-			_throw_grenade(true)
+			if owner_player._is_server_side():
+				_throw_grenade(true)
 		"smoke":
-			_throw_smoke()
+			if owner_player._is_server_side():
+				_throw_smoke()
 
 	_emit_state()
 
@@ -801,49 +806,27 @@ func _throw_smoke() -> bool:
 	can.set("thrower", owner_player)
 	get_tree().current_scene.add_child(can)
 	var forward := -camera.global_transform.basis.z
-	can.global_position = camera.global_position + forward * 0.9
+	can.global_position = _launch_position(forward, 0.9)
 	can.linear_velocity = forward * 15.0 + Vector3(0, 4.5, 0)
 	return true
 
 
 ## M870: fires `pellets` hitscan rays in a cone. Damage falls off with distance, and hit
 ## feedback (hitmarker + sound) is aggregated so one blast = one hitmarker.
-func _fire_shotgun(w: Dictionary) -> void:
-	var pellets: int = int(w.get("pellets", 8))
-	var spread: float = float(w.get("spread_deg", 4.2)) * (0.75 if Input.is_action_pressed("ads") else 1.0)
-	var any_hit: bool = false
-	var any_head: bool = false
-	var any_blocked: bool = false
-	var any_kill: bool = false
-	var any_armor_hit: bool = false
-	var any_armor_break: bool = false
-	var impact_played: bool = false
+func _fire_shotgun(w: Dictionary, ads: bool) -> void:
+	var spread := float(w.spread_deg) * (0.75 if ads else 1.0)
+	var blocked := false
+	var blast := Combat.ShotResult.new()
 	_begin_pellet_batch()
-	for i in range(pellets):
-		var result: int = _fire_hitscan(float(w["damage"]), String(w["name"]), spread, false, true, not impact_played)
-		if bool(_last_hit_feedback.get("impacted", false)):
-			impact_played = true
-		if result > 0:
-			any_hit = true
-		if result == HIT_HEAD:
-			any_head = true
-		if result == HIT_BLOCKED:
-			any_blocked = true
-		if bool(_last_hit_feedback.get("killed", false)):
-			any_kill = true
-		if bool(_last_hit_feedback.get("armor_hit", false)):
-			any_armor_hit = true
-		if bool(_last_hit_feedback.get("armor_break", false)):
-			any_armor_break = true
+	for pellet in range(w.pellets):
+		if _fire_hitscan(w.damage, w.name, spread, blast) == HIT_BLOCKED:
+			blocked = true
 	_flush_pellet_batch()
-	if any_hit:
-		hit_confirmed.emit(any_head)
-		_play_hit_feedback_audio(any_head, any_armor_hit, any_armor_break, any_kill)
-	elif any_blocked:
+	blast.finish(owner_player)
+	if blocked and not blast.hit and not _host_proxy:
 		hit_blocked.emit()
 
 
-## Rotates the camera's forward vector by a random angle inside a cone of `spread_deg`.
 func _spread_direction(forward: Vector3, spread_deg: float) -> Vector3:
 	if spread_deg <= 0.0:
 		return forward
@@ -892,79 +875,41 @@ func _sync_muzzle_light_position() -> void:
 ## NOT emitted here — the caller aggregates it.
 ## Returns HIT_MISS (0), HIT_BODY (1), HIT_HEAD (2) or HIT_BLOCKED (-1).
 func _fire_hitscan(damage: float, weapon_name: String, spread_deg: float = 0.0,
-		emit_feedback: bool = true, pellet_mode: bool = false,
-		play_impact_audio: bool = true) -> int:
+		blast: Combat.ShotResult = null) -> int:
+	var pellet_mode := blast != null
 	var origin := camera.global_position
 	var forward := _spread_direction(-camera.global_transform.basis.z, spread_deg)
-	var max_range: float = SHOTGUN_MAX_RANGE if pellet_mode else 160.0
-	var target_point := origin + forward * max_range
-	var result: int = HIT_MISS
-	_last_hit_feedback = {
-		"impacted": false,
-		"armor_hit": false,
-		"armor_break": false,
-		"killed": false,
-	}
-
-	var hit: Dictionary = resolve_hitscan(origin, target_point)
-	var end_point := target_point
+	var end_point := origin + forward * (SHOTGUN_MAX_RANGE if pellet_mode else 160.0)
+	var result := HIT_MISS
+	var hit := resolve_hitscan(origin, end_point)
 	if not hit.is_empty():
-		_last_hit_feedback["impacted"] = true
-		end_point = hit["position"]
-		var hit_normal: Vector3 = hit.get("normal", Vector3.UP)
-		var target: Object = hit.get("target", null)
-		var is_headshot: bool = bool(hit.get("is_headshot", false))
-		var is_metal := false
-		if pellet_mode:
-			var dist: float = origin.distance_to(end_point)
-			var t: float = clampf((dist - SHOTGUN_FULL_DMG_RANGE) / (SHOTGUN_MIN_DMG_RANGE - SHOTGUN_FULL_DMG_RANGE), 0.0, 1.0)
-			damage *= lerpf(1.0, SHOTGUN_MIN_DMG_MULT, t)
-
-		if _host_proxy:
-			if target != null:
-				owner_player.set_last_attack_context(weapon_name, is_headshot)
-				_deal_damage(target, damage, is_headshot)
-			return HIT_MISS
-
+		end_point = hit.position
+	# Clients predict the beam only. The host resolves spread, contact and damage.
+	if not hit.is_empty() and owner_player._is_server_side():
+		var target: Object = hit.target
+		var category := FxManagerScript.impact_category(hit.collider, target)
 		if target != null:
-			is_metal = true
-			if owner_player and owner_player.has_method("set_last_attack_context"):
-				owner_player.set_last_attack_context(weapon_name, is_headshot)
-			var had_armor: bool = ("armor" in target) and float(target.get("armor")) > 0.0
-			var was_alive: bool = not (target.has_method("is_dead") and bool(target.call("is_dead")))
-			# Hit feedback is driven by whether the target ACCEPTED the damage, not by
-			# whether it happened to be alive (spawn shield / friendly fire reject it).
-			if _deal_damage(target, damage, is_headshot):
-				result = HIT_HEAD if is_headshot else HIT_BODY
-				var now_armor: float = float(target.get("armor")) if ("armor" in target) else 0.0
-				var now_dead: bool = (target.has_method("is_dead") and bool(target.call("is_dead"))) \
-						or (("hp" in target) and float(target.get("hp")) <= 0.0)
-				var killed_target: bool = was_alive and now_dead
-				var armor_broke: bool = had_armor and now_armor <= 0.0
-				_last_hit_feedback["armor_hit"] = had_armor
-				_last_hit_feedback["armor_break"] = armor_broke
-				_last_hit_feedback["killed"] = killed_target
-				if emit_feedback:
-					hit_confirmed.emit(is_headshot)
-					_play_hit_feedback_audio(is_headshot, had_armor, armor_broke, killed_target)
+			var shot := blast if pellet_mode else Combat.ShotResult.new()
+			if pellet_mode:
+				var dist := origin.distance_to(end_point)
+				var t := inverse_lerp(SHOTGUN_FULL_DMG_RANGE, SHOTGUN_MIN_DMG_RANGE, dist)
+				damage *= lerpf(1.0, SHOTGUN_MIN_DMG_MULT, clampf(t, 0.0, 1.0))
+			owner_player.set_last_attack_context(weapon_name, hit.is_headshot)
+			if _deal_damage(target, damage, hit.is_headshot, shot):
+				result = HIT_HEAD if hit.is_headshot else HIT_BODY
+				if not pellet_mode:
+					shot.finish(owner_player)
 			else:
 				result = HIT_BLOCKED
-				if emit_feedback:
+				if not pellet_mode and not _host_proxy:
 					hit_blocked.emit()
+		if result != HIT_BLOCKED:
+			var impact := {"position": end_point, "normal": hit.normal, "category": category}
+			if pellet_mode:
+				_pellet_impacts.append(impact)
+			else:
+				AudioManager.broadcast_impacts([impact])
 
-		# Spawn glowing metal sparks on bots/targets or concrete dust puffs on world geometry
-		# (shotgun pellets queue them so the whole blast is drawn in one batch).
-		if _pellet_batch_active:
-			_pellet_impacts.append({"position": end_point, "normal": hit_normal, "is_metal": is_metal})
-		else:
-			FxManagerScript.spawn_impact_sparks(get_tree().current_scene, end_point, hit_normal, is_metal)
-		if play_impact_audio:
-			var am_impact: Node = get_node_or_null("/root/AudioManager")
-			if am_impact != null and am_impact.has_method("broadcast_impact_3d"):
-				am_impact.broadcast_impact_3d(end_point, is_metal)
-
-	if _host_proxy:
-		return HIT_MISS
 	if _pellet_batch_active:
 		_pellet_tracer_ends.append(end_point)
 		_pellet_tracer_hit_target.append(result == HIT_BODY or result == HIT_HEAD)
@@ -994,7 +939,7 @@ func _flush_pellet_batch() -> void:
 	_pellet_batch_active = false
 	var scene: Node = get_tree().current_scene if is_inside_tree() else null
 	if scene != null:
-		FxManagerScript.spawn_impact_batch(scene, _pellet_impacts, SHOTGUN_MAX_IMPACT_FX)
+		AudioManager.broadcast_impacts(_pellet_impacts, SHOTGUN_MAX_IMPACT_FX)
 		if not _pellet_tracer_ends.is_empty():
 			var muzzle_pos: Vector3 = _get_muzzle_world_position()
 			FxManagerScript.spawn_tracers(scene, muzzle_pos, _pellet_tracer_ends)
@@ -1031,12 +976,13 @@ func _pick_remote_tracer_indices() -> Array[int]:
 	return picked
 
 
-func _play_hit_feedback_audio(
+func present_hit(
 	is_headshot: bool,
 	armor_hit: bool,
 	armor_broke: bool,
 	killed_target: bool
 ) -> void:
+	hit_confirmed.emit(is_headshot)
 	var am: Node = get_node_or_null("/root/AudioManager")
 	if am == null:
 		return
@@ -1113,12 +1059,11 @@ func resolve_hitscan(origin: Vector3, target_point: Vector3) -> Dictionary:
 ## Applies damage and reports whether the target accepted it. Players and bots return a
 ## bool from apply_damage(); for any legacy target that returns nothing we fall back to
 ## "it was alive when shot".
-func _deal_damage(target: Object, damage: float, is_headshot: bool) -> bool:
-	var was_alive: bool = not (target.has_method("is_dead") and target.call("is_dead"))
-	var accepted: Variant = target.call("apply_damage", damage, is_headshot, false, owner_player)
-	if typeof(accepted) == TYPE_BOOL:
-		return accepted
-	return was_alive
+func _deal_damage(target: Object, damage: float, is_headshot: bool,
+		shot: Combat.ShotResult = null) -> bool:
+	if shot == null:
+		shot = Combat.ShotResult.new()
+	return shot.apply(target, damage, is_headshot, false, owner_player)
 
 
 ## Draws one local tracer beam using FxManager's shared tracer mesh/material.

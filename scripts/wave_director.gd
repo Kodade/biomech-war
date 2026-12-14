@@ -513,47 +513,53 @@ func _make_bot_name(tier: String, index_in_wave: int) -> String:
 			return "T-800 W%d-%02d" % [_current_wave, index_in_wave]
 
 
-## Picks a spawn point that balances rotation and distance from living players
-## so reinforcements never materialize directly on top of an operator.
+## Prefer open ground behind cover. Rotate equivalent safe lanes and fall back
+## to a distant free point when every lane is exposed.
 func _pick_spawn_index() -> int:
-	var count: int = _spawn_points.size()
+	var count := _spawn_points.size()
 	if count <= 1:
 		return 0
+	var players: Array[Vector3] = []
+	var exclude: Array[RID] = []
+	for group in ["player", "biomech_bot"]:
+		for actor in get_tree().get_nodes_in_group(group):
+			if actor is CollisionObject3D:
+				exclude.append(actor.get_rid())
+			if group == "player" and actor is Node3D and not (actor.has_method("is_dead") and actor.is_dead()):
+				players.append(actor.global_position)
 
-	var player_positions: Array[Vector3] = []
-	var tree: SceneTree = get_tree()
-	if tree != null:
-		for node in tree.get_nodes_in_group("player"):
-			if node is Node3D and is_instance_valid(node):
-				if node.has_method("is_dead") and bool(node.call("is_dead")):
-					continue
-				player_positions.append((node as Node3D).global_position)
-
-	if player_positions.is_empty():
-		var idx: int = _next_spawn_idx % count
-		_next_spawn_idx += 1
-		return idx
-
-	# Rotate starting index each spawn so bots spread out across all arena lanes
-	# while rejecting any spawn within 10m of a living player if a safer one exists.
-	var start_idx: int = _next_spawn_idx % count
-	_next_spawn_idx += 1
-	var best_idx: int = start_idx
-	var best_min_dist: float = -1.0
-
-	for offset: int in range(count):
-		var candidate_idx: int = (start_idx + offset) % count
-		var sp: Vector3 = _spawn_points[candidate_idx]
-		var nearest_player: float = INF
-		for p_pos: Vector3 in player_positions:
-			nearest_player = minf(nearest_player, sp.distance_to(p_pos))
-		if nearest_player >= 12.0:
-			return candidate_idx
-		if nearest_player > best_min_dist:
-			best_min_dist = nearest_player
-			best_idx = candidate_idx
-
-	return best_idx
+	var space := get_viewport().find_world_3d().direct_space_state
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.45
+	capsule.height = 1.8
+	var probe := PhysicsShapeQueryParameters3D.new()
+	probe.shape = capsule
+	probe.collision_mask = 1
+	var best := _next_spawn_idx % count
+	var best_score := -INF
+	for offset in count:
+		var idx := (_next_spawn_idx + offset) % count
+		var point := _spawn_points[idx]
+		probe.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP)
+		var occupied := not space.intersect_shape(probe, 1).is_empty()
+		var nearest := INF
+		var exposed := false
+		for player in players:
+			nearest = minf(nearest, point.distance_to(player))
+			var ray := PhysicsRayQueryParameters3D.create(player + Vector3.UP * 1.6, point + Vector3.UP * 1.4, 1, exclude)
+			if space.intersect_ray(ray).is_empty():
+				exposed = true
+		# Distance breaks ties up to the original 12 m safe distance.
+		var score := minf(nearest, 12.0)
+		if occupied:
+			score -= 100.0
+		if exposed:
+			score -= 20.0
+		if score > best_score:
+			best = idx
+			best_score = score
+	_next_spawn_idx = best + 1
+	return best
 
 
 func _get_patrol_route(spawn_idx: int) -> Array[Vector3]:

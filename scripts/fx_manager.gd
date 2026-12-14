@@ -45,47 +45,81 @@ static var _explosion_spark_mat: StandardMaterial3D = null
 static var _explosion_proc: ParticleProcessMaterial = null
 
 
-## Spawns bullet impact sparks (metal/bots) or dust puffs (concrete/walls)
-## plus a brief point-light flash, using the per-scene impact pool.
-## Pass `with_light = false` to skip the flash (used by shotgun pellet batching so
-## one blast lights the scene once instead of eight times).
-static func spawn_impact_sparks(parent: Node, pos: Vector3, normal: Vector3, is_metal: bool, with_light: bool = true) -> void:
-	if parent == null or not is_instance_valid(parent) or parent.get_tree() == null:
-		return
-	var pool: ImpactPool = _get_impact_pool(parent)
-	if pool == null:
-		return
-	var dir := normal.normalized() if normal.length_squared() > 0.0001 else Vector3.UP
-	pool.emit_impact(pos + dir * 0.02, dir, is_metal, with_light)
+## Read armor before applying damage. A head area belongs to its character.
+static func impact_category(collider: Object, target: Object = null) -> String:
+	if target == null and collider is CharacterBody3D:
+		target = collider
+	if target != null and "armor" in target and target.armor > 0.0:
+		return "armor"
+	if target is CharacterBody3D:
+		return "metal" if target.is_in_group("biomech_bot") else "flesh"
+	var node := collider as Node
+	var hint := ""
+	for depth in 3:
+		if node == null:
+			break
+		if node.has_meta("audio_surface"):
+			var tag := _surface_hint(str(node.get_meta("audio_surface")))
+			if tag != "":
+				return tag
+		if hint == "":
+			for group in node.get_groups():
+				hint = _surface_hint(str(group))
+				if hint != "":
+					break
+		if hint == "":
+			hint = _surface_hint(str(node.name))
+		if hint == "" and depth == 0:
+			for child in node.get_children():
+				if child is MeshInstance3D and child.mesh and child.mesh.get_surface_count() > 0:
+					var mat: Material = child.get_active_material(0)
+					if mat:
+						hint = _surface_hint(mat.resource_name + " " + mat.resource_path.get_file())
+						if hint != "":
+							break
+		node = node.get_parent()
+	return hint if hint != "" else "concrete"
 
 
-## Spawns a batch of impacts in one call. Each entry is a Dictionary with
-## "position" (Vector3), "normal" (Vector3) and "is_metal" (bool).
-## At most `max_effects` impacts are drawn (metal/target hits first, since they
-## matter most for hit feedback) and only ONE flash light is used for the batch.
-static func spawn_impact_batch(parent: Node, impacts: Array, max_effects: int = 4) -> void:
-	if impacts.is_empty() or parent == null or not is_instance_valid(parent) or parent.get_tree() == null:
+static func _surface_hint(value: String) -> String:
+	var label := value.to_lower()
+	for key in ["metal", "steel", "iron", "grate", "armor", "flesh", "rubble", "gravel", "debris", "concrete"]:
+		if label.contains(key):
+			if key in ["steel", "iron", "grate"]:
+				return "metal"
+			if key in ["gravel", "debris"]:
+				return "rubble"
+			return key
+	return ""
+
+
+static func sparks_for(category: String) -> bool:
+	return category in ["metal", "armor"]
+
+
+## Use the same bounded contacts, in the same order, on every machine.
+static func select_impacts(impacts: Array, limit: int) -> Array:
+	var selected: Array = []
+	for category in ["armor", "flesh", "metal", "rubble", "concrete"]:
+		for entry in impacts:
+			if entry.category == category:
+				selected.append(entry)
+				if selected.size() >= limit:
+					return selected
+	return selected
+
+
+static func spawn_impact_batch(parent: Node, impacts: Array) -> void:
+	if parent == null or impacts.is_empty():
 		return
-	var metal: Array = []
-	var other: Array = []
-	for entry in impacts:
-		if typeof(entry) != TYPE_DICTIONARY:
+	var pool := _get_impact_pool(parent)
+	for i in impacts.size():
+		var entry: Dictionary = impacts[i]
+		# A soft hit uses the character's damage flash and flinch, never a wall decal.
+		if entry.category == "flesh":
 			continue
-		if bool(entry.get("is_metal", false)):
-			metal.append(entry)
-		else:
-			other.append(entry)
-	var ordered: Array = metal + other
-	var count: int = mini(ordered.size(), maxi(max_effects, 1))
-	for i in range(count):
-		var e: Dictionary = ordered[i]
-		spawn_impact_sparks(
-			parent,
-			e.get("position", Vector3.ZERO),
-			e.get("normal", Vector3.UP),
-			bool(e.get("is_metal", false)),
-			i == 0
-		)
+		var normal: Vector3 = entry.normal.normalized()
+		pool.emit_impact(entry.position + normal * 0.02, normal, sparks_for(entry.category), i == 0)
 
 
 ## Draws short-lived bullet tracer beams from `from_pos` to each point in `to_points`.

@@ -1,4 +1,6 @@
 extends Area3D
+
+const Combat := preload("res://scripts/combat_authority.gd")
 ## Physical RPG rocket projectile with glowing exhaust and radial splash damage.
 
 const GrenadeScript := preload("res://scripts/projectile_grenade.gd")
@@ -82,6 +84,7 @@ func _explode(direct_hit: Node3D) -> void:
 	effects.broadcast(origin, blast_radius, false)
 
 	# Radial splash damage to bots and players
+	var shot := Combat.ShotResult.new()
 	for target in get_tree().get_nodes_in_group("damageable"):
 		if not target is Node3D:
 			continue
@@ -93,6 +96,7 @@ func _explode(direct_hit: Node3D) -> void:
 			if target.has_method("apply_damage"):
 				if shooter and shooter.has_method("set_last_attack_context"):
 					shooter.set_last_attack_context("RPG-7", false)
-				target.apply_damage(dmg, false, true, shooter)
+				shot.apply(target, dmg, false, true, shooter)
+	shot.finish(shooter)
 
 	queue_free()

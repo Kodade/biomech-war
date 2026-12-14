@@ -1,4 +1,6 @@
 extends RigidBody3D
+
+const Combat := preload("res://scripts/combat_authority.gd")
 ## Physical throwable for Frag Grenade (splash damage) and Flashbang (blind/stun).
 
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
@@ -49,6 +51,8 @@ func _build_visuals() -> void:
 # existing gameplay paths. Projectiles themselves have no matching remote node.
 class DetonationEffects extends Node:
 	func broadcast(origin: Vector3, radius: float, flash: bool) -> void:
+		if not multiplayer.is_server() or not Combat.in_arena(origin):
+			return
 		present(origin, radius, flash)
 		var network := get_node_or_null("/root/NetworkManager")
 		if network == null or not network.is_multiplayer_active():
@@ -58,9 +62,9 @@ class DetonationEffects extends Node:
 			if network.players.has(peer):
 				present.rpc_id(peer, origin, radius, flash)
 
-	@rpc("any_peer", "call_remote", "reliable")
+	@rpc("authority", "call_remote", "unreliable")
 	func present(origin: Vector3, radius: float, flash: bool) -> void:
-		if not origin.is_finite() or not is_finite(radius):
+		if not Combat.in_arena(origin) or not is_finite(radius):
 			return
 		var scene := get_tree().current_scene
 		if scene == null:
@@ -120,6 +124,7 @@ func _detonate() -> void:
 
 
 func _apply_frag(origin: Vector3) -> void:
+	var shot := Combat.ShotResult.new()
 	for target in get_tree().get_nodes_in_group("damageable"):
 		if not target is Node3D:
 			continue
@@ -130,7 +135,8 @@ func _apply_frag(origin: Vector3) -> void:
 			if target.has_method("apply_damage"):
 				if thrower and thrower.has_method("set_last_attack_context"):
 					thrower.set_last_attack_context("FRAG GRENADE", false)
-				target.apply_damage(max_damage * falloff, false, true, thrower)
+				shot.apply(target, max_damage * falloff, false, true, thrower)
+	shot.finish(thrower)
 
 
 func _apply_flashbang(origin: Vector3) -> void:

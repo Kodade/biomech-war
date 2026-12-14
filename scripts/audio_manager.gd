@@ -59,7 +59,8 @@ const SMOKE_MIN_RADIUS: float = 2.0
 const SMOKE_MAX_RADIUS: float = 12.0
 const SMOKE_MIN_DURATION: float = 2.0
 const SMOKE_MAX_DURATION: float = 25.0
-const SMOKE_REQUEST_COOLDOWN_MSEC: int = 400
+const Combat := preload("res://scripts/combat_authority.gd")
+const ImpactFX := preload("res://scripts/fx_manager.gd")
 
 ## Studio pack locations. Variants are numbered from 01 with no gaps.
 const STUDIO_SFX_PATH: String = "res://assets/audio/sfx/%s_%02d.ogg"
@@ -92,7 +93,7 @@ const CLIP_BUS: Dictionary = {
 	"reload": &"Foley", "empty_click": &"Foley", "smoke_hiss": &"Foley",
 	"footstep": &"Foley", "footstep_metal": &"Foley", "footstep_rubble": &"Foley",
 	"bot_step_standard": &"Foley", "bot_step_enforcer": &"Foley", "bot_step_juggernaut": &"Foley",
-	"impact_metal": &"Impacts", "impact_concrete": &"Impacts", "explosion": &"Impacts",
+	"impact_flesh": &"Impacts", "impact_metal": &"Impacts", "impact_concrete": &"Impacts", "explosion": &"Impacts",
 	"flash_crack": &"Impacts", "smoke_pop": &"Impacts", "armor_hit": &"Impacts",
 	"armor_break": &"Impacts",
 	"hit_body": &"Feedback", "hit_head": &"Feedback", "kill_confirm": &"Feedback",
@@ -153,7 +154,6 @@ var _bus: StringName = &"Master"
 
 ## Host-tracked active smoke volumes for authoritative replication & inspection.
 var _active_smoke_volumes: Array[Dictionary] = []
-var _last_smoke_request_msec: Dictionary = {}
 
 
 func _ready() -> void:
@@ -468,24 +468,40 @@ func play_gunshot_3d(weapon_name: String, world_pos: Vector3) -> void:
 
 
 ## Broadcasts a spatial 3D gunshot to all other peers in multiplayer.
-func broadcast_gunshot_3d(weapon_name: String, world_pos: Vector3) -> void:
+func broadcast_gunshot_3d(weapon_name: String, world_pos: Vector3, shooter: int = 1) -> void:
+	if _is_multiplayer() and multiplayer.is_server():
+		_rpc_play_gunshot_3d.rpc(weapon_name, world_pos, shooter)
+
+
+func play_impact_3d(world_pos: Vector3, category: String) -> void:
+	match category:
+		"metal":
+			play_3d("impact_metal", world_pos, -4.0, _jitter(0.08), 48.0)
+		"armor":
+			play_3d("impact_metal", world_pos, -7.0, 0.78 * _jitter(0.05), 38.0)
+		"flesh":
+			play_3d("impact_flesh", world_pos, -6.0, _jitter(0.08), 28.0)
+		"rubble":
+			play_3d("impact_concrete", world_pos, -6.0, 0.72 * _jitter(0.08), 38.0)
+		"concrete":
+			play_3d("impact_concrete", world_pos, -6.0, _jitter(0.10), 42.0)
+
+
+## One spatial sound per shot, even when multiple pellets land.
+func broadcast_impacts(impacts: Array, limit: int = 1) -> void:
+	if not _is_host() or impacts.is_empty():
+		return
+	var batch := ImpactFX.select_impacts(impacts, clampi(limit, 1, 4))
+	_present_impacts(batch)
 	if _is_multiplayer():
-		_rpc_play_gunshot_3d.rpc(weapon_name, world_pos)
+		_rpc_impacts.rpc(batch)
 
 
-## Plays a 3D spatial bullet impact (metal ricochet/clank vs concrete/stone thud).
-func play_impact_3d(world_pos: Vector3, is_metal: bool = false) -> void:
-	if is_metal:
-		play_3d("impact_metal", world_pos, -4.0, _jitter(0.08), 48.0)
-	else:
-		play_3d("impact_concrete", world_pos, -6.0, _jitter(0.10), 42.0)
-
-
-## Plays a bullet impact locally in 3D and relays it to remote peers in multiplayer.
-func broadcast_impact_3d(world_pos: Vector3, is_metal: bool = false) -> void:
-	play_impact_3d(world_pos, is_metal)
-	if _is_multiplayer():
-		_rpc_play_impact_3d.rpc(world_pos, is_metal)
+func _present_impacts(batch: Array) -> void:
+	if batch.is_empty() or batch.size() > 4:
+		return
+	ImpactFX.spawn_impact_batch(get_tree().current_scene, batch)
+	play_impact_3d(batch[0].position, batch[0].category)
 
 
 ## Magazine out / magazine in "click-clack".
@@ -524,7 +540,7 @@ func play_explosion(pos: Vector3 = Vector3.ZERO) -> void:
 ## Plays a 3D explosion locally and broadcasts it to remote peers in multiplayer.
 func broadcast_explosion_3d(world_pos: Vector3) -> void:
 	play_explosion(world_pos)
-	if _is_multiplayer():
+	if _is_multiplayer() and multiplayer.is_server():
 		_rpc_play_explosion_3d.rpc(world_pos)
 
 
@@ -684,8 +700,6 @@ func replicate_smoke_volume(origin: Vector3, radius: float = 5.5, duration: floa
 
 	if _is_host():
 		_host_broadcast_smoke_volume(origin, safe_radius, safe_duration)
-	else:
-		_rpc_request_smoke_volume.rpc_id(1, origin, safe_radius, safe_duration)
 
 
 ## Returns currently active host-tracked smoke volume descriptors (pruned by expiry).
@@ -721,21 +735,6 @@ func _prune_expired_smoke_volumes() -> void:
 	_active_smoke_volumes = kept
 
 
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_request_smoke_volume(origin: Vector3, radius: float, duration: float) -> void:
-	if not _is_multiplayer() or not multiplayer.is_server():
-		return
-	if not origin.is_finite():
-		return
-	var sender_id: int = multiplayer.get_remote_sender_id()
-	var now: int = Time.get_ticks_msec()
-	var last_msec: int = int(_last_smoke_request_msec.get(sender_id, -SMOKE_REQUEST_COOLDOWN_MSEC))
-	if now - last_msec < SMOKE_REQUEST_COOLDOWN_MSEC:
-		return
-	_last_smoke_request_msec[sender_id] = now
-	_host_broadcast_smoke_volume(origin, radius, duration)
-
-
 @rpc("authority", "call_local", "reliable")
 func _rpc_spawn_smoke_volume(origin: Vector3, radius: float, duration: float, server_expiry_msec: int) -> void:
 	_spawn_replicated_smoke_local(origin, radius, duration, server_expiry_msec)
@@ -751,25 +750,21 @@ func _spawn_replicated_smoke_local(origin: Vector3, radius: float, duration: flo
 		ProjectileSmokeScript.spawn_smoke_volume(scene_root, origin, radius, duration, server_expiry_msec)
 
 
-@rpc("any_peer", "call_remote", "unreliable")
-func _rpc_play_gunshot_3d(weapon_name: String, world_pos: Vector3) -> void:
-	if not world_pos.is_finite():
-		return
-	play_gunshot_3d(weapon_name, world_pos)
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_play_gunshot_3d(weapon_name: String, world_pos: Vector3, shooter: int) -> void:
+	if multiplayer.get_unique_id() != shooter and Combat.in_arena(world_pos):
+		play_gunshot_3d(weapon_name, world_pos)
 
 
-@rpc("any_peer", "call_remote", "unreliable")
-func _rpc_play_impact_3d(world_pos: Vector3, is_metal: bool) -> void:
-	if not world_pos.is_finite():
-		return
-	play_impact_3d(world_pos, is_metal)
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_impacts(batch: Array) -> void:
+	_present_impacts(batch)
 
 
-@rpc("any_peer", "call_remote", "unreliable")
+@rpc("authority", "call_remote", "unreliable")
 func _rpc_play_explosion_3d(world_pos: Vector3) -> void:
-	if not world_pos.is_finite():
-		return
-	play_explosion(world_pos)
+	if Combat.in_arena(world_pos):
+		play_explosion(world_pos)
 
 
 func _is_multiplayer() -> bool:
@@ -914,6 +909,7 @@ func _build_all_clips() -> void:
 	_synth_clip("gun_plasma", _make_plasma, 2)
 	_synth_clip("smoke_pop", _make_smoke_pop, 2)
 	_synth_clip("smoke_hiss", _make_smoke_hiss, 2)
+	_synth_clip("impact_flesh", _make_impact_flesh, 2)
 	_synth_clip("impact_metal", _make_impact_metal, 2)
 	_synth_clip("impact_concrete", _make_impact_concrete, 2)
 	_synth_clip("reload", _make_reload, 1)
@@ -1143,6 +1139,13 @@ func _make_impact_metal() -> AudioStreamWAV:
 	# Subtle descending ricochet zip
 	_add_tone(b, 0.008, 0.14, _synth_rng.randf_range(3400.0, 4400.0), 1150.0, 0.045, 0.28, 0.001, 0.045)
 	return _to_wav(b, 0.78, 1.8)
+
+
+func _make_impact_flesh() -> AudioStreamWAV:
+	var b := _new_buffer(0.12)
+	_add_tone(b, 0.0, 0.09, 130.0, 50.0, 0.015, 0.8, 0.001, 0.026)
+	_add_noise(b, 0.0, 0.08, 0.65, 0.018, 1400.0, 250.0)
+	return _to_wav(b, 0.7, 1.3)
 
 
 ## Bullet impact on concrete / stone: dry crunch + scattered grit debris.

@@ -1,4 +1,6 @@
 extends Area3D
+
+const Combat := preload("res://scripts/combat_authority.gd")
 ## Physical Phase-40 Plasma Rifle energy bolt projectile.
 ## Travels rapidly along `direction`, emits a bright cyan glow, supports headshot
 ## detection via `head_hitbox` Area3D, and cleans up via a node-owned Timer.
@@ -181,39 +183,21 @@ func _impact(target: Node, is_headshot: bool, hit_pos: Vector3, hit_normal: Vect
 	_impacted = true
 	global_position = hit_pos
 
-	var dealt_damage: bool = false
-	if target != null and is_instance_valid(target) and target.has_method("apply_damage"):
-		var target_alive: bool = not (target.has_method("is_dead") and bool(target.is_dead()))
-		if shooter != null and is_instance_valid(shooter) and shooter.has_method("set_last_attack_context"):
-			shooter.set_last_attack_context(weapon_name, is_headshot)
-		target.apply_damage(damage, is_headshot, false, shooter)
-		dealt_damage = target_alive
-
-	if dealt_damage and _is_local_player_shooter():
-		var am: Node = get_node_or_null("/root/AudioManager")
-		if am != null and am.has_method("play_hitmarker"):
-			am.play_hitmarker(is_headshot)
-		var hud_node: Variant = shooter.get("hud")
-		if hud_node is Object and (hud_node as Object).has_method("show_hitmarker"):
-			(hud_node as Object).call("show_hitmarker", is_headshot)
-
-	# Spawn impact sparks + cyan plasma flash burst at the impact point
-	var scene_root: Node = get_tree().current_scene
-	if scene_root != null and is_instance_valid(scene_root):
-		FxManagerScript.spawn_impact_sparks(scene_root, hit_pos, hit_normal, true)
-		_spawn_cyan_impact_burst(scene_root, hit_pos, hit_normal)
-
+	# The predicted bolt is visual only. Contact comes from the host.
+	if multiplayer.is_server():
+		var shot := Combat.ShotResult.new()
+		var category := FxManagerScript.impact_category(target)
+		if target.has_method("apply_damage"):
+			if is_instance_valid(shooter) and shooter.has_method("set_last_attack_context"):
+				shooter.set_last_attack_context(weapon_name, is_headshot)
+			if not shot.apply(target, damage, is_headshot, false, shooter):
+				queue_free()
+				return
+			shot.finish(shooter)
+		AudioManager.broadcast_impacts([{"position": hit_pos, "normal": hit_normal, "category": category}])
+	if multiplayer.is_server() and get_tree().current_scene:
+		_spawn_cyan_impact_burst(get_tree().current_scene, hit_pos, hit_normal)
 	queue_free()
-
-
-func _is_local_player_shooter() -> bool:
-	if shooter == null or not is_instance_valid(shooter):
-		return false
-	if not shooter.is_in_group("player"):
-		return false
-	if shooter.has_method("is_local_authority"):
-		return bool(shooter.is_local_authority())
-	return true
 
 
 ## Spawns a brief glowing cyan plasma flash & spark burst at the hit point,
