@@ -6,10 +6,14 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: "Optional existing release tag to attach builds to (e.g. v0.1.2)"
-        required: false
-        default: ""
+      tag:
+        description: "Existing release tag (e.g. v0.4.1)"
+        required: true
+        type: string
+
+concurrency:
+  group: desktop-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -21,9 +25,52 @@ env:
 jobs:
   export-desktop:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      target_sha: ${{ steps.resolve.outputs.target_sha }}
+      manifest_sha: ${{ steps.checksums.outputs.manifest_sha }}
     steps:
-      - name: Checkout repository
+      - name: Validate tag and resolve its remote commit
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]] || ! git check-ref-format "refs/tags/$TAG"; then
+            echo "::error::Expected a valid release tag such as v0.4.1."
+            exit 1
+          fi
+          # The commits endpoint dereferences annotated tags as well as lightweight tags.
+          TARGET_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)"
+          if [[ ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ "$GITHUB_EVENT_NAME" == push && "$TARGET_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Cannot confirm the remote commit for $TAG."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout resolved release commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve.outputs.target_sha }}
+          persist-credentials: false
+
+      - name: Verify checkout and game version
+        env:
+          TARGET_SHA: ${{ steps.resolve.outputs.target_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse HEAD)" != "$TARGET_SHA" ]]; then
+            echo "::error::Expected $TAG at $TARGET_SHA, got $(git rev-parse HEAD)."
+            exit 1
+          fi
+          APP_VERSION="$(sed -nE 's/^const APP_VERSION(: *String)? *:?= *"([^"]+)".*$/\2/p' scripts/game_config.gd)"
+          if [[ "$APP_VERSION" != "${TAG#v}" ]]; then
+            echo "::error::APP_VERSION ($APP_VERSION) does not match $TAG."
+            exit 1
+          fi
 
       - name: Cache Godot binary and export templates
         id: cache-godot
@@ -55,28 +102,9 @@ jobs:
         # (FileVersion / ProductVersion) metadata in step with the release tag:
         # v0.3.2 -> 0.3.2 / 0.3.2.0. Pre-release suffixes (v0.3.2-rc1) are dropped
         # because both platforms require purely numeric versions.
-        env:
-          INPUT_TAG: ${{ inputs.release_tag }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
-          TAG="$INPUT_TAG"
-          if [ -z "$TAG" ] && [ "$REF_TYPE" = "tag" ]; then
-            TAG="$REF_NAME"
-          fi
-          if [ -z "$TAG" ]; then
-            echo "No release tag; keeping the versions committed in export_presets.cfg."
-            exit 0
-          fi
-          VERSION="${TAG#v}"
-          NUMERIC="$(printf '%s' "$VERSION" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || true)"
-          if [ -z "$NUMERIC" ]; then
-            echo "::warning::Tag '$TAG' has no numeric version; keeping export_presets.cfg versions."
-            exit 0
-          fi
-          # Pad to exactly MAJOR.MINOR.PATCH, then add the Windows 4th field.
-          IFS=. read -r MAJ MIN PAT <<< "$NUMERIC"
-          SHORT="${MAJ}.${MIN:-0}.${PAT:-0}"
+          SHORT="$(cut -d. -f1-3 <<< "${TAG#v}")"
+          SHORT="${SHORT%%-*}"
           WIN="${SHORT}.0"
           sed -i -E \
             -e "s/^application\/short_version=\".*\"/application\/short_version=\"${SHORT}\"/" \
@@ -107,6 +135,15 @@ jobs:
 
           ls -lh dist/
 
+      - name: Record desktop SHA-256 checksums
+        id: checksums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum BioMechWar-macOS.zip BioMechWar-Windows.zip BioMechWar-Linux.tar.gz > checksums.sha256
+          # Pin the manifest outside the artifact so replacing both files and hashes fails.
+          echo "manifest_sha=$(sha256sum checksums.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -114,18 +151,13 @@ jobs:
           path: dist/*
 
       - name: Create or update draft GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="${{ inputs.release_tag }}"
-          if [ -z "$TAG" ]; then
-            TAG="${GITHUB_REF_NAME}"
-          fi
 
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
-          TAG="$TAG" NOTES_FILE="$NOTES_FILE" python3 - << 'PY'
+          NOTES_FILE="$NOTES_FILE" python3 - << 'PY'
           import os
           import pathlib
           import re
@@ -172,20 +204,25 @@ jobs:
           # Upload only macOS .zip and Linux .tar.gz here; signed macOS .dmg and
           # Authenticode-signed Windows .zip are attached by their signing jobs
           # before publish-release flips the draft live.
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          (cd dist && sha256sum -c checksums.sha256)
+          if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"; then
+            if [[ "$draft" != true ]]; then
+              echo "::error::Refusing to overwrite published release $TAG."
+              exit 1
+            fi
             gh release upload "$TAG" dist/BioMechWar-macOS.zip dist/BioMechWar-Linux.tar.gz --clobber
           else
             gh release create "$TAG" dist/BioMechWar-macOS.zip dist/BioMechWar-Linux.tar.gz \
-              --draft \
+              --verify-tag --draft \
               --title "BioMech War $TAG" \
               --notes-file "$NOTES_FILE"
           fi
 
   sign-notarize-macos:
     needs: export-desktop
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: macos-latest
     outputs:
+      asset_sha: ${{ steps.upload.outputs.asset_sha }}
       signed: ${{ steps.check-secrets.outputs.enabled }}
     steps:
       - name: Check signing secrets
@@ -207,9 +244,22 @@ jobs:
           name: biomech-war-desktop-builds
           path: dist
 
+      - name: Verify exported desktop checksums
+        if: steps.check-secrets.outputs.enabled == 'true'
+        shell: bash
+        working-directory: dist
+        env:
+          MANIFEST_SHA: ${{ needs.export-desktop.outputs.manifest_sha }}
+        run: |
+          set -euo pipefail
+          echo "$MANIFEST_SHA  checksums.sha256" | shasum -a 256 --check
+          shasum -a 256 --check checksums.sha256
+
       - name: Import Developer ID certificate, sign, notarize, and upload DMG
+        id: upload
         if: steps.check-secrets.outputs.enabled == 'true'
         env:
+          TAG: ${{ needs.export-desktop.outputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
@@ -224,10 +274,6 @@ jobs:
             exit 1
           fi
           APPLE_SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-Developer ID Application: Keith Bloemendaal (7J7BA9AK78)}"
-          TAG="${{ inputs.release_tag }}"
-          if [ -z "$TAG" ]; then
-            TAG="${GITHUB_REF_NAME}"
-          fi
 
           KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
           KEYCHAIN_PASS="$(openssl rand -hex 24)"
@@ -296,6 +342,7 @@ jobs:
           xcrun stapler validate "$OUT_DMG"
           spctl -a -vv -t open --context context:primary-signature "$OUT_DMG"
 
+          echo "asset_sha=$(shasum -a 256 "$OUT_DMG" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           gh release upload "$TAG" "$OUT_DMG" -R "$GITHUB_REPOSITORY" --clobber
 
       - name: Clean up temporary keychain
@@ -306,9 +353,9 @@ jobs:
 
   sign-windows:
     needs: export-desktop
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: windows-latest
     outputs:
+      asset_sha: ${{ steps.upload.outputs.asset_sha }}
       signed: ${{ steps.check-secrets.outputs.enabled }}
     env:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -333,6 +380,17 @@ jobs:
           name: biomech-war-desktop-builds
           path: dist
 
+      - name: Verify exported desktop checksums
+        if: steps.check-secrets.outputs.enabled == 'true'
+        shell: bash
+        working-directory: dist
+        env:
+          MANIFEST_SHA: ${{ needs.export-desktop.outputs.manifest_sha }}
+        run: |
+          set -euo pipefail
+          echo "$MANIFEST_SHA  checksums.sha256" | sha256sum -c -
+          sha256sum -c checksums.sha256
+
       - name: Extract Windows binary & authenticate Azure CLI
         if: steps.check-secrets.outputs.enabled == 'true'
         shell: pwsh
@@ -355,37 +413,53 @@ jobs:
           timestamp-digest: SHA256
 
       - name: Verify Authenticode signature, repackage, and upload to GitHub Release
+        id: upload
         if: steps.check-secrets.outputs.enabled == 'true'
         shell: pwsh
         env:
+          TAG: ${{ needs.export-desktop.outputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "${{ inputs.release_tag }}"
-          if (-not $tag) { $tag = $env:GITHUB_REF_NAME }
           $sig = Get-AuthenticodeSignature "win-sign/BioMechWar.exe"
           Write-Host "Signature Status: $($sig.Status) — Signer: $($sig.SignerCertificate.Subject)"
           if ($sig.Status -ne "Valid") {
             throw "Authenticode signature verification failed: $($sig.Status)"
           }
           Compress-Archive -Path win-sign/* -DestinationPath dist/BioMechWar-Windows.zip -Force
-          gh release upload "$tag" dist/BioMechWar-Windows.zip -R "$env:GITHUB_REPOSITORY" --clobber
+          $digest = (Get-FileHash dist/BioMechWar-Windows.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "asset_sha=$digest" >> $env:GITHUB_OUTPUT
+          gh release upload "$env:TAG" dist/BioMechWar-Windows.zip -R "$env:GITHUB_REPOSITORY" --clobber
 
   publish-release:
     needs: [export-desktop, sign-notarize-macos, sign-windows]
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: ubuntu-latest
     steps:
+      - name: Download exported desktop builds
+        uses: actions/download-artifact@v4
+        with:
+          name: biomech-war-desktop-builds
+          path: dist
+
+      - name: Verify exported desktop checksums
+        working-directory: dist
+        env:
+          MANIFEST_SHA: ${{ needs.export-desktop.outputs.manifest_sha }}
+        run: |
+          set -euo pipefail
+          echo "$MANIFEST_SHA  checksums.sha256" | sha256sum -c -
+          sha256sum -c checksums.sha256
+
       - name: Verify signed assets and atomically publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.export-desktop.outputs.tag }}
+          TARGET_SHA: ${{ needs.export-desktop.outputs.target_sha }}
+          MACOS_SHA: ${{ needs.sign-notarize-macos.outputs.asset_sha }}
+          WINDOWS_SHA: ${{ needs.sign-windows.outputs.asset_sha }}
           MACOS_SIGNED: ${{ needs.sign-notarize-macos.outputs.signed }}
           WINDOWS_SIGNED: ${{ needs.sign-windows.outputs.signed }}
         run: |
           set -euo pipefail
-          TAG="${{ inputs.release_tag }}"
-          if [ -z "$TAG" ]; then
-            TAG="${GITHUB_REF_NAME}"
-          fi
 
           if [ "$MACOS_SIGNED" != "true" ]; then
             echo "::error::macOS signing/notarization was skipped; refusing to publish unsigned release $TAG." >&2
@@ -396,21 +470,21 @@ jobs:
             exit 1
           fi
 
-          ASSETS="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
-          echo "Attached assets on $TAG:"
-          echo "$ASSETS"
-
-          REQUIRED_ASSETS=(
-            "BioMechWar-${TAG}-macOS-signed.dmg"
-            "BioMechWar-Windows.zip"
-            "BioMechWar-Linux.tar.gz"
+          # Check what will actually go live, including both newly signed files.
+          DMG="BioMechWar-${TAG}-macOS-signed.dmg"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir draft \
+            --pattern "$DMG" --pattern BioMechWar-Windows.zip \
+            --pattern BioMechWar-macOS.zip --pattern BioMechWar-Linux.tar.gz
+          (
+            cd draft
+            grep -Fv 'BioMechWar-Windows.zip' ../dist/checksums.sha256 | sha256sum -c -
+            echo "$MACOS_SHA  $DMG" | sha256sum -c -
+            echo "$WINDOWS_SHA  BioMechWar-Windows.zip" | sha256sum -c -
           )
-          for asset in "${REQUIRED_ASSETS[@]}"; do
-            if ! printf '%s\n' "$ASSETS" | grep -Fxq "$asset"; then
-              echo "::error::Required release asset '$asset' is missing from draft release $TAG; leaving release as draft." >&2
-              exit 1
-            fi
-          done
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" != "$TARGET_SHA" ]]; then
+            echo "::error::Tag $TAG no longer points to $TARGET_SHA."
+            exit 1
+          fi
 
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
           echo "Published BioMech War $TAG with verified signed macOS and Windows builds."
