@@ -130,6 +130,8 @@ func _test_menu(gc: Node) -> void:
 	print("        viewport visible rect = %s" % bounds)
 	_check(bounds.size.is_equal_approx(Vector2(VIEW_SIZE)), "viewport is %dx%d" % [VIEW_SIZE.x, VIEW_SIZE.y])
 
+	var badge := menu.find_child("VersionBadge", true, false) as Label
+	_check(_fits(badge, bounds) and badge.text == "v" + gc.APP_VERSION, "visible badge matches release version")
 	var deploy: Button = menu.get("_deploy_btn")
 	var settings: Button = menu.get("_settings_btn")
 	_check(deploy != null and settings != null, "menu built DEPLOY and SETTINGS buttons")

@@ -6,11 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-14
+
 ### Characters and animation
 
 - Resistance operators have amber wraparound visors, respirators and layered field gear. Biomechs have red sensor arrays, articulated armor and distinct Enforcer and Juggernaut silhouettes.
 - Feet follow forward, backward and sideways movement. Remote players bend their knees to crouch. Hands follow the held prop through movement, aiming and recovery. Characters buckle at the knees and settle onto their backs when defeated.
 - Shared meshes reduce draw calls in groups. Cosmetic choices retain the same movement, health and hit regions.
+
+### Fixed
+
+- The menu now shows the installed game version.
 
 ## [0.4.4] - 2026-12-14
 

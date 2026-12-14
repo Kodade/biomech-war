@@ -82,8 +82,6 @@ const STATUS_INFO := Color(0.6, 0.68, 0.76)
 const STATUS_OK := Color(0.45, 0.95, 0.6)
 const STATUS_AMBER := Color(1.0, 0.74, 0.28)
 const STATUS_ERROR := Color(1.0, 0.4, 0.35)
-## v0.2.0 menu version badge (matches release tag even before Track A bumps GameConfig).
-const MENU_VERSION_BADGE: String = "v0.4.0"
 
 var _subtitle_label: Label
 var _quick_play_btn: Button
@@ -532,7 +530,8 @@ func _build_menu() -> void:
 
 	# Version badge, bottom-right corner (above the menu, below the Settings / Browser modals).
 	var badge := Label.new()
-	badge.text = MENU_VERSION_BADGE
+	badge.name = "VersionBadge"
+	badge.text = "v" + GameConfig.APP_VERSION
 	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
