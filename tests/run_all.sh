@@ -77,7 +77,7 @@ run_step "bash -n play.sh"               bash -n play.sh
 # Import first so a fresh clone (or CI runner) has .godot/ caches and class UIDs ready.
 CHECK_GODOT_ERRORS=1 run_step "godot --import" "$GODOT" --headless --path . --import --quit
 
-for t in test_assets_and_audio test_combat_authority test_v042_p1_combat_ai test_hit_regions test_bot_targeting test_v022_player_feel test_menu_and_arenas test_match_results test_controls_and_dedicated; do
+for t in test_assets_and_audio test_combat_authority test_v042_p1_combat_ai test_v043_p2_polish test_hit_regions test_bot_targeting test_v022_player_feel test_menu_and_arenas test_match_results test_controls_and_dedicated; do
   CHECK_GODOT_ERRORS=1 run_step "$t.gd" timeout 300 "$GODOT" --headless --path . -s "res://tests/$t.gd"
 done
 

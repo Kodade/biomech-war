@@ -6,7 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-The [roadmap](https://github.com/Kodade/biomech-war/blob/main/docs/ROADMAP.md) continues with v0.4.3 maintenance work ahead of v0.5.0.
+The [roadmap](https://github.com/Kodade/biomech-war/blob/main/docs/ROADMAP.md) continues with v0.5.0 esports-grade server authority.
+
+## [0.4.3] - 2026-12-14
+
+### Fixed & Improved (All 5 P2 Findings)
+- **Animated Reload Interactions, Synced Remote Weapons & Ownership Extraction (#31)**:
+  - Replaced whole-model tilt reloads with multi-stage first-person hand, magazine, and bolt/slide animations that cancel cleanly on swap or death.
+  - Synchronized all 7 remote operator weapon silhouettes on `CharacterRig` while keeping hitboxes unchanged.
+  - Extracted `scripts/world_marker_projector.gd` and `scripts/smoke_manager.gd` with 29 new unit assertions in `tests/test_v043_p2_polish.gd`.
+- **Worker/Node Relay Parity, Docs Sync & Bundled License Notices (#30)**:
+  - Added bounded streaming request body limits and per-IP quota expiry pruning to `relay-server/worker.js` plus a shared Node/Worker behavioral contract suite (`relay-server/test_contract.js`) in CI.
+  - Synchronized `CHANGELOG.md`, `docs/CHANGELOG.md`, `docs/index.md`, `README.md`, and `project.godot` (tested on Godot 4.7.2, compatible with 4.3+).
+  - Recorded SHA-256 digests for all 12 Poly Haven textures in `THIRD_PARTY_LICENSES.md` and bundled `LICENSE`, `THIRD_PARTY_LICENSES.md`, and font OFL notices into macOS, Windows, and Linux packages.
 
 ## [0.4.2] - 2026-12-14
 
