@@ -67,7 +67,7 @@ func configure(arena: Node3D, player_spawn_points: Array[Vector3]) -> void:
 
 
 ## Runs the full arena match startup sequence:
-## 1. Starts MatchManager before spawning so register_combatant() calls persist.
+## 1. Starts MatchManager before spawning. Each actor registers its own stable ID in _ready().
 ## 2. Spawns deterministic pickups, bots (or Co-op WaveDirector), and players.
 ## 3. Connects multiplayer disconnect signals.
 func start_session(pickup_defs: Array, bot_spawns: Array) -> void:
@@ -230,15 +230,6 @@ func _on_server_disconnected() -> void:
 		tree.change_scene_to_file("res://scenes/main.tscn")
 
 
-func register_combatant_safe(combatant_name: String, team_id: String) -> void:
-	var mm: Node = get_node_or_null("/root/MatchManager")
-	if mm != null and mm.has_method("register_combatant"):
-		if mm.has_method("get_team_score"):
-			mm.call("register_combatant", combatant_name, team_id)
-		else:
-			mm.call("register_combatant", combatant_name)
-
-
 # =========================================================================
 #  PICKUPS, BOTS & PLAYERS (deterministic names on arena root)
 # =========================================================================
@@ -312,7 +303,6 @@ func spawn_bots(bot_spawns: Array) -> void:
 		waypoints.assign(info[2])
 		bot.patrol_waypoints = waypoints
 		_arena.add_child(bot)
-		register_combatant_safe(bot.bot_name, bot.team_id)
 
 
 ## Builds balanced Resistance / Biomech team & callsign assignments for TDM bots.
@@ -389,7 +379,6 @@ func spawn_players() -> void:
 		player.team_id = "resistance" if coop_active else (get_local_player_team() if tdm_active else "")
 		player.position = _player_spawn_points[0]
 		_arena.add_child(player)
-		register_combatant_safe("YOU", player.team_id)
 		return
 
 	# Multiplayer mode: deterministically spawn one PlayerScene per connected peer.
@@ -429,4 +418,3 @@ func spawn_players() -> void:
 		player.set_multiplayer_authority(pid)
 		player.position = _player_spawn_points[idx % _player_spawn_points.size()]
 		_arena.add_child(player)
-		register_combatant_safe(player.display_name, player.team_id)

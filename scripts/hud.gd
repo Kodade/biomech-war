@@ -2761,17 +2761,14 @@ func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[
 			if mm != null and mm.has_method("get_scoreboard_sorted"):
 				ffa_rows = mm.get_scoreboard_sorted()
 		var tie_leaders: Array[String] = _get_ffa_tie_leaders(ffa_rows)
-		var win_key: String = winner_name.strip_edges().to_lower()
-		if not tie_leaders.is_empty() or win_key == "draw" or win_key.contains("draw"):
+		# Callsigns (even "DRAW") are display text. Only equal top scores mean a tie.
+		if not tie_leaders.is_empty():
 			_end_title_label.text = "MATCH TIED — DRAW"
 			_end_title_label.add_theme_color_override("font_color", BRAND_AMBER)
-			if not tie_leaders.is_empty():
-				var top_kills: int = 0
-				for entry: Dictionary in ffa_rows:
-					top_kills = maxi(top_kills, int(entry.get("kills", 0)))
-				_end_winner_label.text = "TIED AT %d KILLS: %s" % [top_kills, ", ".join(tie_leaders)]
-			else:
-				_end_winner_label.text = "NO WINNER — MATCH ENDED IN A DRAW"
+			var top_kills: int = 0
+			for entry: Dictionary in ffa_rows:
+				top_kills = maxi(top_kills, int(entry.get("kills", 0)))
+			_end_winner_label.text = "TIED AT %d KILLS: %s" % [top_kills, ", ".join(tie_leaders)]
 		else:
 			_end_title_label.text = "VICTORY" if player_won else "DEFEAT"
 			_end_title_label.add_theme_color_override(

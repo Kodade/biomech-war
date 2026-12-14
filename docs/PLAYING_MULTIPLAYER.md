@@ -15,18 +15,11 @@ BioMech War supports **2–8 players** (with optional Biomech AI bots) using God
 3. **Host:** Click **START MATCH** on the right-hand Multiplayer panel.
 
 ### 2. Different Houses Over the Internet
-Because match traffic travels directly from the Host's computer over **UDP port `7777`**, home routers block outside friends unless the Host uses one of these two quick options:
+Click **HOST MATCH** and check the NAT status. The game tries UPnP automatically. If the lobby shows **INTERNET READY (UPnP)**, share the room code and have your friend click **JOIN BY CODE**.
 
-- **Option A — Free Tailscale (Easiest, zero router settings):**
-  1. Both you and your friend install [Tailscale](https://tailscale.com) (free, takes 2 minutes).
-  2. **Host:** Click **HOST MATCH**.
-  3. **Friend:** Enter the Host's Tailscale IP (`100.x.y.z`) in **Join Address** and click **JOIN MATCH**.
-- **Option B — Router Port Forward (`S7-XXXX` Room Codes):**
-  1. **Host:** Forward **UDP port `7777`** on your home router to your computer's local IP.
-  2. **Host:** Click **HOST MATCH** → copy the **`S7-XXXX`** room code and text it to your friends.
-  3. **Friends:** Paste the code into **Room Code** → click **JOIN BY CODE**!
+A room code looks up the host address. Match traffic goes directly to the host using ENet over UDP (default port `7777`). A valid code alone cannot guarantee that the host is reachable.
 
-*(Zero-router-config online play via WebRTC NAT traversal or public dedicated servers is planned for **v0.2.0** — see the [Roadmap](ROADMAP.md).)*
+If you see **LAN ONLY (UPnP UNAVAILABLE)** or a friend cannot connect, try a [dedicated server](DEPLOY.md) reachable by both players. If you already share a private network such as Tailscale, your friend can enter the host's address on that network in **Join Address** and click **JOIN MATCH**.
 
 ### 3. Testing Two Windows on One Computer (macOS)
 ```bash
