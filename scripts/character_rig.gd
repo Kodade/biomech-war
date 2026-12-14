@@ -27,6 +27,7 @@ extends Node3D
 ## (or biomech_enforcer.glb / biomech_juggernaut.glb for tiered wave bots) and setup()
 ## will use it while keeping every combat readability cue active.
 
+const WeaponModels := preload("res://scripts/weapon_models.gd")
 const PBR = preload("res://scripts/pbr_materials.gd")
 
 const MIXAMO_PATH := "res://assets/models/characters/%s_%s.glb"
@@ -49,6 +50,7 @@ var right_leg: Node3D
 var left_shin: Node3D
 var right_shin: Node3D
 var rifle: Node3D
+var _equipped_model := ""
 
 var gender: String = "Man"
 var skin: String = "Human Resistance"
@@ -349,7 +351,8 @@ func _build_procedural_body() -> void:
 
 	# ---------------- RIFLE PROP (held in front of chest) ----------------
 	rifle = _pivot(torso, "rifle", RIFLE_BASE)
-	_build_rifle(rifle, is_biomech, is_juggernaut, palette)
+	_equipped_model = ""
+	_build_rifle(_pivot(rifle, "BotProp", Vector3.ZERO), is_biomech, is_juggernaut, palette)
 
 	# ---------------- LEGS (hip + knee pivots) ----------------
 	left_leg = _pivot(_body_root, "left_leg", Vector3(-hip_half, HIP_HEIGHT, 0))
@@ -722,6 +725,21 @@ func _build_arm(arm: Node3D, side: float, is_biomech: bool, is_enforcer: bool,
 		left_forearm = fore
 	else:
 		right_forearm = fore
+
+
+## Only the visual child changes. The rig keeps its existing pose and hit regions.
+func set_weapon_model(model_id: String) -> void:
+	if model_id == _equipped_model or not WeaponModels.DEFAULT_MUZZLE_OFFSETS.has(model_id):
+		return
+	_equipped_model = model_id
+	for child in rifle.get_children():
+		rifle.remove_child(child)
+		child.queue_free()
+	var model := WeaponModels.build_weapon_model(model_id)
+	var gloves := model.get_node_or_null("Gloves")
+	if gloves:
+		gloves.free()
+	rifle.add_child(model)
 
 
 func _build_rifle(parent: Node3D, is_biomech: bool, is_juggernaut: bool, p: Dictionary) -> void:
