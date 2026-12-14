@@ -48,23 +48,6 @@ func wreck(pose: Transform3D, noise: Texture2D, index: int) -> void:
 	finish()
 
 
-func plume(base: Vector3, height: float, noise: Texture2D, strength: float) -> void:
-	var cloud := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.size = Vector2(height * 0.67, height)
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/ruins_smoke.gdshader")
-	mat.set_shader_parameter("turbulence", noise)
-	mat.set_shader_parameter("phase", rng.randf())
-	mat.set_shader_parameter("heat", strength)
-	quad.material = mat
-	cloud.mesh = quad
-	cloud.position = frame * (base + Vector3.UP * height * 0.5)
-	cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	cloud.extra_cull_margin = height * 0.35
-	add_child(cloud)
-
-
 func horizon(noise: Texture2D) -> void:
 	place()
 	for base in [Vector3(19, 8, -37), Vector3(34, 7, 7), Vector3(-27, 7, 34), Vector3(-35, 7, -11)]:

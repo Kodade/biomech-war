@@ -56,16 +56,20 @@ const MOON_BLUE := Color(0.549, 0.722, 1.0) # #8CB8FF
 var _searchlight: SpotLight3D
 var _time: float = 0.0
 
-# --- Materials ---
-var _asphalt_mat: StandardMaterial3D
+# --- Scenery and materials ---
+const Convoy := preload("res://scripts/bridge/convoy.gd")
+const Catwalks := preload("res://scripts/bridge/catwalks.gd")
+var _convoy: Convoy
+var _walks: Catwalks
+var _weather: Texture2D
+var _asphalt_mat: ShaderMaterial
 var _concrete_mat: StandardMaterial3D
 var _steel_mat: StandardMaterial3D
 var _grate_mat: StandardMaterial3D
 var _scorched_mat: StandardMaterial3D
-var _river_mat: StandardMaterial3D
+var _river_mat: ShaderMaterial
 var _ember_mat: StandardMaterial3D
 var _flare_mat: StandardMaterial3D
-var _crack_mat: StandardMaterial3D
 
 ## Flickering lights (flares & embers): each entry is [OmniLight3D, base_energy, phase].
 var _flicker_lights: Array = []
@@ -90,12 +94,22 @@ func _ready() -> void:
 	_session = ArenaSessionScript.attach(self, _player_spawn_points)
 	_init_materials()
 	_build_atmosphere()
+	if _weather != null:
+		_walks = Catwalks.new()
+		_walks.name = "Catwalks"
+		add_child(_walks)
+		_walks.build()
+		_convoy = Convoy.new()
+		_convoy.name = "Convoy"
+		add_child(_convoy)
 	_build_deck_and_plazas()
 	_build_catwalks_and_ramps()
 	_build_bridge_structure()
 	_build_convoy_and_cover()
 	_build_flares()
 	_build_landmark_cues()
+	if _weather != null:
+		_build_waterfront()
 	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
 
 
@@ -133,23 +147,30 @@ func _physics_process(_delta: float) -> void:
 # =========================================================================
 
 func _init_materials() -> void:
-	_asphalt_mat = PBR.surface("floor", Color(0.1, 0.11, 0.13).lightened(0.19), 0.0, 0.93)
+	# Share a single seamless tile between sky, asphalt, water and smoke.
+	if DisplayServer.get_name() != "headless":
+		var noise := FastNoiseLite.new()
+		noise.seed = 417
+		noise.frequency = 0.014
+		noise.fractal_octaves = 6
+		var tile := noise.get_seamless_image(384, 384)
+		tile.generate_mipmaps()
+		_weather = ImageTexture.create_from_image(tile)
+	_asphalt_mat = ShaderMaterial.new()
+	_asphalt_mat.shader = preload("res://shaders/bridge_road.gdshader")
+	_asphalt_mat.set_shader_parameter("weather", _weather)
+	_asphalt_mat.set_shader_parameter("asphalt", preload("res://assets/textures/worn_asphalt_diff_1k.jpg"))
+	_asphalt_mat.set_shader_parameter("normal_map", preload("res://assets/textures/worn_asphalt_nor_gl_1k.jpg"))
+	_asphalt_mat.set_shader_parameter("wear", preload("res://assets/textures/worn_plaster_wall_diff_1k.jpg"))
+	_river_mat = ShaderMaterial.new()
+	_river_mat.shader = preload("res://shaders/bridge_river.gdshader")
+	_river_mat.set_shader_parameter("weather", _weather)
 	_concrete_mat = PBR.surface("concrete", Color(0.21, 0.23, 0.26).lightened(0.19), 0.0, 0.88)
 	_steel_mat = PBR.surface("trim", Color(0.18, 0.21, 0.25).lightened(0.19), 0.8, 0.35)
 	_grate_mat = PBR.surface("grate", Color(0.11, 0.13, 0.17).lightened(0.19), 0.85, 0.45)
 	_scorched_mat = PBR.surface("rust", Color(0.07, 0.065, 0.06).lightened(0.19), 0.65, 0.7)
-	_river_mat = _make_mat(Color(0.02, 0.035, 0.06), 0.3, 0.15)
-	_crack_mat = _make_mat(Color(0.03, 0.03, 0.035), 0.0, 1.0)
 	_ember_mat = _make_emissive(Color(1.0, 0.22, 0.05), 4.0)
 	_flare_mat = _make_emissive(CRIMSON, 6.0)
-
-
-func _make_mat(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.metallic = metallic
-	mat.roughness = roughness
-	return mat
 
 
 func _make_emissive(color: Color, energy: float) -> StandardMaterial3D:
@@ -166,11 +187,9 @@ func _build_atmosphere() -> void:
 	var quality: String = _session.get_atmosphere_quality()
 	var env := Environment.new()
 	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.03, 0.055, 0.115)       # night sky with readable horizon lift
-	sky_mat.sky_horizon_color = Color(0.095, 0.15, 0.25)
-	sky_mat.ground_bottom_color = Color(0.02, 0.03, 0.055)
-	sky_mat.ground_horizon_color = Color(0.065, 0.10, 0.175)
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = preload("res://shaders/bridge_sky.gdshader")
+	sky_mat.set_shader_parameter("weather", _weather)
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -180,7 +199,10 @@ func _build_atmosphere() -> void:
 
 	# Long-span visibility: crisp fog & controlled bloom so distant deck silhouettes read cleanly.
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.13, 0.20, 0.32)
+	env.fog_light_color = Color(0.219, 0.29, 0.416)
+	env.fog_sky_affect = 0.14
+	env.fog_height = -9.0
+	env.fog_height_density = 0.093
 	if quality == "low":
 		env.fog_density = 0.0040
 		env.volumetric_fog_enabled = false
@@ -196,10 +218,12 @@ func _build_atmosphere() -> void:
 		env.glow_hdr_threshold = 1.15
 	else:
 		# Medium (default): clear long-range bridge sightlines without bloom washout.
-		env.fog_density = 0.0062
-		env.volumetric_fog_enabled = false
+		env.fog_density = 0.0052
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = 0.0027
+		env.volumetric_fog_albedo = Color(0.58, 0.72, 0.89)
 		env.glow_enabled = true
-		env.glow_intensity = 0.44
+		env.glow_intensity = 0.68
 		env.glow_bloom = 0.08
 		env.glow_hdr_threshold = 1.18
 
@@ -213,7 +237,9 @@ func _build_atmosphere() -> void:
 	moon.light_color = Color(0.62, 0.78, 1.0)
 	moon.light_energy = 2.35
 	moon.shadow_enabled = true
-	moon.rotation_degrees = Vector3(-36, 28, 0)
+	moon.rotation_degrees = Vector3(-21, 171, 0)
+	moon.light_specular = 0.47
+	moon.directional_shadow_max_distance = 76.0
 	add_child(moon)
 
 	# Opposite shadowless rim/fill light so under-bridge catwalks and convoy cover stay readable.
@@ -221,7 +247,7 @@ func _build_atmosphere() -> void:
 	rim.light_color = Color(0.50, 0.68, 0.94)
 	rim.light_energy = 0.36
 	rim.shadow_enabled = false
-	rim.rotation_degrees = Vector3(-26, -152, 0)
+	rim.rotation_degrees = Vector3(-26, -19, 0)
 	add_child(rim)
 
 	# Hunter-Killer searchlight on the north tower crossbeam, sweeping south along the deck.
@@ -229,7 +255,8 @@ func _build_atmosphere() -> void:
 	_searchlight.position = Vector3(0, 23.0, 33.5)
 	_searchlight.rotation_degrees = Vector3(-32, 0, 0)
 	_searchlight.light_color = Color(0.7, 0.88, 1.0)
-	_searchlight.light_energy = 14.0
+	_searchlight.light_energy = 17.0
+	_searchlight.light_volumetric_fog_energy = 3.0
 	_searchlight.spot_range = 75.0
 	_searchlight.spot_angle = 16.0
 	add_child(_searchlight)
@@ -242,14 +269,6 @@ func _build_atmosphere() -> void:
 func _build_deck_and_plazas() -> void:
 	# Main highway deck (top at Y = 0).
 	_add_block(Vector3(0, -0.5, 0), Vector3(DECK_HALF_WIDTH * 2.0, 1.0, DECK_HALF_LENGTH * 2.0), _asphalt_mat)
-	# Faded lane markings (visual only).
-	for x in [-3.0, 3.0]:
-		for i in range(-6, 7):
-			_add_visual_box(Vector3(x, 0.01, float(i) * 4.6), Vector3(0.15, 0.02, 2.0), _concrete_mat)
-	# Cracks across the collapsed mid-span (visual only).
-	_add_visual_box(Vector3(-4.0, 0.012, -7.0), Vector3(6.0, 0.02, 0.25), _crack_mat, Vector3(0, 18, 0))
-	_add_visual_box(Vector3(4.5, 0.012, 7.5), Vector3(7.0, 0.02, 0.3), _crack_mat, Vector3(0, -24, 0))
-
 	# Low concrete jersey barriers along both deck edges (1m: you can vault them and drop
 	# onto the catwalks below — the river rescue covers any miss).
 	for side in [-1.0, 1.0]:
@@ -328,24 +347,12 @@ func _build_bridge_structure() -> void:
 	for x in [-6.0, -2.0, 2.0, 6.0]:
 		_add_visual_box(Vector3(x, -1.6, 0), Vector3(0.6, 1.2, DECK_HALF_LENGTH * 2.0), _steel_mat)
 
-	# Suspension towers on the plazas, crossbeams and hanging cables.
+	# Original solid towers and the crossbeams supporting the new suspension kit.
 	for zs in [-1.0, 1.0]:
 		var tz: float = 33.5 * zs
 		for xs in [-1.0, 1.0]:
 			_add_block(Vector3(17.0 * xs, 13.0, tz), Vector3(2.5, 26.0, 2.5), _concrete_mat)
-			var tower_top := Vector3(17.0 * xs, 24.0, tz)
-			for cz in [26.0, 20.0, 14.0, 8.0]:
-				_add_visual_beam(tower_top, Vector3(8.9 * xs, 1.0, cz * zs), 0.06, _steel_mat)
 		_add_visual_box(Vector3(0, 24.5, tz), Vector3(36.0, 1.2, 1.6), _concrete_mat)
-		# Snapped cable dangling over the collapsed section (visual only).
-		_add_visual_beam(Vector3(-17.0, 24.0, tz), Vector3(-11.0, 6.0, 4.0 * zs), 0.05, _steel_mat)
-
-	# Dead highway lamp posts along the barriers (visual only).
-	for side in [-1.0, 1.0]:
-		for z in [-24.0, -12.0, 12.0, 24.0]:
-			var lx: float = (DECK_HALF_WIDTH - 0.25) * side
-			_add_visual_box(Vector3(lx, 3.5, z), Vector3(0.18, 6.0, 0.18), _steel_mat)
-			_add_visual_box(Vector3(lx - 0.8 * side, 6.4, z), Vector3(1.8, 0.15, 0.35), _steel_mat)
 
 
 # =========================================================================
@@ -390,7 +397,7 @@ func _add_jersey_barrier(base: Vector3, width: float) -> void:
 			_add_visual_box(marker + Vector3(0, 0.20, 0), Vector3(0.18, 0.055, 0.04), _ember_mat)
 
 
-## Burnt military truck: chassis, cab, bent cargo ribs, wheels, embers and a glow.
+## The body and cab stay solid even on servers that skip rendering.
 func _add_truck_wreck(center: Vector3, yaw_deg: float) -> void:
 	var root := Node3D.new()
 	root.position = center
@@ -400,24 +407,8 @@ func _add_truck_wreck(center: Vector3, yaw_deg: float) -> void:
 	# Solid chassis bed (2.6m wide, 7m long) and cab at the front.
 	_add_prop_block(Vector3(0, 0.75, 0), Vector3(2.6, 1.5, 7.0), Vector3.ZERO, _scorched_mat, root)
 	_add_prop_block(Vector3(0, 2.1, 2.3), Vector3(2.4, 1.2, 2.2), Vector3(0, 0, 4), _scorched_mat, root)
-	# Bent cargo-frame ribs (visual only).
-	for z in [-3.0, -1.6, -0.2]:
-		_add_visual_box(Vector3(-1.2, 2.1, z), Vector3(0.1, 1.2, 0.1), _steel_mat, Vector3(0, 0, 12), root)
-		_add_visual_box(Vector3(1.2, 2.1, z), Vector3(0.1, 1.2, 0.1), _steel_mat, Vector3(0, 0, -9), root)
-	_add_visual_box(Vector3(0, 2.7, -1.6), Vector3(2.4, 0.08, 0.1), _steel_mat, Vector3(0, 0, 7), root)
-	# Wheels (visual only).
-	for z in [-2.5, 0.0, 2.5]:
-		for x in [-1.35, 1.35]:
-			var wheel := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.5
-			cyl.bottom_radius = 0.5
-			cyl.height = 0.35
-			wheel.mesh = cyl
-			wheel.material_override = _scorched_mat
-			wheel.rotation_degrees = Vector3(0, 0, 90)
-			wheel.position = Vector3(x, 0.5, z)
-			root.add_child(wheel)
+	if _convoy != null:
+		_convoy.truck(root.transform, _weather)
 	# Smouldering embers + flickering glow.
 	for e in [Vector3(0.6, 1.52, -1.0), Vector3(-0.7, 1.53, 0.8), Vector3(0.2, 2.72, 2.4)]:
 		var ember := MeshInstance3D.new()
@@ -446,6 +437,8 @@ func _add_car_wreck(center: Vector3, yaw_deg: float) -> void:
 	add_child(root)
 	_add_prop_block(Vector3(0, 0.55, 0), Vector3(2.0, 0.9, 4.4), Vector3.ZERO, _scorched_mat, root)
 	_add_prop_block(Vector3(0, 1.3, -0.3), Vector3(1.7, 0.6, 2.2), Vector3(0, 0, -3), _scorched_mat, root)
+	if _convoy != null:
+		_convoy.car(root.transform)
 
 
 # =========================================================================
@@ -560,16 +553,17 @@ func _add_prop_block(pos: Vector3, size: Vector3, rot_deg: Vector3, mat: Materia
 	col.shape = box_shape
 	body.add_child(col)
 
+	# Vehicle roots supply batched visuals for both the body and cabin.
+	if parent != null:
+		parent.add_child(body)
+		return
 	var mesh := MeshInstance3D.new()
 	var box_mesh := BoxMesh.new()
 	box_mesh.size = size
 	mesh.mesh = box_mesh
 	mesh.material_override = mat
 	body.add_child(mesh)
-	if parent != null:
-		parent.add_child(body)
-	else:
-		add_child(body)
+	add_child(body)
 
 
 ## Decorative box with no collision.
@@ -585,26 +579,6 @@ func _add_visual_box(pos: Vector3, size: Vector3, mat: Material, rot_deg: Vector
 		parent.add_child(mesh)
 	else:
 		add_child(mesh)
-
-
-## Thin decorative cylinder stretched between two points (cables, snapped stays).
-func _add_visual_beam(from: Vector3, to: Vector3, radius: float, mat: Material) -> void:
-	var dir: Vector3 = to - from
-	var length: float = dir.length()
-	if length < 0.01:
-		return
-	var mesh := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = length
-	mesh.mesh = cyl
-	mesh.material_override = mat
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Cylinders stand along local Y: aim -Z at the target, then tip Y onto that axis.
-	var beam_basis: Basis = Basis.looking_at(dir / length, Vector3.UP) * Basis(Vector3.RIGHT, PI * 0.5)
-	mesh.transform = Transform3D(beam_basis, (from + to) * 0.5)
-	add_child(mesh)
 
 
 ## Walkable ramp whose TOP surface runs exactly from `bottom` to `top`.
@@ -623,6 +597,8 @@ func _add_ramp(bottom: Vector3, top: Vector3, width: float, rail_height: float) 
 	var thickness: float = 0.5
 	var ramp_basis: Basis = Basis.looking_at(dir, Vector3.UP)
 	var surface_mid: Vector3 = (start + top) * 0.5
+	if _walks != null:
+		_walks.ramp(Transform3D(ramp_basis, surface_mid), length)
 
 	var body := StaticBody3D.new()
 	body.set_meta("audio_surface", "metal")
@@ -708,3 +684,26 @@ func _get_bot_spawns() -> Array:
 			Vector3(12.5, cw, -14), Vector3(12.5, 0, 29),
 		]],
 	]
+
+
+## The gameplay bodies above remain the sole source of map collision.
+func _build_waterfront() -> void:
+	var harbor := preload("res://scripts/bridge/harbor.gd").new()
+	harbor.name = "Harbor"
+	harbor.weather = _weather
+	add_child(harbor)
+	harbor.build()
+	var span := preload("res://scripts/bridge/span.gd").new()
+	span.name = "Span"
+	add_child(span)
+	span.build()
+
+	# Cache only static scenery. Exclude the water, road and moving characters.
+	if _session.get_atmosphere_quality() != "low" and RenderingServer.get_current_rendering_method() == "forward_plus":
+		var probe := ReflectionProbe.new()
+		probe.position = Vector3(0, 1, 0)
+		probe.size = Vector3(113, 42, 94)
+		probe.max_distance = 165.0
+		probe.box_projection = true
+		probe.cull_mask = span.DISTRICT_LAYER
+		add_child(probe)
