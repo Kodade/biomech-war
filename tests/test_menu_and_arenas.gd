@@ -223,6 +223,32 @@ func _test_arenas() -> void:
 					overlaps.append("%s~%s" % [pa, pb])
 		_check(overlaps.is_empty(), "%s: no duplicate/overlapping spawns %s" % [map_id, "" if overlaps.is_empty() else str(overlaps)])
 
+		if map_id == "bio_vault":
+			_check_server_lab(arena)
 		arena.queue_free()
 		current_scene = null
 		await _wait_frames(3)
+
+
+# Independent coordinates catch accidental movement of an existing cover volume.
+func _check_server_lab(arena: Node) -> void:
+	var expected := [
+		Vector3(-12, 1.2, 13.5), Vector3(12, 1.2, 13.5),
+		Vector3(-12, 1.2, 18.5), Vector3(12, 1.2, 18.5),
+		Vector3(-4.5, 1.2, 16), Vector3(4.5, 1.2, 16),
+	]
+	var count := 0
+	for body in arena.get_children():
+		if not body is StaticBody3D or body.position.z < 9.3:
+			continue
+		for child in body.get_children():
+			if child is CollisionShape3D and child.shape is BoxShape3D:
+				if child.shape.size == Vector3(4, 2.4, 1):
+					count += 1
+					if not child.disabled and child.global_basis.is_equal_approx(Basis.IDENTITY):
+						expected.erase(child.global_position)
+	_check(count == 6 and expected.is_empty(), "Bio-Vault retains all six solid server banks")
+	if DisplayServer.get_name() == "headless":
+		_check(not arena.has_node("NorthServerLab"), "headless arena skips room rendering")
+	var atlas := load("res://assets/textures/server_lab_bounce.png") as Texture2D
+	_check(atlas != null and atlas.get_size() == Vector2(72, 120), "four 72 x 30 bounce slices load")

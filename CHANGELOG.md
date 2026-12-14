@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Rebuilt Bio-Vault’s North Server Lab around a failed coolant line. The six banks keep their original collision and spawn layout. The new room adds service panels, a wet floor, angled work lights, baked indirect lighting and a marked approach to containment.
+
 The [roadmap](https://github.com/Kodade/biomech-war/blob/main/docs/ROADMAP.md) continues with v0.5.0 esports-grade server authority.
 
 ## [0.4.3] - 2026-12-14
