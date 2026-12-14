@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Rebuilt Sector 7 Ruins as a moonlit freight district. A derailed train marks the north yard, fires burn behind the factories, and puddles reflect the broken overpass. The ramps, cover, spawns and patrol routes stay in place.
+
 - Added saved Quality, Balanced and Performance presets, fine 3D render scaling, anti-aliasing and an optional FPS counter. Preview changes in Settings or against the live arena from the pause menu. Existing profiles keep native resolution and 4× MSAA.
 
 - Rebuilt Foundry 09 for the night shift. Moonlight falls through the roof trusses onto marked routes. The west ladle pours while the east bath cools. Moving chassis trays, hydraulic presses and numbered loading bays keep the existing playable layout.

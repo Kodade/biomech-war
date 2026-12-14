@@ -285,11 +285,51 @@ func _test_arenas() -> void:
 		if map_id == "bio_vault":
 			_check_server_lab(arena)
 			_check_vault_rooms(arena)
+		if map_id == "sector7_ruins":
+			_check_ruins(arena)
 		if map_id == "foundry_09":
 			_check_foundry(arena)
 		arena.queue_free()
 		current_scene = null
 		await _wait_frames(3)
+
+
+func _check_ruins(arena: Node) -> void:
+	var ramps := [Vector3(-21.5, 2, 0), Vector3(21.5, 2, 0)]
+	var deck := false
+	var count := 0
+	for body in arena.find_children("*", "StaticBody3D", true, false):
+		for col in body.get_children():
+			if not col is CollisionShape3D or col.disabled:
+				continue
+			count += 1
+			if not col.shape is BoxShape3D:
+				continue
+			if col.shape.size == Vector3(9, 0.6, 5.5):
+				ramps.erase(col.global_position)
+			if col.shape.size == Vector3(36, 0.8, 7.5) and col.global_position == Vector3(0, 4, 0):
+				deck = true
+	_check(count == 54 and deck and ramps.is_empty(), "Sector 7 retains both ramps, deck and 54 solids")
+	_check(arena.call("get_player_spawn_points").size() == 10 and arena.call("_get_bot_spawns").size() == 5
+		and arena.call("_get_pickup_defs").size() == 6, "Sector 7 retains spawns, patrols and pickups")
+
+	# Servers skip scenery. Exercise each builder separately in CI as well.
+	for key in ["Skyline", "Depot", "Yard", "Overpass", "Salvage"]:
+		var section := arena.get_node_or_null(key)
+		if DisplayServer.get_name() == "headless":
+			_check(section == null, "Headless Sector 7 skips %s" % key)
+			section = load("res://scripts/ruins/%s.gd" % key.to_lower()).new()
+			root.add_child(section)
+			if key == "Salvage":
+				section.call("wreck", Transform3D.IDENTITY, null, 0)
+				section.call("horizon", null)
+			else:
+				section.call("build")
+		_check(section != null and not section.find_children("*", "MultiMeshInstance3D", true, false).is_empty()
+			and section.find_children("*", "CollisionObject3D", true, false).is_empty(),
+			"Sector 7 %s adds batched visuals without collision" % key)
+		if DisplayServer.get_name() == "headless":
+			section.free()
 
 
 # Independent coordinates catch accidental movement of an existing cover volume.

@@ -1,6 +1,6 @@
 extends Node3D
 ## Sector 7 Ruins (2029 Future-War Night) — First Arena Map for BioMech War.
-## Builds a playable atmospheric blockout:
+## A rain-soaked freight district beneath a broken freeway.
 ## - Cold blue night sky, volumetric fog, directional moonlight, sweeping searchlight
 ## - Scorched concrete courtyard & ruined cover walls
 ## - Elevated Broken Overpass with walkable ramps & central RPG spawn
@@ -20,14 +20,17 @@ const PBR = preload("res://scripts/pbr_materials.gd")
 const ArenaSessionScript := preload("res://scripts/arena_session.gd")
 const PickupScript := preload("res://scripts/pickup.gd")
 
-var _session: ArenaSessionScript = null
+const Salvage := preload("res://scripts/ruins/salvage.gd")
 
+var _session: ArenaSessionScript = null
+var _salvage: Salvage
+var _clouds: Texture2D
 var _searchlight: SpotLight3D
 var _search_time: float = 0.0
 
 var _concrete_mat: StandardMaterial3D
 var _dark_metal_mat: StandardMaterial3D
-var _asphalt_mat: StandardMaterial3D
+var _asphalt_mat: ShaderMaterial
 var _scorched_metal_mat: StandardMaterial3D
 var _rubble_mat: StandardMaterial3D
 var _ember_mat: StandardMaterial3D
@@ -59,8 +62,14 @@ func _ready() -> void:
 	_init_materials()
 	_build_atmosphere()
 	_build_arena_geometry()
+	if DisplayServer.get_name() != "headless":
+		_salvage = Salvage.new()
+		_salvage.name = "Salvage"
+		add_child(_salvage)
 	_build_wreckage_props()
-	_build_industrial_details()
+	if _salvage != null:
+		_salvage.horizon(_clouds)
+		_build_industrial_details()
 	_build_warning_lights()
 	_build_landmark_cues()
 	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
@@ -93,7 +102,12 @@ func _process(delta: float) -> void:
 
 
 func _init_materials() -> void:
-	_asphalt_mat = PBR.surface("floor", Color("393c40"), 0.08, 0.94)
+	_asphalt_mat = ShaderMaterial.new()
+	_asphalt_mat.shader = preload("res://shaders/ruins_road.gdshader")
+	_asphalt_mat.set_shader_parameter("asphalt", preload("res://assets/textures/worn_asphalt_diff_1k.jpg"))
+	_asphalt_mat.set_shader_parameter("bump", preload("res://assets/textures/worn_asphalt_nor_gl_1k.jpg"))
+	_asphalt_mat.set_shader_parameter("erosion", preload("res://assets/textures/worn_plaster_wall_diff_1k.jpg"))
+	_asphalt_mat.set_shader_parameter("cracks", preload("res://assets/textures/cracked_concrete_diff_1k.jpg"))
 	_concrete_mat = PBR.surface("concrete", Color("57534c"), 0.0, 0.95)
 	_dark_metal_mat = PBR.surface("trim", Color("535964"), 0.62, 0.54)
 	_scorched_metal_mat = PBR.surface("rust", Color("78665b"), 0.55, 0.82)
@@ -111,11 +125,17 @@ func _build_atmosphere() -> void:
 	var quality: String = _session.get_atmosphere_quality()
 	var env := Environment.new()
 	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.03, 0.055, 0.115)
-	sky_mat.sky_horizon_color = Color(0.14, 0.205, 0.32)
-	sky_mat.ground_bottom_color = Color(0.025, 0.035, 0.06)
-	sky_mat.ground_horizon_color = Color(0.065, 0.10, 0.175)
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = preload("res://shaders/ruins_sky.gdshader")
+	# Generate one small tile at load time. Sky, smoke and fire share it.
+	if DisplayServer.get_name() != "headless":
+		var weather := FastNoiseLite.new()
+		weather.seed = 732
+		weather.frequency = 0.013
+		weather.fractal_octaves = 6
+		_clouds = ImageTexture.create_from_image(weather.get_seamless_image(384, 384))
+		sky_mat.set_shader_parameter("cloud", _clouds)
+		_asphalt_mat.set_shader_parameter("basins", _clouds)
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -125,7 +145,8 @@ func _build_atmosphere() -> void:
 
 	# Tuned fog + glow so dark character silhouettes read crisply against ruined concrete.
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.13, 0.20, 0.32)
+	env.fog_sky_affect = 0.12
+	env.fog_light_color = Color(0.24, 0.31, 0.43)
 	if quality == "low":
 		env.fog_density = 0.0048
 		env.volumetric_fog_enabled = false
@@ -140,11 +161,13 @@ func _build_atmosphere() -> void:
 		env.glow_bloom = 0.12
 		env.glow_hdr_threshold = 1.15
 	else:
-		# Medium (default): crisp silhouette contrast without heavy volumetric scatter.
-		env.fog_density = 0.0072
-		env.volumetric_fog_enabled = false
+		# Thin ground haze catches the moving searchlight without hiding the deck.
+		env.fog_density = 0.006
+		env.volumetric_fog_enabled = true
+		env.volumetric_fog_density = 0.0034
+		env.volumetric_fog_albedo = Color(0.59, 0.73, 0.85)
 		env.glow_enabled = true
-		env.glow_intensity = 0.42
+		env.glow_intensity = 0.76
 		env.glow_bloom = 0.08
 		env.glow_hdr_threshold = 1.18
 
@@ -157,8 +180,10 @@ func _build_atmosphere() -> void:
 	var moon := DirectionalLight3D.new()
 	moon.light_color = Color(0.62, 0.78, 1.0)
 	moon.light_energy = 2.35
+	moon.light_specular = 0.36
+	moon.directional_shadow_max_distance = 63.0
 	moon.shadow_enabled = true
-	moon.rotation_degrees = Vector3(-42, 32, 0)
+	moon.rotation_degrees = Vector3(-28, -168, 0)
 	add_child(moon)
 
 	# Opposite shadowless rim/fill light so dark silhouettes separate cleanly from cover
@@ -166,7 +191,7 @@ func _build_atmosphere() -> void:
 	rim.light_color = Color(0.50, 0.68, 0.94)
 	rim.light_energy = 0.36
 	rim.shadow_enabled = false
-	rim.rotation_degrees = Vector3(-28, -148, 0)
+	rim.rotation_degrees = Vector3(-35, 18, 0)
 	add_child(rim)
 
 	# Sweeping Hunter-Killer overhead searchlight
@@ -176,7 +201,8 @@ func _build_atmosphere() -> void:
 	_searchlight.light_color = Color(0.7, 0.88, 1.0)
 	_searchlight.light_energy = 12.0
 	_searchlight.spot_range = 55.0
-	_searchlight.spot_angle = 22.0
+	_searchlight.spot_angle = 15.0
+	_searchlight.light_volumetric_fog_energy = 2.8
 	add_child(_searchlight)
 
 
@@ -322,6 +348,8 @@ func _add_wreckage_pile(center: Vector3, yaw_deg: float) -> void:
 	var pile := Node3D.new()
 	pile.position = center
 	pile.rotation_degrees.y = yaw_deg
+	if _salvage != null:
+		_salvage.wreck(pile.transform, _clouds, _ember_lights.size())
 	add_child(pile)
 
 	# Main crushed chassis hull (solid cover).
@@ -426,11 +454,11 @@ func _build_landmark_cues() -> void:
 	var tunnel_mat := _make_landmark_emissive(tunnel_red, 2.0)
 
 	# North vs. South perimeter wall orientation stripes & zone callout stencils
-	_add_visual_box(Vector3(0, 4.6, 29.18), Vector3(18.0, 0.16, 0.08), north_mat)
-	_add_landmark_sign(Vector3(0, 5.4, 29.12), Vector3(0, 180, 0), "NORTH COURTYARD // SECTOR 07-N", north_blue)
+	_add_visual_box(Vector3(0, 4.72, 28.93), Vector3(18.0, 0.16, 0.08), north_mat)
+	_add_landmark_sign(Vector3(0, 5.4, 28.87), Vector3(0, 180, 0), "NORTH COURTYARD // SECTOR 07-N", north_blue)
 
-	_add_visual_box(Vector3(0, 4.6, -29.18), Vector3(18.0, 0.16, 0.08), south_mat)
-	_add_landmark_sign(Vector3(0, 5.4, -29.12), Vector3(0, 0, 0), "SOUTH RUINS // SECTOR 07-S", south_amber)
+	_add_visual_box(Vector3(0, 4.72, -28.93), Vector3(18.0, 0.16, 0.08), south_mat)
+	_add_landmark_sign(Vector3(0, 5.4, -28.87), Vector3(0, 0, 0), "SOUTH RUINS // SECTOR 07-S", south_amber)
 
 	# Overpass silhouette edge strips & central RPG landing pad ring
 	_add_visual_box(Vector3(0, 4.42, 3.72), Vector3(35.0, 0.06, 0.08), ramp_mat)
@@ -452,7 +480,7 @@ func _build_landmark_cues() -> void:
 		_add_visual_box(Vector3(rx, 0.02, 2.5), Vector3(1.6, 0.03, 0.14), ramp_mat)
 		var ramp_lbl: String = "EAST RAMP // OVERPASS" if side > 0.0 else "WEST RAMP // OVERPASS"
 		var yaw: float = -90.0 if side > 0.0 else 90.0
-		_add_landmark_sign(Vector3(29.12 * side, 4.5, 0.0), Vector3(0, yaw, 0), ramp_lbl, ramp_cyan)
+		_add_landmark_sign(Vector3(28.87 * side, 5.4, 0.0), Vector3(0, yaw, 0), ramp_lbl, ramp_cyan)
 
 	# Bunker Tunnel threshold strips (North & South tunnel mouths)
 	_add_visual_box(Vector3(0, 0.02, 3.85), Vector3(16.0, 0.03, 0.16), tunnel_mat)
@@ -563,55 +591,27 @@ func _get_bot_spawns() -> Array:
 	]
 
 
-## Cosmetic details only. Keep the original cover and traversal bounds.
+## Only the original arena owns collision. Scenery is grouped by location
+## so distant architecture and small foreground parts can be culled separately.
 func _build_industrial_details() -> void:
-	var paint := PBR.surface("trim", Color("db922e"), 0.12, 0.83)
-	for side in [-1.0, 1.0]:
-		# Steel skirting and recessed hazard placards on the courtyard barriers.
-		for x in [-12, 0, 12]:
-			var z: float = side * (15.0 if x == 0 else 13.0)
-			var width := 4.0 if x == 0 else 5.5
-			var depth := 1.2 if x == 0 else 1.0
-			_add_visual_box(Vector3(x, 0.18, z), Vector3(width + 0.06, 0.36, depth + 0.08), _dark_metal_mat)
-			var face: float = z + side * (depth * 0.5 + 0.02)
-			_add_visual_box(Vector3(x, 1.88, face), Vector3(width, 0.36, 0.04), _scorched_metal_mat)
-			for i in range(-4, 5):
-				_add_visual_box(Vector3(x + i * 0.4, 1.88, face + side * 0.025), Vector3(0.19, 0.29, 0.012), paint, -0.45)
-			for edge in [-1, 1]:
-				_add_visual_box(Vector3(x + edge * (width * 0.5 - 0.16), 1.05, face), Vector3(0.11, 1.5, 0.06), _dark_metal_mat)
-			if _is_container(x, z):
-				# Top rail, locking bars and latches on the paired cargo doors.
-				_add_visual_box(Vector3(x, 2.70, z), Vector3(width, 0.18, depth + 0.06), _dark_metal_mat)
-				for offset in [-1.95, -0.32, 0.32, 1.95]:
-					var lock := Vector3(x + offset, 1.48, face + side * 0.065)
-					_add_visual_box(lock, Vector3(0.055, 2.30, 0.065), _dark_metal_mat)
-					_add_visual_box(lock + Vector3(0.09, -0.6, 0), Vector3(0.26, 0.07, 0.10), paint)
-				continue
-			for rod in 3:
-				_add_visual_box(Vector3(x + 1.0 + rod * 0.23, 2.4 if x == 0 else 2.8, z), Vector3(0.032, 0.55 + rod * 0.18, 0.032), _scorched_metal_mat, 0.3 - rod * 0.24)
+	for section in [
+		preload("res://scripts/ruins/skyline.gd"),
+		preload("res://scripts/ruins/depot.gd"),
+		preload("res://scripts/ruins/yard.gd"),
+		preload("res://scripts/ruins/overpass.gd"),
+	]:
+		var scenery: Node3D = section.new()
+		scenery.name = section.resource_path.get_file().get_basename().capitalize()
+		add_child(scenery)
+		scenery.build()
 
-		# Service conduits tucked below the overpass lip.
-		for y in [3.25, 3.47]:
-			var pipe := MeshInstance3D.new()
-			var tube := CylinderMesh.new()
-			tube.radial_segments = 10
-			tube.top_radius = 0.09
-			tube.bottom_radius = 0.09
-			tube.height = 35.5
-			pipe.mesh = tube
-			pipe.material_override = _scorched_metal_mat
-			pipe.rotation.z = PI / 2.0
-			pipe.position = Vector3(0, y, side * 3.72)
-			add_child(pipe)
-		for x in range(-16, 17, 4):
-			_add_visual_box(Vector3(x, 3.42, side * 3.72), Vector3(0.12, 0.56, 0.25), _dark_metal_mat)
-		for lane in [-4, 4]:
-			for dash in 5:
-				_add_visual_box(Vector3(lane, 0.006, side * (8 + 4 * dash)), Vector3(0.11, 0.01, 2.4), paint)
-
-		# Distant broken towers beyond the playable perimeter.
-		for i in 9:
-			var height := 9.0 + (i * 7) % 13
-			var center := Vector3(i * 9 - 36, height * 0.5, side * (43 + (i % 3) * 6))
-			_add_visual_box(center, Vector3(7, height, 8), _dark_metal_mat)
-			_add_visual_box(center + Vector3(1, height * 0.5, 0), Vector3(3, 3, 5), _scorched_metal_mat)
+	# One static capture of the district for wet pavement. Render layer 6 contains
+	# only scenery, so the moving bots cannot get baked into the reflection.
+	if _session.get_atmosphere_quality() != "low" and RenderingServer.get_current_rendering_method() == "forward_plus":
+		var reflection := ReflectionProbe.new()
+		reflection.position = Vector3(0, 2.0, 0)
+		reflection.size = Vector3(61, 12, 61)
+		reflection.origin_offset = Vector3(0, -1.2, 0)
+		reflection.box_projection = true
+		reflection.cull_mask = Salvage.DISTRICT_LAYER
+		add_child(reflection)
