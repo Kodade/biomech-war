@@ -58,6 +58,13 @@ var _list_in_flight: bool = false
 ## Required as `Authorization: Bearer <token>` on heartbeat and delete mutations.
 var _host_tokens: Dictionary = {}
 
+# Only the latest host or join attempt can publish results, even on same-code retries.
+var _generation: int = 0
+
+
+func cancel_pending_request() -> void:
+	_generation += 1
+
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -68,6 +75,7 @@ var _host_tokens: Dictionary = {}
 ## players, max_players, public, is_dedicated, internet_ready, state, joinable (see METADATA_KEYS).
 func create_room(server_url: String, host_name: String, address: String, port: int,
 		metadata: Dictionary = {}) -> void:
+	_generation += 1
 	var body: Dictionary = build_registration_payload(host_name, address, port, metadata)
 	_send(RequestKind.CREATE, _base_url(server_url) + "/rooms", HTTPClient.METHOD_POST, JSON.stringify(body), "")
 
@@ -106,6 +114,7 @@ func list_public_rooms(server_url: String = "") -> void:
 
 ## Look up a room by code. Emits room_resolved or room_error.
 func resolve_room(server_url: String, code: String) -> void:
+	_generation += 1
 	var clean: String = normalize_code(code)
 	if not is_valid_code(clean):
 		room_error.emit("\"%s\" is not a valid room code. Codes look like S7-4829." % code.strip_edges())
@@ -222,7 +231,7 @@ func _send(kind: RequestKind, url: String, method: HTTPClient.Method, body: Stri
 	add_child(http)
 	# bind() passes the node + context to the handler; the node owns the connection, so
 	# freeing the node also drops the connection — nothing can fire on a freed object.
-	http.request_completed.connect(_on_request_completed.bind(http, kind, code), CONNECT_ONE_SHOT)
+	http.request_completed.connect(_on_request_completed.bind(http, kind, code, _generation, url), CONNECT_ONE_SHOT)
 
 	var headers: PackedStringArray = PackedStringArray(["Accept: application/json"])
 	if body != "":
@@ -236,19 +245,32 @@ func _send(kind: RequestKind, url: String, method: HTTPClient.Method, body: Stri
 
 
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray,
-		body: PackedByteArray, http: HTTPRequest, kind: RequestKind, code: String) -> void:
+		body: PackedByteArray, http: HTTPRequest, kind: RequestKind, code: String,
+		generation: int, url: String) -> void:
 	# Always clean up the one-shot request node first.
 	http.queue_free()
 	if kind == RequestKind.LIST:
 		_list_in_flight = false
 
+	var stale := generation != _generation and kind in [RequestKind.CREATE, RequestKind.RESOLVE, RequestKind.HEARTBEAT]
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_fail(kind, _describe_transport_error(result))
+		if not stale:
+			_fail(kind, _describe_transport_error(result))
 		return
 
-	var text: String = body.get_string_from_utf8()
-	var parsed: Variant = JSON.parse_string(text) if text != "" else null
+	var json := JSON.new()
+	var parsed: Variant = json.data if json.parse(body.get_string_from_utf8()) == OK else null
 	var data: Dictionary = parsed if parsed is Dictionary else {}
+
+	if stale:
+		# Delete an obsolete registration at its original endpoint. Never touch the
+		# current token cache, even if both directories issued the same code.
+		if kind == RequestKind.CREATE and response_code >= 200 and response_code < 300:
+			var old_code := normalize_code(str(data.get("code", "")))
+			if is_valid_code(old_code):
+				_send(RequestKind.DELETE, url + "/" + old_code, HTTPClient.METHOD_DELETE,
+						"", old_code, str(data.get("host_token", "")))
+		return
 
 	if response_code < 200 or response_code >= 300:
 		var server_msg: String = str(data.get("error", ""))
