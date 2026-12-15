@@ -80,6 +80,7 @@ var bot_difficulty: String = GameConfig.DIFF_VETERAN
 ## Human-readable reason for the most recent unexpected disconnect. The main menu reads
 ## this on _ready() so it can explain why the player was kicked back to the menu.
 var last_disconnect_reason: String = ""
+var lobby_notice: String = ""
 
 const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
 const MapRegistryScript := preload("res://scripts/map_registry.gd")
@@ -805,6 +806,9 @@ func _rpc_load_arena(round_id: int, scene_path: String) -> void:
 
 
 func _load_arena(round_id: int, scene_path: String) -> void:
+	if match_state != MatchState.LOADING or round_id != _round_id:
+		return
+	await Deployment.begin(MapRegistryScript.get_display_name(GameConfig.selected_map_id))
 	if match_state == MatchState.LOADING and round_id == _round_id:
 		get_tree().change_scene_to_file(scene_path)
 
@@ -857,6 +861,9 @@ func _cancel_loading() -> void:
 func _rpc_return_to_lobby(round_id: int) -> void:
 	if not _sent_by_server() or round_id != _round_id or match_state == MatchState.LOBBY:
 		return
+	if match_state == MatchState.LOADING:
+		Deployment.hide()
+		lobby_notice = "Deployment cancelled. A player left or took too long to load. Check teams and try again."
 	_stop_server_match()
 	_set_match_state(MatchState.LOBBY)
 
@@ -883,10 +890,15 @@ func _is_known_arena_scene(scene_path: String) -> bool:
 # MultiplayerAPI signal handlers
 # ---------------------------------------------------------------------------
 
-func _on_peer_connected(_id: int) -> void:
-	# Nothing to do yet: the new client registers itself via _rpc_register_player
-	# right after its own connected_to_server signal fires.
-	pass
+func _on_peer_connected(id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	# A transport connection takes a slot even before it supplies a profile.
+	# Scope the deadline to this server so a later session cannot inherit it.
+	var server := multiplayer.multiplayer_peer
+	await get_tree().create_timer(JOIN_TIMEOUT).timeout
+	if multiplayer.multiplayer_peer == server and not players.has(id) and id in multiplayer.get_peers():
+		server.disconnect_peer(id)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -953,6 +965,8 @@ func _on_room_created(code: String, address: String, port: int) -> void:
 		return
 	_room_request = RoomRequest.NONE
 	GameConfig.active_room_code = code
+	# The map, roster or match state can change while registration is in flight.
+	refresh_room_listing()
 	if _heartbeat_timer != null:
 		_heartbeat_timer.start()
 	if is_dedicated_server:
@@ -1254,6 +1268,8 @@ func _reset_peer() -> void:
 	_load_timer.stop()
 	_waiting_for_arena.clear()
 	_round_id = 0
+	lobby_notice = ""
+	Deployment.hide()
 	match_state = MatchState.LOBBY
 
 	if active:

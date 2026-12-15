@@ -90,7 +90,7 @@ run_step "run_coop_net_test.sh" env GODOT="$GODOT" timeout 300 bash tests/run_co
 
 run_step "Room admission and directory retries" env GODOT="$GODOT" timeout 60 python3 tests/run_admission_test.py
 run_step "Lobby and dedicated rematches" env GODOT="$GODOT" timeout 150 "$NODE" tests/playtest_lobby.js
-run_step "Network impairment matrix" env GODOT="$GODOT" timeout 160 python3 tests/run_network_matrix.py
+run_step "Network impairment matrix" env GODOT="$GODOT" timeout 450 python3 tests/run_network_matrix.py
 
 # --- Summary -----------------------------------------------------------------------------
 echo

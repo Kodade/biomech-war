@@ -163,6 +163,7 @@ var _save_timer: Timer
 
 
 func _ready() -> void:
+	Deployment.hide()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	_save_timer = Timer.new()
@@ -235,7 +236,10 @@ func _ready() -> void:
 	_refresh_lobby()
 	_show_online(NetworkManager.is_multiplayer_active() or disconnected)
 	if NetworkManager.is_multiplayer_active():
-		if _joining():
+		if NetworkManager.lobby_notice != "":
+			_set_status(NetworkManager.lobby_notice, STATUS_AMBER)
+			NetworkManager.lobby_notice = ""
+		elif _joining():
 			_set_status("Waiting for the host to confirm.", STATUS_INFO)
 		else:
 			_set_status("Back in the lobby." if NetworkManager.is_host() else "Connected to the lobby.", STATUS_OK)
@@ -917,12 +921,15 @@ func _confirm_leave_lobby_for_solo(action_key: String, action_label: String) -> 
 
 ## Shared solo launch: remember the map for CONTINUE LAST DEPLOY, save, load the arena.
 func _deploy_solo(map_id: String) -> void:
+	if Deployment.visible:
+		return
 	AudioManager.play_menu_cue(true)
 	_cancel_pending_room_lookup()
 	ProfileManager.last_map_id = map_id
 	_save_profile_now()
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
+	await Deployment.begin(MapRegistryScript.get_display_name(map_id))
 	get_tree().change_scene_to_file(MapRegistryScript.get_scene_path(map_id))
 
 
@@ -2163,6 +2170,7 @@ func _open_server_browser() -> void:
 
 
 func _close_server_browser() -> void:
+	NetworkManager.room_client.cancel_public_list()
 	_browser_loading = false
 	if _browser_timeout_timer != null:
 		_browser_timeout_timer.stop()

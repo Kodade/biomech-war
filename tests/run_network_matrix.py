@@ -6,6 +6,7 @@ drop a client and exit, so slower peers can load and report before teardown.
 """
 
 import heapq
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -155,12 +156,9 @@ def run(folder, arena, mode, action, sock):
 
 def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
-    for arena, mode, action in [
-        ("sector7_ruins", "ffa", "normal"),
-        ("foundry_09", "tdm", "normal"),
-        ("bio_vault", "coop", "normal"),
-        ("deadlock_bridge", "ffa", "drop"),
-    ]:
+    arenas = ("sector7_ruins", "foundry_09", "bio_vault", "deadlock_bridge")
+    for arena, mode in product(arenas, ("ffa", "tdm", "coop")):
+        action = "drop" if (arena, mode) == ("deadlock_bridge", "ffa") else "normal"
         with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             try:
                 run(Path(folder), arena, mode, action, sock)

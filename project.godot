@@ -14,6 +14,7 @@ config/icon="res://assets/brand/desktop/icon-1024.png"
 [autoload]
 
 GameConfig="*res://scripts/game_config.gd"
+Deployment="*res://scripts/deployment.gd"
 ProfileManager="*res://scripts/profile_manager.gd"
 AudioManager="*res://scripts/audio_manager.gd"
 MatchManager="*res://scripts/match_manager.gd"

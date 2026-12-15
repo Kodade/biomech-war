@@ -373,10 +373,12 @@ func _spawn_next_from_queue() -> void:
 	if _active_bots.size() >= _active_cap:
 		return
 
+	var spawn_idx: int = _pick_spawn_index()
+	if spawn_idx < 0:
+		return  # All lanes still occupied. The spawn timer retries this unit.
 	var tier: String = String(_spawn_queue.pop_front())
 	_spawned_in_wave += 1
 
-	var spawn_idx: int = _pick_spawn_index()
 	var spawn_pos: Vector3 = _spawn_points[spawn_idx]
 	var route: Array[Vector3] = _get_patrol_route(spawn_idx)
 
@@ -517,8 +519,6 @@ func _make_bot_name(tier: String, index_in_wave: int) -> String:
 ## to a distant free point when every lane is exposed.
 func _pick_spawn_index() -> int:
 	var count := _spawn_points.size()
-	if count <= 1:
-		return 0
 	var players: Array[Vector3] = []
 	var exclude: Array[RID] = []
 	for group in ["player", "biomech_bot"]:
@@ -535,11 +535,20 @@ func _pick_spawn_index() -> int:
 	var probe := PhysicsShapeQueryParameters3D.new()
 	probe.shape = capsule
 	probe.collision_mask = 1
-	var best := _next_spawn_idx % count
+	var best := -1
 	var best_score := -INF
 	for offset in count:
 		var idx := (_next_spawn_idx + offset) % count
 		var point := _spawn_points[idx]
+		# A batch can spawn in one physics frame. Newly added bodies aren't in
+		# the space query yet, so check their positions before ranking cover.
+		var reserved := false
+		for bot in _active_bots:
+			if is_instance_valid(bot) and bot.global_position.distance_squared_to(point) < 2.25:
+				reserved = true
+				break
+		if reserved:
+			continue
 		probe.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP)
 		var occupied := not space.intersect_shape(probe, 1).is_empty()
 		var nearest := INF

@@ -73,9 +73,24 @@ func start_session(pickup_defs: Array, bot_spawns: Array) -> void:
 	if is_multiplayer():
 		# Only the host releases this barrier. A timeout returns us to the lobby.
 		NetworkManager.match_state_changed.connect(_on_load_finished.bind(pickup_defs, bot_spawns), CONNECT_ONE_SHOT)
-		_arena.ready.connect(NetworkManager.arena_loaded, CONNECT_ONE_SHOT)
+		_arena.ready.connect(_report_ready, CONNECT_ONE_SHOT)
 		return
 	_begin_match(pickup_defs, bot_spawns)
+
+
+## Player cameras only exist after the host starts the round. Draw the arena
+## once from a spawn point first, so cold shader compilation precedes readiness.
+func _report_ready() -> void:
+	if Deployment.visible and not _player_spawn_points.is_empty():
+		var camera := Camera3D.new()
+		add_child(camera)
+		camera.global_position = _player_spawn_points[0] + Vector3.UP * 1.6
+		camera.make_current()
+		await RenderingServer.frame_post_draw
+		await get_tree().process_frame
+		camera.free()
+		Deployment.waiting_for_players()
+	NetworkManager.arena_loaded()
 
 
 func _on_load_finished(state: int, pickup_defs: Array, bot_spawns: Array) -> void:
@@ -92,6 +107,7 @@ func _begin_match(pickup_defs: Array, bot_spawns: Array) -> void:
 	spawn_bots(bot_spawns)
 	spawn_players()
 	apply_arena_acoustics()
+	Deployment.finish()
 
 
 func _exit_tree() -> void:

@@ -111,6 +111,16 @@ func test_cover() -> void:
 	world.add_child(director)
 	director._spawn_points.assign([Vector3(15, 0, 0), Vector3(0, 0, -13)])
 	check(director._pick_spawn_index() == 1, "unseen lane beats first distant lane")
+	var first := Node3D.new()
+	world.add_child(first)
+	first.position = director._spawn_points[1]
+	director._active_bots.append(first)
+	check(director._pick_spawn_index() == 0, "same-frame wave spawns reserve their lane")
+	director._spawn_points.remove_at(0)
+	check(director._pick_spawn_index() == -1, "retry when all lanes are occupied")
+	director._spawn_points.push_front(Vector3(15, 0, 0))
+	director._active_bots.clear()
+	first.free()
 	var blocker := StaticBody3D.new()
 	box(blocker, Vector3(0, 1, -13), Vector3.ONE)
 	await physics_frame

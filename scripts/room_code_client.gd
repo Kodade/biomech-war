@@ -50,9 +50,8 @@ const METADATA_KEYS: Array[String] = [
 	"public", "is_dedicated", "internet_ready", "state", "joinable", "lan_ip", "public_ip", "host",
 ]
 
-## Only one directory request at a time; extra list_public_rooms() calls while one is in
-## flight are ignored (its rooms_listed will answer them all).
-var _list_in_flight: bool = false
+## Directory replies belong to a single opening of the browser.
+var _list_generation := 0
 
 ## Private per-room management tokens issued on POST /rooms (normalized code -> host_token).
 ## Required as `Authorization: Bearer <token>` on heartbeat and delete mutations.
@@ -64,6 +63,11 @@ var _generation: int = 0
 
 func cancel_pending_request() -> void:
 	_generation += 1
+	cancel_public_list()
+
+
+func cancel_public_list() -> void:
+	_list_generation += 1
 
 
 # ---------------------------------------------------------------------------
@@ -105,10 +109,8 @@ func heartbeat_room(server_url: String, code: String, metadata: Dictionary = {},
 ## Fetch the public server directory. Emits rooms_listed(rooms) or request_failed(err).
 ## `server_url` defaults to GameConfig.room_server_url.
 func list_public_rooms(server_url: String = "") -> void:
-	if _list_in_flight:
-		return
+	_list_generation += 1
 	var url: String = server_url if server_url.strip_edges() != "" else GameConfig.room_server_url
-	_list_in_flight = true
 	_send(RequestKind.LIST, _base_url(url) + "/rooms", HTTPClient.METHOD_GET, "", "")
 
 
@@ -231,7 +233,8 @@ func _send(kind: RequestKind, url: String, method: HTTPClient.Method, body: Stri
 	add_child(http)
 	# bind() passes the node + context to the handler; the node owns the connection, so
 	# freeing the node also drops the connection — nothing can fire on a freed object.
-	http.request_completed.connect(_on_request_completed.bind(http, kind, code, _generation, url), CONNECT_ONE_SHOT)
+	var generation := _list_generation if kind == RequestKind.LIST else _generation
+	http.request_completed.connect(_on_request_completed.bind(http, kind, code, generation, url), CONNECT_ONE_SHOT)
 
 	var headers: PackedStringArray = PackedStringArray(["Accept: application/json"])
 	if body != "":
@@ -249,8 +252,8 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 		generation: int, url: String) -> void:
 	# Always clean up the one-shot request node first.
 	http.queue_free()
-	if kind == RequestKind.LIST:
-		_list_in_flight = false
+	if kind == RequestKind.LIST and generation != _list_generation:
+		return
 
 	var stale := generation != _generation and kind in [RequestKind.CREATE, RequestKind.RESOLVE, RequestKind.HEARTBEAT]
 	if result != HTTPRequest.RESULT_SUCCESS:
@@ -332,8 +335,6 @@ func _fail(kind: RequestKind, message: String) -> void:
 		RequestKind.DELETE:
 			print("[RoomCodeClient] delete_room: ", message)
 		RequestKind.HEARTBEAT, RequestKind.LIST:
-			if kind == RequestKind.LIST:
-				_list_in_flight = false
 			request_failed.emit(message)
 		_:
 			room_error.emit(message)
