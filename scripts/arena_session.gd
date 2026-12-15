@@ -66,11 +66,24 @@ func configure(arena: Node3D, player_spawn_points: Array[Vector3]) -> void:
 	_player_spawn_points = copy_spawn_points(player_spawn_points)
 
 
-## Runs the full arena match startup sequence:
-## 1. Starts MatchManager before spawning. Each actor registers its own stable ID in _ready().
-## 2. Spawns deterministic pickups, bots (or Co-op WaveDirector), and players.
-## 3. Connects multiplayer disconnect signals.
+## Listen for disconnects immediately. Solo starts now, multiplayer waits for
+## every admitted peer (including the server) to finish building the arena.
 func start_session(pickup_defs: Array, bot_spawns: Array) -> void:
+	connect_network_signals()
+	if is_multiplayer():
+		# Only the host releases this barrier. A timeout returns us to the lobby.
+		NetworkManager.match_state_changed.connect(_on_load_finished.bind(pickup_defs, bot_spawns), CONNECT_ONE_SHOT)
+		_arena.ready.connect(NetworkManager.arena_loaded, CONNECT_ONE_SHOT)
+		return
+	_begin_match(pickup_defs, bot_spawns)
+
+
+func _on_load_finished(state: int, pickup_defs: Array, bot_spawns: Array) -> void:
+	if state == NetworkManager.MatchState.PLAYING:
+		_begin_match(pickup_defs, bot_spawns)
+
+
+func _begin_match(pickup_defs: Array, bot_spawns: Array) -> void:
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("start_match"):
 		mm.start_match()
@@ -78,7 +91,6 @@ func start_session(pickup_defs: Array, bot_spawns: Array) -> void:
 	spawn_pickups(pickup_defs)
 	spawn_bots(bot_spawns)
 	spawn_players()
-	connect_network_signals()
 	apply_arena_acoustics()
 
 
