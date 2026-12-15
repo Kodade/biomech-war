@@ -7,6 +7,8 @@ var preset := OptionButton.new()
 var scale_slider := HSlider.new()
 var samples := OptionButton.new()
 var fps := CheckBox.new()
+var shake := HSlider.new()
+var _shake_value := Label.new()
 var _resolution := Label.new()
 var _percentage := Label.new()
 var _frame: TextureRect
@@ -59,6 +61,21 @@ func _ready() -> void:
 	samples.item_selected.connect(func(index: int):
 		graphics.msaa = index
 		_commit()
+	)
+	var motion := _row("Camera Shake")
+	shake.custom_minimum_size = Vector2(150, 24)
+	shake.max_value = 100
+	shake.step = 1
+	shake.tooltip_text = "Adjust sprint, landing and impact motion. Set to zero for a steady camera."
+	motion.add_child(shake)
+	_shake_value.custom_minimum_size.x = 54
+	_shake_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_shake_value.add_theme_color_override("font_color", ICE)
+	motion.add_child(_shake_value)
+	shake.value_changed.connect(func(value: float):
+		GameConfig.camera_shake_scale = value / 100.0
+		_update_shake_label()
+		_settle.start()
 	)
 	fps.text = "Show FPS in match"
 	add_child(fps)
@@ -122,12 +139,18 @@ func _on_visibility_changed() -> void:
 
 func refresh() -> void:
 	var graphics := GameConfig.graphics
+	shake.set_value_no_signal(GameConfig.get_camera_shake_scale() * 100.0)
+	_update_shake_label()
 	scale_slider.set_value_no_signal(graphics.scale_percent)
 	samples.select(graphics.msaa)
 	fps.set_pressed_no_signal(graphics.show_fps)
 	_resize()
 	if _preview != null:
 		graphics.apply(_preview)
+
+
+func _update_shake_label() -> void:
+	_shake_value.text = "Off" if shake.value == 0 else "%d%%" % int(shake.value)
 
 
 func _update_labels() -> void:

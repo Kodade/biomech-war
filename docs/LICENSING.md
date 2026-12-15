@@ -19,3 +19,7 @@ In plain English:
 ## Commercial Inquiries & Dual Licensing
 
 Because **ContractorKeith and Curtis Beck** hold the copyright to BioMech War, commercial or alternative licensing terms for third parties are available upon request.
+
+## Desktop notices and source
+
+Open `LICENSES/` next to the executable, or on macOS choose **Show Package Contents** and open `Contents/Resources/LICENSES/`. It includes the game license, Godot MIT license and bundled library notices, font licenses, asset credits and a link in `SOURCE.txt` to the corresponding [game source](https://github.com/Kodade/biomech-war).

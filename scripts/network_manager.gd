@@ -21,9 +21,9 @@ extends Node
 
 ## Fired whenever `players` changes (someone joined, left, or edited their loadout).
 signal player_list_changed()
-## Fired on a client once it has connected to the host.
+## Fired on a client once the host roster confirms membership.
 signal connection_succeeded()
-## Fired on a client when it could not reach the host (bad IP, host not running, ...).
+## Fired on a client when transport or lobby admission fails.
 signal connection_failed(reason: String)
 ## Fired on a client when the host closed the match or the connection dropped.
 signal server_disconnected()
@@ -80,6 +80,7 @@ var bot_difficulty: String = GameConfig.DIFF_VETERAN
 ## Human-readable reason for the most recent unexpected disconnect. The main menu reads
 ## this on _ready() so it can explain why the player was kicked back to the menu.
 var last_disconnect_reason: String = ""
+var lobby_notice: String = ""
 
 const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
 const MapRegistryScript := preload("res://scripts/map_registry.gd")
@@ -108,6 +109,13 @@ var _dedicated_autostart_not_before_msec: int = 0
 
 ## v0.2.1: explicit server match lifecycle state.
 var match_state: MatchState = MatchState.LOBBY
+
+# A round number belongs to one ENet connection. Peer 1 must load the map even
+# on dedicated servers, where it has no player entry.
+var _round_id: int = 0
+var _waiting_for_arena: Dictionary = {}
+var _load_timer := Timer.new()
+
 ## Configurable post-match delay before a dedicated server recycles back to LOBBY.
 var dedicated_post_match_delay: float = DEDICATED_POST_MATCH_DELAY
 
@@ -123,18 +131,13 @@ var _dedicated_start_players: int = 0
 enum RoomRequest { NONE, HOSTING, JOINING }
 var _room_request: RoomRequest = RoomRequest.NONE
 
-## v0.3.2 (Finding #9): every join-by-code lookup gets a monotonically increasing id. Only
-## the reply for the LATEST lookup (matched by its normalized code) may call join_game();
-## replies for older, overlapping lookups are ignored. RoomCodeClient replies do not echo
-## a request id, so the latest code is the correlation key and an in-flight counter tells
-## us when an un-attributable error must be reported as the latest lookup's failure.
 var _room_lookup_id: int = 0
 var _room_lookup_code: String = ""
-var _room_lookups_in_flight: int = 0
-var _room_lookup_deferred_error: String = ""
-## Safety net: a held lookup error is reported after this long even if the in-flight
-## count never reaches zero (e.g. a cancelled lookup's reply arrived while HOSTING).
-var _room_lookup_error_timer: Timer = null
+var _host_directory_url: String = ""
+
+# Bound both the ENet handshake and the wait for a confirmed roster entry.
+const JOIN_TIMEOUT := 8.0
+var _join_timer := Timer.new()
 
 
 func _ready() -> void:
@@ -175,17 +178,23 @@ func _ready() -> void:
 	_heartbeat_timer.timeout.connect(_on_heartbeat_timeout)
 	add_child(_heartbeat_timer)
 
+	_load_timer.name = "ArenaLoadTimeout"
+	_load_timer.one_shot = true
+	_load_timer.wait_time = 30.0
+	_load_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_load_timer.timeout.connect(_on_load_timeout)
+	add_child(_load_timer)
+
 	_dedicated_recycle_timer = Timer.new()
 	_dedicated_recycle_timer.name = "DedicatedRecycleTimer"
 	_dedicated_recycle_timer.one_shot = true
 	_dedicated_recycle_timer.timeout.connect(_on_dedicated_recycle_timeout)
 	add_child(_dedicated_recycle_timer)
 
-	_room_lookup_error_timer = Timer.new()
-	_room_lookup_error_timer.name = "RoomLookupErrorTimer"
-	_room_lookup_error_timer.one_shot = true
-	_room_lookup_error_timer.timeout.connect(_on_room_lookup_error_timeout)
-	add_child(_room_lookup_error_timer)
+	_join_timer.one_shot = true
+	_join_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_join_timer.timeout.connect(_on_join_timeout)
+	add_child(_join_timer)
 
 	_dedicated_autostart_timer = Timer.new()
 	_dedicated_autostart_timer.name = "DedicatedAutoStartTimer"
@@ -198,10 +207,6 @@ func _ready() -> void:
 	if mm != null:
 		if mm.has_signal("match_ended"):
 			mm.connect("match_ended", _on_match_ended)
-		if mm.has_signal("timer_updated"):
-			mm.connect("timer_updated", _on_match_activity_timer)
-		if mm.has_signal("scoreboard_updated"):
-			mm.connect("scoreboard_updated", _on_match_activity_scoreboard)
 
 	_parse_dedicated_server_args()
 
@@ -383,16 +388,16 @@ func refresh_room_listing() -> void:
 ## code could not be resolved).
 ## v0.3.2 (Finding #9): returns this lookup's id. A newer call supersedes every older one.
 func join_by_room_code(code: String) -> int:
+	if not _join_timer.is_stopped():
+		_reset_peer()
 	_room_lookup_id += 1
 	_room_lookup_code = RoomCodeClientScript.normalize_code(code)
-	_room_lookup_deferred_error = ""
 	if not RoomCodeClientScript.is_valid_code(_room_lookup_code):
-		# Fail right here (no HTTP request) so the in-flight counter stays exact.
+		room_client.cancel_pending_request()
 		_room_request = RoomRequest.NONE
 		room_code_failed.emit("\"%s\" is not a valid room code. Codes look like S7-4829." % code.strip_edges())
 		return _room_lookup_id
 	_room_request = RoomRequest.JOINING
-	_room_lookups_in_flight += 1
 	room_client.resolve_room(GameConfig.room_server_url, code)
 	return _room_lookup_id
 
@@ -412,8 +417,8 @@ func is_room_lookup_pending(lookup_id: int) -> bool:
 func cancel_room_lookup() -> void:
 	_room_lookup_id += 1
 	_room_lookup_code = ""
-	_room_lookup_deferred_error = ""
 	if _room_request == RoomRequest.JOINING:
+		room_client.cancel_pending_request()
 		_room_request = RoomRequest.NONE
 
 
@@ -454,7 +459,13 @@ func join_game(address: String = "127.0.0.1", port: int = DEFAULT_PORT) -> Error
 		return err
 
 	multiplayer.multiplayer_peer = peer
+	_join_timer.start(JOIN_TIMEOUT)
 	return OK
+
+
+## Includes the optional directory lookup, transport handshake and roster confirmation.
+func is_join_pending() -> bool:
+	return _room_request == RoomRequest.JOINING or not _join_timer.is_stopped()
 
 
 ## Leave the lobby / match and go back to offline Solo mode. Safe to call any time.
@@ -468,11 +479,34 @@ func leave_game() -> void:
 	disconnect_game()
 
 
+## Shared by the lobby Start button and the authoritative start command.
+func start_block_reason() -> String:
+	if not is_multiplayer_active() or not multiplayer.is_server():
+		return "Only the host can start a match."
+	if match_state != MatchState.LOBBY or not _waiting_for_arena.is_empty():
+		return "A match is already in progress."
+	if players.is_empty():
+		return "Waiting for a player to join."
+	if _needs_opposing_team():
+		return "Join opposite teams or enable bots to start Team Deathmatch."
+	return ""
+
+
+func _needs_opposing_team() -> bool:
+	# ArenaSession assigns the first bot to the smaller side on every map.
+	return game_mode == GameConfig.MODE_TDM and not GameConfig.include_bots_in_mp and not _both_teams_present()
+
+
+func _both_teams_present() -> bool:
+	var teams: Dictionary = {}
+	for id in players:
+		teams[get_player_team(id)] = true
+	return teams.has(GameConfig.TEAM_RESISTANCE) and teams.has(GameConfig.TEAM_BIOMECH)
+
+
 ## Host-only: lock the lobby and send every peer into the selected arena map together.
 func start_multiplayer_match() -> void:
-	if not is_multiplayer_active() or not multiplayer.is_server():
-		return
-	if match_state != MatchState.LOBBY:
+	if start_block_reason() != "":
 		return
 	if _dedicated_recycle_timer != null:
 		_dedicated_recycle_timer.stop()
@@ -480,11 +514,31 @@ func start_multiplayer_match() -> void:
 	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if enet != null:
 		enet.refuse_new_connections = true
-	_set_match_state(MatchState.LOADING)
+	_waiting_for_arena = {1: true}
+	for id in players:
+		_waiting_for_arena[id] = true
+	_load_timer.start()
 	var target_scene: String = MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
 	# Make sure everyone has the final roster + bot + map + mode settings before the scene loads.
 	_broadcast_roster()
-	_rpc_load_arena.rpc(target_scene, game_mode, friendly_fire, bot_difficulty)
+	_rpc_load_arena.rpc(_round_id + 1, target_scene)
+
+
+## A listen host can keep the same room, players and connection for a rematch.
+func return_to_lobby() -> void:
+	if is_dedicated_server or match_state != MatchState.POST_MATCH:
+		return
+	if is_multiplayer_active() and multiplayer.is_server():
+		_reopen_lobby()
+
+
+func _reopen_lobby() -> void:
+	_load_timer.stop()
+	_waiting_for_arena.clear()
+	_dedicated_recycle_timer.stop()
+	multiplayer.multiplayer_peer.refuse_new_connections = false
+	_rpc_return_to_lobby.rpc(_round_id)
+	_broadcast_roster()
 
 
 ## Dedicated server only: cleanly reset back to LOBBY and re-open ENet admission so the
@@ -492,21 +546,7 @@ func start_multiplayer_match() -> void:
 func recycle_dedicated_lobby() -> void:
 	if not is_dedicated_server or not is_multiplayer_active() or not multiplayer.is_server():
 		return
-	if _dedicated_recycle_timer != null:
-		_dedicated_recycle_timer.stop()
-	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
-	if enet != null:
-		enet.refuse_new_connections = false
-	# v0.3.2 (Finding #8): actually end the previous match on the server. Without this the
-	# MatchManager clock kept ticking (and could even broadcast _rpc_end_match into the new
-	# lobby) whenever the last player left mid-match, and the arena scene stayed loaded.
-	_stop_server_match()
-	_set_match_state(MatchState.LOBBY)
-	# Remote peers return to the lobby via RPC; the server unloaded its own arena above
-	# (rpc() with call_local would queue a second, redundant scene change here).
-	for peer_id in multiplayer.get_peers():
-		_rpc_return_to_lobby.rpc_id(peer_id)
-	_broadcast_roster()
+	_reopen_lobby()
 	print("[BioMech War] Dedicated server recycled to LOBBY (accepting new connections).")
 	# v0.3.1 (Finding #6): players who stayed connected never re-register, so nothing used
 	# to re-trigger the auto-start and the server sat in LOBBY forever. Arm the lobby
@@ -517,9 +557,7 @@ func recycle_dedicated_lobby() -> void:
 	_ensure_dedicated_autostart_poll()
 
 
-## v0.3.2 (Finding #8): server-side teardown of the finished / abandoned match: stop the
-## MatchManager clock, unpause, and unload the arena back to the lobby (menu) scene so
-## bots, wave directors and projectiles from the old match stop ticking.
+## Stop the match clock and unload the arena on every peer.
 func _stop_server_match() -> void:
 	var mm: Node = get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("stop_match"):
@@ -536,7 +574,7 @@ func _stop_server_match() -> void:
 ## Re-send our profile after the player edits Callsign / Man-Woman / Skin / Primary
 ## while sitting in the lobby, so every roster updates live.
 func update_local_profile() -> void:
-	if not is_multiplayer_active():
+	if not is_multiplayer_active() or match_state != MatchState.LOBBY:
 		return
 	var profile: Dictionary = _build_local_profile()
 	if multiplayer.is_server():
@@ -548,6 +586,8 @@ func update_local_profile() -> void:
 
 ## Host-only: toggle "Include Biomech AI Bots" and tell every client.
 func set_include_bots(enabled: bool) -> void:
+	if match_state != MatchState.LOBBY:
+		return
 	GameConfig.include_bots_in_mp = enabled
 	if is_multiplayer_active() and multiplayer.is_server():
 		_broadcast_roster()
@@ -555,6 +595,8 @@ func set_include_bots(enabled: bool) -> void:
 
 ## Select the arena map by registry ID; if hosting in multiplayer, sync live to all clients.
 func set_selected_map(map_id: String) -> void:
+	if match_state != MatchState.LOBBY:
+		return
 	if not MapRegistryScript.is_valid_map(map_id):
 		return
 	GameConfig.selected_map_id = map_id
@@ -567,19 +609,32 @@ func set_selected_map(map_id: String) -> void:
 ## v0.1.8: Co-op Wave Survival ("coop") puts every player on the Resistance side and turns
 ## friendly fire off by default.
 func set_game_mode(mode_id: String) -> void:
+	if match_state != MatchState.LOBBY:
+		return
 	if not is_valid_mode(mode_id):
 		return
 	if is_multiplayer_active() and not multiplayer.is_server():
 		return
-	var was_coop: bool = game_mode == GameConfig.MODE_COOP
+	var previous_mode: String = game_mode
 	GameConfig.game_mode = mode_id
 	game_mode = mode_id
 	if mode_id == GameConfig.MODE_COOP:
-		if not was_coop:
+		if previous_mode != GameConfig.MODE_COOP:
 			GameConfig.friendly_fire = false
 			friendly_fire = false
 		GameConfig.player_team = GameConfig.TEAM_RESISTANCE
 		_force_all_resistance()
+	elif mode_id == GameConfig.MODE_TDM and previous_mode != mode_id and not _both_teams_present():
+		# FFA and Co-op often leave everyone on one side. Keep the first
+		# player's side and alternate in peer order only for an empty team.
+		var ids := players.keys()
+		ids.sort()
+		for index in range(1, ids.size(), 2):
+			var player: Dictionary = players[ids[index]]
+			if get_player_team(ids[index]) == GameConfig.TEAM_RESISTANCE:
+				player["team"] = GameConfig.TEAM_BIOMECH
+			else:
+				player["team"] = GameConfig.TEAM_RESISTANCE
 	_broadcast_roster()
 
 
@@ -613,6 +668,8 @@ func set_friendly_fire(enabled: bool) -> void:
 ## v0.1.7: pick our Team Deathmatch side ("resistance" / "biomech"). In a lobby the server
 ## updates our roster entry and broadcasts it, so every window shows the new team tag.
 func set_local_team(team_id: String) -> void:
+	if match_state != MatchState.LOBBY:
+		return
 	if not _is_valid_team(team_id):
 		return
 	# v0.1.8: Co-op has one side only — everyone defends as Resistance.
@@ -663,7 +720,10 @@ func _rpc_register_player(profile: Dictionary) -> void:
 	if sender_id <= 0:
 		return
 	var is_new_peer: bool = not players.has(sender_id)
-	if is_new_peer and players.size() >= get_max_players():
+	if is_new_peer and not is_joinable():
+		multiplayer.multiplayer_peer.disconnect_peer(sender_id)
+		return
+	if match_state != MatchState.LOBBY:
 		return
 	var clean: Dictionary = _sanitize_profile(profile, sender_id)
 	if game_mode == GameConfig.MODE_COOP:
@@ -711,6 +771,9 @@ func _rpc_sync_roster(
 ) -> void:
 	if not _sent_by_server():
 		return
+	var awaiting_roster := not _join_timer.is_stopped()
+	if awaiting_roster and not roster.has(multiplayer.get_unique_id()):
+		return
 	players = roster.duplicate(true)
 	GameConfig.include_bots_in_mp = include_bots
 	if MapRegistryScript.is_valid_map(map_id):
@@ -719,40 +782,90 @@ func _rpc_sync_roster(
 		GameConfig.selected_map_id = MapRegistryScript.DEFAULT_MAP_ID
 	_apply_mode_settings(mode_id, ff_enabled)
 	_apply_difficulty(diff_id)
+	if awaiting_roster:
+		_join_timer.stop()
+		connection_succeeded.emit()
 	player_list_changed.emit()
 
 
 ## Server -> Everyone: load the selected arena. call_local makes the host load it too.
 @rpc("authority", "call_local", "reliable")
-func _rpc_load_arena(scene_path: String = "", mode_id: String = "ffa", ff_enabled: bool = false, diff_id: String = "veteran") -> void:
-	if not _sent_by_server():
+func _rpc_load_arena(round_id: int, scene_path: String) -> void:
+	if not _sent_by_server() or match_state != MatchState.LOBBY or round_id <= _round_id:
 		return
-	# v0.3.1 (Finding #13): only ever load one of our own registered arena scenes.
-	if scene_path != "" and not _is_known_arena_scene(scene_path):
-		push_warning("[BioMech War] Ignoring load request for unknown scene: %s" % scene_path)
-		scene_path = ""
+	if is_join_pending() or (not multiplayer.is_server() and not players.has(multiplayer.get_unique_id())):
+		return  # A connection still registering is outside the locked roster.
+	if not _is_known_arena_scene(scene_path):
+		return
+	# The final roster and settings arrive first on the same reliable channel.
+	_round_id = round_id
+	_set_match_state(MatchState.LOADING)
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
-	# v0.1.7: lock in the final mode / friendly fire / our team before the arena reads them.
-	_apply_mode_settings(mode_id, ff_enabled)
-	# v0.1.9: lock in the host's bot difficulty before any Biomech bot spawns.
-	_apply_difficulty(diff_id)
-	var target_scene: String = scene_path if scene_path != "" else MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
-	# Deferred so we don't swap scenes in the middle of processing network packets.
-	get_tree().call_deferred("change_scene_to_file", target_scene)
-	if multiplayer.is_server():
-		call_deferred("_confirm_arena_loaded")
+	_load_arena.call_deferred(round_id, scene_path)
 
 
-## Server -> Everyone: return from the arena back to the lobby/menu while staying connected.
-@rpc("authority", "call_local", "reliable")
-func _rpc_return_to_lobby() -> void:
-	if not _sent_by_server() or get_tree() == null:
+func _load_arena(round_id: int, scene_path: String) -> void:
+	if match_state != MatchState.LOADING or round_id != _round_id:
 		return
-	get_tree().paused = false
-	var current: Node = get_tree().current_scene
-	if current != null and current.scene_file_path != MENU_SCENE:
-		get_tree().call_deferred("change_scene_to_file", MENU_SCENE)
+	await Deployment.begin(MapRegistryScript.get_display_name(GameConfig.selected_map_id))
+	if match_state == MatchState.LOADING and round_id == _round_id:
+		get_tree().change_scene_to_file(scene_path)
+
+
+## ArenaSession calls this after the arena's _ready has finished.
+func arena_loaded() -> void:
+	if match_state != MatchState.LOADING:
+		return
+	if multiplayer.is_server():
+		_mark_loaded(1, _round_id)
+	else:
+		_rpc_arena_loaded.rpc_id(1, _round_id)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_arena_loaded(round_id: int) -> void:
+	if multiplayer.is_server():
+		_mark_loaded(multiplayer.get_remote_sender_id(), round_id)
+
+
+func _mark_loaded(id: int, round_id: int) -> void:
+	if match_state != MatchState.LOADING or round_id != _round_id:
+		return
+	if _waiting_for_arena.erase(id) and _waiting_for_arena.is_empty():
+		_load_timer.stop()
+		_rpc_begin_round.rpc(round_id)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_begin_round(round_id: int) -> void:
+	if _sent_by_server() and match_state == MatchState.LOADING and round_id == _round_id:
+		_set_match_state(MatchState.PLAYING)
+
+
+func _on_load_timeout() -> void:
+	if match_state == MatchState.LOADING and multiplayer.is_server():
+		print("[BioMech War] Arena load timed out waiting for ", _waiting_for_arena.keys())
+		_cancel_loading()
+
+
+func _cancel_loading() -> void:
+	if is_dedicated_server:
+		recycle_dedicated_lobby()
+	else:
+		_reopen_lobby()
+
+
+## Server -> Everyone: return to the lobby without disconnecting.
+@rpc("authority", "call_local", "reliable")
+func _rpc_return_to_lobby(round_id: int) -> void:
+	if not _sent_by_server() or round_id != _round_id or match_state == MatchState.LOBBY:
+		return
+	if match_state == MatchState.LOADING:
+		Deployment.hide()
+		lobby_notice = "Deployment cancelled. A player left or took too long to load. Check teams and try again."
+	_stop_server_match()
+	_set_match_state(MatchState.LOBBY)
 
 
 ## v0.3.1 (Finding #13): session-wide RPCs (roster, map load, return to lobby) are already
@@ -761,7 +874,7 @@ func _rpc_return_to_lobby() -> void:
 ## call_local invocation on the server itself.
 func _sent_by_server() -> bool:
 	var sender: int = multiplayer.get_remote_sender_id()
-	return sender == 0 or sender == 1
+	return sender == 1 or (sender == 0 and multiplayer.is_server())
 
 
 func _is_known_arena_scene(scene_path: String) -> bool:
@@ -777,10 +890,15 @@ func _is_known_arena_scene(scene_path: String) -> bool:
 # MultiplayerAPI signal handlers
 # ---------------------------------------------------------------------------
 
-func _on_peer_connected(_id: int) -> void:
-	# Nothing to do yet: the new client registers itself via _rpc_register_player
-	# right after its own connected_to_server signal fires.
-	pass
+func _on_peer_connected(id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	# A transport connection takes a slot even before it supplies a profile.
+	# Scope the deadline to this server so a later session cannot inherit it.
+	var server := multiplayer.multiplayer_peer
+	await get_tree().create_timer(JOIN_TIMEOUT).timeout
+	if multiplayer.multiplayer_peer == server and not players.has(id) and id in multiplayer.get_peers():
+		server.disconnect_peer(id)
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -789,6 +907,13 @@ func _on_peer_disconnected(id: int) -> void:
 	var removed: bool = players.erase(id)
 	if removed:
 		_broadcast_roster()
+	if removed and match_state == MatchState.LOADING:
+		# Re-check the remaining roster before releasing the barrier.
+		if players.is_empty() or _needs_opposing_team():
+			_cancel_loading()
+		else:
+			_mark_loaded(id, _round_id)
+		return
 	# Dedicated server: if the last player left during a match or post-match, recycle immediately.
 	if is_dedicated_server and players.is_empty() and match_state != MatchState.LOBBY:
 		print("[BioMech War] All players disconnected — recycling dedicated server to LOBBY.")
@@ -797,19 +922,28 @@ func _on_peer_disconnected(id: int) -> void:
 
 ## Client only: the handshake with the host completed.
 func _on_connected_to_server() -> void:
-	_rpc_register_player.rpc_id(1, _build_local_profile())
-	connection_succeeded.emit()
+	if not _join_timer.is_stopped():
+		_rpc_register_player.rpc_id(1, _build_local_profile())
 
 
-## Client only: the host never answered (wrong IP/port, firewall, host not running).
+func _on_join_timeout() -> void:
+	_fail_join("The host did not confirm your spot in the lobby in time.")
+
+
 func _on_connection_failed() -> void:
-	_reset_peer()
-	player_list_changed.emit()
-	connection_failed.emit("Could not reach the host. Check the IP / port and that the host is running.")
+	_fail_join("Could not reach the host. Check the IP / port and that the host is running.")
+
+
+func _fail_join(reason: String) -> void:
+	disconnect_game()
+	connection_failed.emit(reason)
 
 
 ## Client only: the host left or the connection dropped.
 func _on_server_disconnected() -> void:
+	if not _join_timer.is_stopped():
+		_fail_join("The host closed the connection before you joined the lobby.")
+		return
 	last_disconnect_reason = "Disconnected: the host closed the match or the connection was lost."
 	disconnect_game()
 	server_disconnected.emit()
@@ -827,10 +961,12 @@ func _on_room_created(code: String, address: String, port: int) -> void:
 	var still_hosting: bool = is_multiplayer_active() and multiplayer.is_server()
 	if _room_request != RoomRequest.HOSTING or not still_hosting:
 		# The host left before the server answered: don't leave a ghost room behind.
-		room_client.delete_room(GameConfig.room_server_url, code)
+		room_client.delete_room(_host_directory_url, code)
 		return
 	_room_request = RoomRequest.NONE
 	GameConfig.active_room_code = code
+	# The map, roster or match state can change while registration is in flight.
+	refresh_room_listing()
 	if _heartbeat_timer != null:
 		_heartbeat_timer.start()
 	if is_dedicated_server:
@@ -839,17 +975,12 @@ func _on_room_created(code: String, address: String, port: int) -> void:
 
 
 func _on_room_resolved(code: String, address: String, port: int, host_name: String) -> void:
-	_room_lookups_in_flight = maxi(0, _room_lookups_in_flight - 1)
 	if _room_request != RoomRequest.JOINING:
-		return  # Stale reply (e.g. the player started hosting meanwhile).
-	# v0.3.2 (Finding #9): an older overlapping lookup answered — never join its session.
+		return
 	if RoomCodeClientScript.normalize_code(code) != _room_lookup_code:
-		print("[BioMech War] Ignoring stale room lookup reply for %s (latest lookup is %s)." % [
-			code, _room_lookup_code])
-		_flush_deferred_lookup_error()
+		_on_room_error("Room server returned a different room code.")
 		return
 	_room_request = RoomRequest.NONE
-	_room_lookup_deferred_error = ""
 	print("[BioMech War] Room %s -> %s:%d (host %s)" % [code, address, port, host_name])
 	var err: Error = join_game(address, port)
 	if err != OK:
@@ -858,44 +989,11 @@ func _on_room_resolved(code: String, address: String, port: int, host_name: Stri
 
 
 func _on_room_error(message: String) -> void:
-	# While HOSTING the error belongs to the room registration; otherwise it is a lookup
-	# reply (current or cancelled), so it leaves the in-flight count either way.
-	if _room_request != RoomRequest.HOSTING:
-		_room_lookups_in_flight = maxi(0, _room_lookups_in_flight - 1)
-	if _room_request == RoomRequest.JOINING:
-		# v0.3.2 (Finding #9): RoomCodeClient errors do not say which lookup failed. If
-		# other lookups are still in flight and the message does not name the latest code,
-		# hold it: the latest lookup may still resolve. It is reported once nothing is left.
-		var names_latest: bool = _room_lookup_code != "" and message.contains(_room_lookup_code)
-		if _room_lookups_in_flight > 0 and not names_latest:
-			_room_lookup_deferred_error = message
-			if _room_lookup_error_timer != null:
-				_room_lookup_error_timer.start(RoomCodeClientScript.REQUEST_TIMEOUT + 2.0)
-			return
-	elif _room_request == RoomRequest.NONE:
+	if _room_request == RoomRequest.NONE:
 		return
 	_room_request = RoomRequest.NONE
-	_room_lookup_deferred_error = ""
 	if is_dedicated_server:
 		print("[BioMech War] Room code unavailable: %s  (LAN / direct-IP join still works)" % message)
-	room_code_failed.emit(message)
-
-
-## v0.3.2 (Finding #9): every lookup has answered but none of them was the latest one's
-## success — report the held error as the latest lookup's failure.
-func _on_room_lookup_error_timeout() -> void:
-	_room_lookups_in_flight = 0
-	_flush_deferred_lookup_error()
-
-
-func _flush_deferred_lookup_error() -> void:
-	if _room_lookups_in_flight > 0 or _room_request != RoomRequest.JOINING:
-		return
-	var message: String = _room_lookup_deferred_error
-	if message == "":
-		return
-	_room_lookup_deferred_error = ""
-	_room_request = RoomRequest.NONE
 	room_code_failed.emit(message)
 
 
@@ -961,32 +1059,16 @@ func _on_dedicated_recycle_timeout() -> void:
 
 
 func _on_match_ended(_winner_name: String, _player_won: bool) -> void:
-	if not is_multiplayer_active() or not multiplayer.is_server():
-		return
-	if match_state == MatchState.LOBBY:
+	# MatchManager receives the host's reliable result on every peer.
+	if not is_multiplayer_active() or match_state != MatchState.PLAYING:
 		return
 	_set_match_state(MatchState.POST_MATCH)
-	if is_dedicated_server:
+	if is_dedicated_server and multiplayer.is_server():
 		if players.is_empty() or dedicated_post_match_delay <= 0.0:
 			recycle_dedicated_lobby()
 		elif _dedicated_recycle_timer != null:
 			print("[BioMech War] Match finished — recycling dedicated server to LOBBY in %.1fs." % dedicated_post_match_delay)
 			_dedicated_recycle_timer.start(dedicated_post_match_delay)
-
-
-func _on_match_activity_timer(_time_left: float) -> void:
-	if match_state == MatchState.LOADING and is_multiplayer_active() and multiplayer.is_server():
-		_set_match_state(MatchState.PLAYING)
-
-
-func _on_match_activity_scoreboard() -> void:
-	if match_state == MatchState.LOADING and is_multiplayer_active() and multiplayer.is_server():
-		_set_match_state(MatchState.PLAYING)
-
-
-func _confirm_arena_loaded() -> void:
-	if match_state == MatchState.LOADING and is_multiplayer_active() and multiplayer.is_server():
-		_set_match_state(MatchState.PLAYING)
 
 
 func _set_match_state(new_state: MatchState) -> void:
@@ -1138,6 +1220,8 @@ func _maybe_auto_start_dedicated() -> void:
 		return
 	if Time.get_ticks_msec() < _dedicated_autostart_not_before_msec:
 		return  # Lobby countdown after a recycle; the poll timer retries.
+	if start_block_reason() != "":
+		return
 	print("[BioMech War] %d player(s) ready - starting match." % players.size())
 	start_multiplayer_match()
 
@@ -1157,9 +1241,14 @@ func _ensure_dedicated_autostart_poll() -> void:
 func _reset_peer() -> void:
 	# Milestone 6: a host leaving takes its room code down with it (fire-and-forget; the
 	# server would expire it anyway). Cancel any pending "host with code" request too.
-	var was_host: bool = is_multiplayer_active() and multiplayer.is_server()
+	_join_timer.stop()
+	room_client.cancel_pending_request()
+	_room_request = RoomRequest.NONE
+	var peer := multiplayer.multiplayer_peer
+	var active := is_multiplayer_active() and peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED
+	var was_host: bool = active and multiplayer.is_server()
 	if was_host and GameConfig.active_room_code != "":
-		room_client.delete_room(GameConfig.room_server_url, GameConfig.active_room_code)
+		room_client.delete_room(_host_directory_url, GameConfig.active_room_code)
 	GameConfig.active_room_code = ""
 	if _heartbeat_timer != null:
 		_heartbeat_timer.stop()
@@ -1168,8 +1257,6 @@ func _reset_peer() -> void:
 	if _dedicated_autostart_timer != null:
 		_dedicated_autostart_timer.stop()
 	_dedicated_autostart_not_before_msec = 0
-	if _room_request == RoomRequest.HOSTING:
-		_room_request = RoomRequest.NONE
 
 	# v0.2.0: remove any UPnP port mapping created while hosting.
 	if upnp_helper != null:
@@ -1178,10 +1265,15 @@ func _reset_peer() -> void:
 	upnp_internet_ready = false
 	upnp_status_text = "LAN / DIRECT"
 	_advertised_address = ""
+	_load_timer.stop()
+	_waiting_for_arena.clear()
+	_round_id = 0
+	lobby_notice = ""
+	Deployment.hide()
 	match_state = MatchState.LOBBY
 
-	if is_multiplayer_active():
-		multiplayer.multiplayer_peer.close()
+	if active:
+		peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	players.clear()
 	# Back offline: the lobby settings follow this machine's own menu choices again.
@@ -1213,7 +1305,8 @@ func _register_room_with_metadata(host_name: String, address: String, port: int)
 	if room_client == null:
 		return
 	var metadata: Dictionary = build_room_metadata()
-	room_client.register_room(GameConfig.room_server_url, host_name, address, port, metadata)
+	_host_directory_url = GameConfig.room_server_url
+	room_client.register_room(_host_directory_url, host_name, address, port, metadata)
 
 
 ## v0.2.1: send a room heartbeat using the single typed RoomCodeClient contract.
@@ -1222,7 +1315,7 @@ func _send_room_heartbeat() -> void:
 	if room_client == null or GameConfig.active_room_code == "":
 		return
 	var metadata: Dictionary = build_room_metadata()
-	room_client.heartbeat_room(GameConfig.room_server_url, GameConfig.active_room_code, metadata)
+	room_client.heartbeat_room(_host_directory_url, GameConfig.active_room_code, metadata)
 
 
 ## Snapshot of this machine's choices from GameConfig.

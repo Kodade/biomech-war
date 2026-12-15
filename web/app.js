@@ -18,7 +18,7 @@
       { macos: "macOS", windows: "Windows", linux: "Linux" }[os];
     if (os !== "linux") {
       document.querySelector("#hero-trust").textContent =
-        (os === "macos" ? "Apple Silicon · " : "") + recommended.querySelector("span").textContent;
+        (os === "macos" ? "Universal · " : "") + recommended.querySelector("span").textContent;
     }
   } else {
     document.querySelector(".secondary").hidden = true;
@@ -37,17 +37,17 @@
       const release = await getJSON("https://api.github.com/repos/Kodade/biomech-war/releases/latest", controller.signal);
       const tag = release.tag_name;
       if (typeof tag !== "string" || !/^v\d+\.\d+\.\d+([+.-][\w.-]+)?$/.test(tag)) return;
-      const patterns = {
-        macos: /-macOS-signed\.dmg$/i,
-        windows: /Windows.*\.zip$/i,
-        linux: /Linux.*\.tar\.gz$/i,
+      const names = {
+        macos: `BioMechWar-${tag}-macOS-signed.dmg`,
+        windows: "BioMechWar-Windows.zip",
+        linux: "BioMechWar-Linux.tar.gz",
       };
       const assets = Array.isArray(release.assets) ? release.assets : [];
       badge.textContent = tag;
       badge.href = release.html_url || badge.href;
       for (const link of platforms) {
-        const pattern = patterns[link.dataset.os];
-        const asset = assets.find(item => pattern.test(item.name) && item.browser_download_url);
+        const name = names[link.dataset.os];
+        const asset = assets.find(item => item?.name === name && item.browser_download_url);
         link.href = asset?.browser_download_url || badge.href;
       }
       if (recommended) hero.href = recommended.href;

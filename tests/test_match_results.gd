@@ -89,6 +89,8 @@ func _test_shared_callsign() -> void:
 	# Exercise the full spawn sequence. Registering rows directly misses duplicate writes.
 	var arena := (load("res://scenes/bio_vault.tscn") as PackedScene).instantiate()
 	root.add_child(arena)
+	# The synthetic second peer cannot send readiness. Release the arena as the host would.
+	network._set_match_state(network.MatchState.PLAYING)
 	_check(mm.get_combatant_team("peer:1") == "resistance" and mm.get_combatant_team("peer:22") == "biomech",
 			"Shared callsign preserves opposite teams")
 	mm.record_kill_by_id("peer:1", "peer:22")
@@ -96,4 +98,74 @@ func _test_shared_callsign() -> void:
 			"Shared callsign awards the correct team and operator")
 	arena.free()
 	mm.stop_match()
+	config.game_mode = "ffa"
+	_test_labels()
+	_test_local_credit()
 	network.disconnect_game()
+
+
+func _test_labels() -> void:
+	var mm := root.get_node("MatchManager")
+	# Literal suffixes may arrive before or after the duplicates, including bots.
+	var roster := [
+		["peer:1", "T-800 #2", 1], ["peer:22", "T-800", 22],
+		["bot:B", "T-800", 0], ["bot:A", "T-800", 0], ["peer:33", "T-800 #3", 33],
+	]
+	for order in [[0, 1, 2, 3, 4], [4, 3, 2, 1, 0], [1, 2, 3, 0, 4]]:
+		mm.start_match()
+		for index in order:
+			var entry: Array = roster[index]
+			mm.register_entity(entry[0], entry[1], "", entry[2])
+		var labels: Array = []
+		for entry in roster:
+			labels.append(mm.get_entity_display_name(entry[0]))
+		_check(labels == ["T-800 #2", "T-800", "T-800 #5", "T-800 #4", "T-800 #3"],
+				"Deterministic literal and generated labels for %s" % str(order))
+		mm.stop_match()
+
+
+func _test_local_credit() -> void:
+	var mm := root.get_node("MatchManager")
+	var profile := root.get_node("ProfileManager")
+	var path: String = profile.PROFILE_PATH
+	var existed := FileAccess.file_exists(path)
+	var backup := FileAccess.get_file_as_bytes(path) if existed else PackedByteArray()
+	var before: Dictionary = profile.get_career_stats()
+	mm.start_match()
+	mm.register_entity("peer:1", "Rook #2", "", 1)
+	mm.register_entity("peer:22", "Rook", "", 22)
+	mm.register_entity("peer:33", "Rook", "", 33)
+	_check(mm.get_entity_display_name("peer:1") == "Rook #2" and mm.get_entity_display_name("peer:33") == "Rook #3",
+			"Literal Rook #2 keeps its label")
+	var hud: CanvasLayer = load("res://scripts/hud.gd").new()
+	root.add_child(hud)
+	# Force identical display text to exercise identity independently of suffix allocation.
+	mm._scores["peer:33"]["name"] = "Rook #2"
+	mm.kill_recorded.emit("peer:33", "peer:22", "", false)
+	_check(hud.toast_label.text == "", "Remote namesake earns no local toast")
+	mm.record_kill_by_id("peer:1", "peer:33")
+	_check(hud.toast_label.text == "ELIMINATED Rook #2", "Local elimination uses IDs and displays the label")
+	mm.record_kill_by_id("peer:1", "peer:22")
+	var namesakes: Array[Dictionary] = [mm._scores["peer:1"], mm._scores["peer:33"]]
+	hud._refresh_scoreboard_rows(hud._scoreboard_rows_box, namesakes)
+	var panels: Array = hud._scoreboard_rows_box.get_children()
+	var local_style: StyleBoxFlat = panels[0].get_theme_stylebox("panel")
+	var remote_style: StyleBoxFlat = panels[1].get_theme_stylebox("panel")
+	_check(local_style.bg_color != remote_style.bg_color, "Only local namesake highlighted")
+	mm.time_left = 0.0
+	mm._process(0.1)
+	_check(profile.matches_won == before.matches_won + 1, "Authoritative timeout credits local winner")
+	mm.match_ended.emit("Rook #2", true)
+	var saved := ConfigFile.new()
+	_check(saved.load(path) == OK and saved.get_value("career", "total_kills") == before.total_kills + 2
+			and saved.get_value("career", "total_deaths") == before.total_deaths
+			and saved.get_value("career", "matches_played") == before.matches_played + 1
+			and saved.get_value("career", "matches_won") == before.matches_won + 1,
+			"Timeout winner persists 2/0 and one victory despite duplicate notification")
+	hud.free()
+	if existed:
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		file.store_buffer(backup)
+		file.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

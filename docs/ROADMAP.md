@@ -163,8 +163,8 @@ See the [changelog](CHANGELOG.md) for the v0.4.0–v0.4.3 asset, audio and gamep
 | v0.4.5 | Improve character models and animation while keeping movement and hitboxes consistent across characters. |
 | v0.4.6 | Update the HUD and menus. |
 | v0.4.7 | Place sound sources in all four arenas, vary room acoustics and add movement and menu cues. |
-| Review break | Playtest all four arenas, repeat performance checks, review the game and fix regressions before multiplayer work. |
-| v0.5.0 | Multiplayer and release candidate. Verify joining and scoring across separate households, including players with identical callsigns. |
+| Development build | Confirm lobby admission, keep groups together between matches, synchronize loading and scoring, test all map and mode combinations under packet loss, and verify desktop packaging. |
+| v0.5.0 | Pending [two consecutive matches across households](PLAYING_MULTIPLAYER.md#rehearse-locally) with two friends using identical callsigns. Check scores and the lobby after each match before a release decision. |
 
 ### Multiplayer ideas for evaluation
 

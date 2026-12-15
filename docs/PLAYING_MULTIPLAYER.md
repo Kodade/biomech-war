@@ -1,36 +1,27 @@
-# Multiplayer Guide
+# Play with friends
 
-BioMech War supports **2–8 players** (with optional Biomech AI bots) using Godot's built-in **ENet** networking and **`S7-XXXX` Room Codes**.
+Use the **same build** on every machine. The rematch and loading changes described here are in the development build. The public v0.4.7 download predates them.
 
-> **Regular players do NOT need to set up any server.** Every desktop app ships pre-configured with the live public Room-Code Server at **`https://biomechwar.kodade.com`**.
+## Host and join
 
----
+1. Choose a callsign in **Customize** and open **Multiplayer**. The host selects **Host Match**. Leave the public listing unchecked to keep the room out of the browser. Anyone with the code or address can still try to join.
+2. When a code appears, select **Copy Code** and send it to your friends. Each friend enters it in **Room Code** and selects **Join by Code**. Four characters also work without the `S7-` prefix.
+3. Wait for everyone to appear on the roster. A successful code lookup only supplies the host address. The host must confirm each player before they enter the lobby. Use **Cancel Join** to retry. Directory lookup and host confirmation each have an eight-second timeout.
+4. The host opens **Map & Match Settings** to select the arena and mode. In Team Deathmatch, guests can use **Choose Team**. With bots off, both teams need a player. Use **Back to Lobby** to check the lineup.
+5. Select **Start Match**. The clock waits for all admitted players to load. If deployment takes over 30 seconds, the host returns the group to the lobby. A player leaving during deployment can also cancel the start if a team becomes empty.
+6. After the results appear, the host selects **Return to Lobby**. Guests stay connected. Change the map or mode and start again with the same group. **Leave Lobby** disconnects you. If the host leaves, the room closes.
 
-## For Players (No Server Setup Needed)
+## When a friend cannot join
 
-Open **Multiplayer** from the main menu on both computers. Use **Customize** to adjust your operator, then return to **Multiplayer** for the lobby. Only the host can change the arena.
+- **Same Wi-Fi** — Enter the host's LAN address (for example `192.168.1.42`) and port under **Direct IP**, then select **Join by IP**. Use `127.0.0.1` only when both instances run on the same machine.
+- **Different households** — The public directory at `https://biomechwar.kodade.com` supplies room codes. Game traffic travels directly to the host over UDP, usually port `7777`. The host tries UPnP automatically. Even **Internet Ready** cannot confirm a connection from another network. If the router reports **LAN Only** or connections time out, use an existing shared private network address or a [reachable dedicated server](DEPLOY.md).
+- **Missing or expired code** — Check that both players use the same matchmaker URL. Ask the host for the current code or use a direct connection. An unavailable directory does not prevent LAN hosting.
 
-### 1. Same Wi-Fi / Same House
-1. **Host:** Open BioMech War → enter your Callsign → click **HOST MATCH**.
-   - You'll automatically receive a green **`ROOM CODE: S7-XXXX`** banner (click **COPY CODE**).
-2. **Friend:** Paste the code into **Room Code** and click **JOIN BY CODE** (or type the Host's local IP like `192.168.1.42` and click **JOIN MATCH**).
-3. **Host:** Click **START MATCH** on the right-hand Multiplayer panel.
+## Rehearse locally
 
-### 2. Different Houses Over the Internet
-Click **HOST MATCH** and check the NAT status. The game tries UPnP automatically. If the lobby shows **INTERNET READY (UPnP)**, share the room code and have your friend click **JOIN BY CODE**.
+Run `bash tests/run_all.sh` from the repository with Godot 4.7.2, Node.js, Python 3 and GNU `timeout` available. Set `GODOT` to an absolute executable path if needed. The suite uses isolated profiles, a local directory, a host and separate client processes. It checks rematches, slow loads, disconnects and replicated results across all four arenas and three modes with one delayed, lossy connection. The scripts accelerate scoring and match endings.
 
-A room code looks up the host address. Match traffic goes directly to the host using ENet over UDP (default port `7777`). A valid code alone cannot guarantee that the host is reachable.
-
-If you see **LAN ONLY (UPnP UNAVAILABLE)** or a friend cannot connect, try a [dedicated server](DEPLOY.md) reachable by both players. If you already share a private network such as Tailscale, your friend can enter the host's address on that network in **Join Address** and click **JOIN MATCH**.
-
-### 3. Testing Two Windows on One Computer (macOS)
-```bash
-/Applications/Godot.app/Contents/MacOS/Godot --path ~/projects/biomech-war --position 40,80 --resolution 800x550 &
-/Applications/Godot.app/Contents/MacOS/Godot --path ~/projects/biomech-war --position 860,80 --resolution 800x550 &
-```
-Press **`Esc`** in Window 1 to unlock the mouse cursor (the multiplayer match keeps running), then click Window 2.
-
----
+For the live test, have two friends in separate households join by code with matching callsigns. Finish Team Deathmatch, compare scores and winners, return to the same lobby, change maps and finish Free for All. Record each player's platform, connection status, any disconnect and both result screens. Keep the room code and addresses private.
 
 ## For Self-Hosters (Optional)
 

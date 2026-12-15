@@ -50,13 +50,24 @@ const METADATA_KEYS: Array[String] = [
 	"public", "is_dedicated", "internet_ready", "state", "joinable", "lan_ip", "public_ip", "host",
 ]
 
-## Only one directory request at a time; extra list_public_rooms() calls while one is in
-## flight are ignored (its rooms_listed will answer them all).
-var _list_in_flight: bool = false
+## Directory replies belong to a single opening of the browser.
+var _list_generation := 0
 
 ## Private per-room management tokens issued on POST /rooms (normalized code -> host_token).
 ## Required as `Authorization: Bearer <token>` on heartbeat and delete mutations.
 var _host_tokens: Dictionary = {}
+
+# Only the latest host or join attempt can publish results, even on same-code retries.
+var _generation: int = 0
+
+
+func cancel_pending_request() -> void:
+	_generation += 1
+	cancel_public_list()
+
+
+func cancel_public_list() -> void:
+	_list_generation += 1
 
 
 # ---------------------------------------------------------------------------
@@ -68,6 +79,7 @@ var _host_tokens: Dictionary = {}
 ## players, max_players, public, is_dedicated, internet_ready, state, joinable (see METADATA_KEYS).
 func create_room(server_url: String, host_name: String, address: String, port: int,
 		metadata: Dictionary = {}) -> void:
+	_generation += 1
 	var body: Dictionary = build_registration_payload(host_name, address, port, metadata)
 	_send(RequestKind.CREATE, _base_url(server_url) + "/rooms", HTTPClient.METHOD_POST, JSON.stringify(body), "")
 
@@ -97,15 +109,14 @@ func heartbeat_room(server_url: String, code: String, metadata: Dictionary = {},
 ## Fetch the public server directory. Emits rooms_listed(rooms) or request_failed(err).
 ## `server_url` defaults to GameConfig.room_server_url.
 func list_public_rooms(server_url: String = "") -> void:
-	if _list_in_flight:
-		return
+	_list_generation += 1
 	var url: String = server_url if server_url.strip_edges() != "" else GameConfig.room_server_url
-	_list_in_flight = true
 	_send(RequestKind.LIST, _base_url(url) + "/rooms", HTTPClient.METHOD_GET, "", "")
 
 
 ## Look up a room by code. Emits room_resolved or room_error.
 func resolve_room(server_url: String, code: String) -> void:
+	_generation += 1
 	var clean: String = normalize_code(code)
 	if not is_valid_code(clean):
 		room_error.emit("\"%s\" is not a valid room code. Codes look like S7-4829." % code.strip_edges())
@@ -222,7 +233,8 @@ func _send(kind: RequestKind, url: String, method: HTTPClient.Method, body: Stri
 	add_child(http)
 	# bind() passes the node + context to the handler; the node owns the connection, so
 	# freeing the node also drops the connection — nothing can fire on a freed object.
-	http.request_completed.connect(_on_request_completed.bind(http, kind, code), CONNECT_ONE_SHOT)
+	var generation := _list_generation if kind == RequestKind.LIST else _generation
+	http.request_completed.connect(_on_request_completed.bind(http, kind, code, generation, url), CONNECT_ONE_SHOT)
 
 	var headers: PackedStringArray = PackedStringArray(["Accept: application/json"])
 	if body != "":
@@ -236,19 +248,32 @@ func _send(kind: RequestKind, url: String, method: HTTPClient.Method, body: Stri
 
 
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray,
-		body: PackedByteArray, http: HTTPRequest, kind: RequestKind, code: String) -> void:
+		body: PackedByteArray, http: HTTPRequest, kind: RequestKind, code: String,
+		generation: int, url: String) -> void:
 	# Always clean up the one-shot request node first.
 	http.queue_free()
-	if kind == RequestKind.LIST:
-		_list_in_flight = false
-
-	if result != HTTPRequest.RESULT_SUCCESS:
-		_fail(kind, _describe_transport_error(result))
+	if kind == RequestKind.LIST and generation != _list_generation:
 		return
 
-	var text: String = body.get_string_from_utf8()
-	var parsed: Variant = JSON.parse_string(text) if text != "" else null
+	var stale := generation != _generation and kind in [RequestKind.CREATE, RequestKind.RESOLVE, RequestKind.HEARTBEAT]
+	if result != HTTPRequest.RESULT_SUCCESS:
+		if not stale:
+			_fail(kind, _describe_transport_error(result))
+		return
+
+	var json := JSON.new()
+	var parsed: Variant = json.data if json.parse(body.get_string_from_utf8()) == OK else null
 	var data: Dictionary = parsed if parsed is Dictionary else {}
+
+	if stale:
+		# Delete an obsolete registration at its original endpoint. Never touch the
+		# current token cache, even if both directories issued the same code.
+		if kind == RequestKind.CREATE and response_code >= 200 and response_code < 300:
+			var old_code := normalize_code(str(data.get("code", "")))
+			if is_valid_code(old_code):
+				_send(RequestKind.DELETE, url + "/" + old_code, HTTPClient.METHOD_DELETE,
+						"", old_code, str(data.get("host_token", "")))
+		return
 
 	if response_code < 200 or response_code >= 300:
 		var server_msg: String = str(data.get("error", ""))
@@ -310,8 +335,6 @@ func _fail(kind: RequestKind, message: String) -> void:
 		RequestKind.DELETE:
 			print("[RoomCodeClient] delete_room: ", message)
 		RequestKind.HEARTBEAT, RequestKind.LIST:
-			if kind == RequestKind.LIST:
-				_list_in_flight = false
 			request_failed.emit(message)
 		_:
 			room_error.emit(message)

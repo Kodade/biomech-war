@@ -640,6 +640,10 @@ func _fp_mat(color: Color, metallic: float, roughness: float) -> StandardMateria
 
 
 func _process(delta: float) -> void:
+	# A peer can already be back in the lobby while this results screen is open.
+	# Stop sending transforms to actor paths that are about to disappear.
+	if _match_ended or NetworkManager.match_state == NetworkManager.MatchState.POST_MATCH:
+		return
 	if not is_local_authority():
 		_process_remote(delta)
 		return

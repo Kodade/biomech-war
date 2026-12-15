@@ -103,8 +103,17 @@ func _run() -> void:
 
 func _test_graphics_defaults() -> void:
 	var graphics := preload("res://scripts/graphics_settings.gd").new()
+	graphics.set_new_profile_defaults(false, 2.0)
+	_check(graphics.scale_percent == 100 and graphics.msaa == Viewport.MSAA_4X,
+			"high-density non-Mac desktops retain Quality")
+	graphics.set_new_profile_defaults(true, 1.0)
+	_check(graphics.scale_percent == 100 and graphics.msaa == Viewport.MSAA_4X,
+			"standard-density Macs retain Quality")
+	graphics.set_new_profile_defaults(true, 2.0)
+	_check(graphics.scale_percent == 40 and graphics.msaa == Viewport.MSAA_2X
+			and graphics.preset_index() == -1, "new Retina profiles use 40% and 2x MSAA")
+
 	var cfg := ConfigFile.new()
-	graphics.select_preset(0)
 	graphics.read_config(cfg)
 	_check(graphics.scale_percent == 100 and graphics.msaa == Viewport.MSAA_4X
 			and not graphics.show_fps, "legacy profile keeps the native graphics defaults")
@@ -173,11 +182,24 @@ func _test_menu(gc: Node) -> void:
 	menu.call("_on_quick_multiplayer_pressed")
 	await _wait_frames(3)
 	var online: Control = menu.get("_online")
-	var public_list: Control = menu.get("_public_servers_btn")
-	_check(_fits(online, bounds) and public_list.has_focus() and not deploy.is_visible_in_tree(),
-			"Multiplayer focuses server browsing and hides solo deployment")
+	var code: LineEdit = menu.get("_room_code_edit")
+	_check(_fits(online, bounds) and code.has_focus() and not deploy.is_visible_in_tree(),
+			"Multiplayer focuses room code entry and hides solo deployment")
 	_check(_fits(menu.get("_public_room_check"), menu.get("_mp_scroll").get_global_rect()),
 			"online setup fits through the public listing option")
+	code.text = "no"
+	menu.call("_on_join_code_pressed")
+	_check(menu.get("_status_label").text.contains("S7-") and menu.get("_setup_box").visible,
+			"invalid code gives a local correction")
+	# Cancel before the first network tick. No directory or router is involved.
+	menu.get("_ip_edit").text = "127.0.0.1"
+	menu.call("_on_join_pressed")
+	var leave: Button = menu.get("_leave_btn")
+	_check(leave.has_focus() and leave.text == "CANCEL JOIN" and not menu.get("_lobby_box").visible,
+			"pending join offers cancellation without showing a confirmed roster")
+	leave.pressed.emit()
+	_check(menu.get("_ip_edit").has_focus() and menu.get("_status_label").text.contains("cancelled"),
+			"cancellation restores direct IP retry focus")
 	# A local peer exercises real lobby state without advertising a room.
 	var peer := ENetMultiplayerPeer.new()
 	peer.set_bind_ip("127.0.0.1")
@@ -193,13 +215,34 @@ func _test_menu(gc: Node) -> void:
 		_check(_fits(menu.get("_start_btn"), online.get_global_rect())
 				and _fits(menu.get("_leave_btn"), online.get_global_rect())
 				and menu.get("_start_btn").has_focus(), "lobby keeps both actions visible with focus on Start")
+		gc.active_room_code = ""  # Map changes should never send a heartbeat.
+		menu.get("_edit_lobby_btn").pressed.emit()
+		_check(selector.has_focus() and not deploy.visible, "host edits the map without a solo deploy action")
+		selector.select(1)
+		selector.item_selected.emit(1)
+		menu.get("_back_to_lobby_btn").pressed.emit()
+		_check(online.visible and gc.selected_map_id == MapRegistryScript.MAPS[1].id,
+				"returning from map settings keeps the new arena")
+		# Simulate a second menu after results, with stale local profile values.
+		network.game_mode = "tdm"
+		network.players[1].team = "biomech"
+		network.players[22] = {"name": "ALLY", "team": "resistance"}
+		gc.game_mode = "ffa"
+		gc.player_team = "resistance"
+		var restored: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+		root.add_child(restored)
+		await _wait_frames(3)
+		_check(restored.get("_online").visible and restored.get("_roster_list").get_child_count() == 2
+				and restored.get("_team_btn").selected == 1 and restored.get("_mode_btn").selected == 1
+				and restored.get("_map_btn").selected == 1 and restored.get("_start_btn").has_focus(),
+				"recreated menu restores lobby roster, team, mode, map and Start focus")
+		restored.free()
 		menu.call("_on_quick_customize_pressed")
 		menu.call("_on_deploy_pressed")
 		await _wait_frames(2)
 		_check(network.is_multiplayer_active() and _fits(menu.get("_solo_notice"), bounds)
 				and deploy.is_visible_in_tree(), "first solo press warns without leaving or hiding Deploy")
 		menu.call("_on_quick_multiplayer_pressed")
-		gc.active_room_code = ""  # Never request deletion of the simulated room.
 		menu.call("_on_leave_pressed")
 		await _wait_frames(2)
 		_check(not network.is_multiplayer_active() and menu.get("_host_btn").has_focus()
@@ -235,6 +278,9 @@ func _test_menu(gc: Node) -> void:
 	var graphics = gc.get("graphics")
 	var panel = menu.find_child("GraphicsPanel", true, false)
 	_check(_fits(panel, bounds), "graphics controls and preview fit in Settings")
+	panel.shake.value = 35
+	_check(_fits(panel.shake, bounds) and is_equal_approx(gc.camera_shake_scale, 0.35),
+			"camera shake changes immediately in Settings")
 	for i in 3:
 		panel.preset.item_selected.emit(i)
 		_check(graphics.preset_index() == i and graphics.scale_percent == [50, 67, 100][i]
@@ -252,7 +298,9 @@ func _test_menu(gc: Node) -> void:
 	menu.call("_close_settings")
 	graphics.select_preset(2)
 	graphics.show_fps = false
+	gc.camera_shake_scale = 1.0
 	root.get_node("ProfileManager").call("load_profile")
+	_check(is_equal_approx(gc.camera_shake_scale, 0.35), "camera shake survives profile reload")
 	_check(graphics.scale_percent == 58 and graphics.msaa == 0 and graphics.show_fps,
 			"custom scale, MSAA and FPS survive a profile reload")
 	menu.queue_free()
@@ -308,6 +356,13 @@ func _test_bodycam_hud(gc: Node) -> void:
 				"control legend clears pause settings and readouts are hidden")
 		_check(panel.scale_slider.value == 58 and panel.fps.button_pressed, "pause reflects settings from menu")
 		paused = true
+		_check(panel.shake.value == 35 and _fits(panel.shake, root.get_visible_rect())
+				and panel.samples.get_node(panel.samples.focus_neighbor_bottom) == panel.shake,
+				"pause shows saved shake in the controller focus path")
+		panel.shake.value = 0
+		_check(gc.get_camera_shake_scale() == 0 and panel._shake_value.text == "Off",
+				"camera shake can be disabled while paused")
+		panel.shake.value = 35
 		panel.scale_slider.value = 62
 		panel.fps.button_pressed = false
 		await _wait_frames(2)

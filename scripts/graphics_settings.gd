@@ -12,6 +12,14 @@ var msaa := Viewport.MSAA_4X
 var show_fps := false
 
 
+## Only seed a brand-new profile. Retina fullscreen has substantially more
+## pixels than the menu window, even on a laptop with a small display.
+func set_new_profile_defaults(is_mac: bool, screen_scale: float) -> void:
+	if is_mac and screen_scale >= 2.0:
+		scale_percent = 40
+		msaa = Viewport.MSAA_2X
+
+
 func select_preset(index: int) -> void:
 	scale_percent = SCALES[index]
 	msaa = SAMPLES[index]

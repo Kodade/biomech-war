@@ -67,9 +67,16 @@ func _ready() -> void:
 	apply_settings()
 
 
-## Reads user://profile.cfg into GameConfig + career stats. A missing or broken file
-## simply leaves the defaults in place (first launch).
+## Only a missing profile gets display-specific defaults. Older profiles without
+## a graphics section still use the settings they had before the upgrade.
 func load_profile() -> void:
+	if not FileAccess.file_exists(PROFILE_PATH):
+		if DisplayServer.get_name() != "headless":
+			var screen := DisplayServer.window_get_current_screen()
+			var scale := DisplayServer.screen_get_scale(screen)
+			GameConfig.graphics.set_new_profile_defaults(OS.has_feature("macos"), scale)
+		return
+
 	var cfg := ConfigFile.new()
 	var err: Error = cfg.load(PROFILE_PATH)
 	if err != OK:

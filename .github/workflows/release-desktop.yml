@@ -79,7 +79,7 @@ jobs:
           path: |
             ~/.local/bin/godot
             ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable
-          key: godot-${{ env.GODOT_TAG }}-linux-x86_64
+          key: godot-verified-${{ env.GODOT_TAG }}-linux-x86_64
 
       - name: Install Godot ${{ env.GODOT_TAG }} & Export Templates
         if: steps.cache-godot.outputs.cache-hit != 'true'
@@ -87,12 +87,14 @@ jobs:
           mkdir -p ~/.local/bin ~/.local/share/godot/export_templates /tmp/godot-dl
           curl -fSL -o /tmp/godot-dl/godot.zip \
             "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          echo "9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  /tmp/godot-dl/godot.zip" | sha512sum -c -
           unzip -o /tmp/godot-dl/godot.zip -d /tmp/godot-dl
           mv "/tmp/godot-dl/Godot_v${GODOT_TAG}_linux.x86_64" ~/.local/bin/godot
           chmod +x ~/.local/bin/godot
 
           curl -fSL -o /tmp/godot-dl/templates.tpz \
             "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_export_templates.tpz"
+          echo "ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079  /tmp/godot-dl/templates.tpz" | sha512sum -c -
           unzip -o /tmp/godot-dl/templates.tpz -d /tmp/godot-dl/tpl
           mv /tmp/godot-dl/tpl/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           rm -rf /tmp/godot-dl
@@ -115,33 +117,11 @@ jobs:
           echo "Stamped export_presets.cfg with version ${SHORT} (Windows ${WIN}) from tag ${TAG}:"
           grep -nE '^application/(short_version|version|file_version|product_version)=' export_presets.cfg
 
-      - name: Import project resources
+      - name: Package desktop builds with notices
         run: |
-          ~/.local/bin/godot --headless --import --path .
-
-      - name: Export macOS, Windows, and Linux builds
-        run: |
-          mkdir -p builds/macos builds/windows builds/linux dist
-
-          ~/.local/bin/godot --headless --path . --export-release "macOS" builds/macos/BioMechWar-macOS.zip
-          # Both the standalone ZIP and the later signing job use this app bundle.
-          unzip -q builds/macos/BioMechWar-macOS.zip -d builds/macos/unpacked
-          app=(builds/macos/unpacked/*.app)
-          test "${#app[@]}" -eq 1 && test -d "${app[0]}/Contents/Resources" || exit 1
-          for target in "${app[0]}/Contents/Resources" builds/windows builds/linux; do
-            mkdir -p "$target/LICENSES"
-            cp LICENSE THIRD_PARTY_LICENSES.md assets/fonts/OFL-*.txt "$target/LICENSES/"
-          done
-          (cd builds/macos/unpacked && zip -qry ../../../dist/BioMechWar-macOS.zip .)
-
-          ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" builds/windows/BioMechWar.exe
-          (cd builds/windows && zip -r ../../dist/BioMechWar-Windows.zip .)
-
-          ~/.local/bin/godot --headless --path . --export-release "Linux" builds/linux/BioMechWar.x86_64
-          chmod +x builds/linux/BioMechWar.x86_64
-          tar -czf dist/BioMechWar-Linux.tar.gz -C builds/linux .
-
-          ls -lh dist/
+          GODOT_BIN="$HOME/.local/bin/godot" ./scripts/build_desktop.sh all
+          mkdir dist
+          cp builds/macos/BioMechWar-macOS.zip builds/windows/BioMechWar-Windows.zip builds/linux/BioMechWar-Linux.tar.gz dist/
 
       - name: Record desktop SHA-256 checksums
         id: checksums
@@ -150,6 +130,7 @@ jobs:
           set -euo pipefail
           sha256sum BioMechWar-macOS.zip BioMechWar-Windows.zip BioMechWar-Linux.tar.gz > checksums.sha256
           # Pin the manifest outside the artifact so replacing both files and hashes fails.
+          sha256sum checksums.sha256
           echo "manifest_sha=$(sha256sum checksums.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload workflow artifacts
@@ -209,18 +190,16 @@ jobs:
           cat "$NOTES_FILE"
           echo "-----------------------------"
 
-          # Upload only macOS .zip and Linux .tar.gz here; signed macOS .dmg and
-          # Authenticode-signed Windows .zip are attached by their signing jobs
-          # before publish-release flips the draft live.
+          # Both ZIPs are signing inputs. Only Linux is ready for the draft.
           (cd dist && sha256sum -c checksums.sha256)
           if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"; then
             if [[ "$draft" != true ]]; then
               echo "::error::Refusing to overwrite published release $TAG."
               exit 1
             fi
-            gh release upload "$TAG" dist/BioMechWar-macOS.zip dist/BioMechWar-Linux.tar.gz --clobber
+            gh release upload "$TAG" dist/BioMechWar-Linux.tar.gz --clobber
           else
-            gh release create "$TAG" dist/BioMechWar-macOS.zip dist/BioMechWar-Linux.tar.gz \
+            gh release create "$TAG" dist/BioMechWar-Linux.tar.gz \
               --verify-tag --draft \
               --title "BioMech War $TAG" \
               --notes-file "$NOTES_FILE"
@@ -252,16 +231,15 @@ jobs:
           name: biomech-war-desktop-builds
           path: dist
 
-      - name: Verify exported desktop checksums
+      - name: Checkout signing script
         if: steps.check-secrets.outputs.enabled == 'true'
-        shell: bash
-        working-directory: dist
-        env:
-          MANIFEST_SHA: ${{ needs.export-desktop.outputs.manifest_sha }}
-        run: |
-          set -euo pipefail
-          echo "$MANIFEST_SHA  checksums.sha256" | shasum -a 256 --check
-          shasum -a 256 --check checksums.sha256
+        uses: actions/checkout@v4
+        with:
+          # Use the same trusted revision as the workflow on manual dispatch.
+          ref: ${{ github.sha }}
+          path: source
+          sparse-checkout: scripts
+          persist-credentials: false
 
       - name: Import Developer ID certificate, sign, notarize, and upload DMG
         id: upload
@@ -274,6 +252,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD || secrets.PPLE_NOTARY_PASSWORD }}
+          MANIFEST_SHA: ${{ needs.export-desktop.outputs.manifest_sha }}
           APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
         run: |
           set -euo pipefail
@@ -281,7 +260,6 @@ jobs:
             echo "::error::Missing Apple notarization credentials (APPLE_ID, APPLE_TEAM_ID, or APPLE_NOTARY_PASSWORD)." >&2
             exit 1
           fi
-          APPLE_SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-Developer ID Application: Keith Bloemendaal (7J7BA9AK78)}"
 
           KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
           KEYCHAIN_PASS="$(openssl rand -hex 24)"
@@ -295,63 +273,7 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
 
-          WORK_DIR="$RUNNER_TEMP/biomech-sign"
-          mkdir -p "$WORK_DIR/unzipped" "$WORK_DIR/dmg_root"
-          unzip -q dist/BioMechWar-macOS.zip -d "$WORK_DIR/unzipped"
-          APP_PATH="$(find "$WORK_DIR/unzipped" -maxdepth 2 -name "*.app" | head -n 1)"
-
-          cat > "$WORK_DIR/entitlements.plist" << 'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>com.apple.security.cs.allow-jit</key>
-            <true/>
-            <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-            <true/>
-            <key>com.apple.security.cs.disable-library-validation</key>
-            <true/>
-          </dict>
-          </plist>
-          PLIST
-
-          codesign --deep --force --options runtime --timestamp \
-            --entitlements "$WORK_DIR/entitlements.plist" \
-            --sign "$APPLE_SIGN_IDENTITY" "$APP_PATH"
-          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
-
-          # Notarize and staple the .app bundle BEFORE packing the DMG
-          APP_ZIP="$WORK_DIR/BioMechWar-app.zip"
-          rm -f "$APP_ZIP"
-          ditto -c -k --keepParent "$APP_PATH" "$APP_ZIP"
-          xcrun notarytool submit "$APP_ZIP" \
-            --apple-id "$APPLE_ID" \
-            --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_NOTARY_PASSWORD" \
-            --wait
-          rm -f "$APP_ZIP"
-          xcrun stapler staple "$APP_PATH"
-          xcrun stapler validate "$APP_PATH"
-
-          cp -R "$APP_PATH" "$WORK_DIR/dmg_root/BioMech War.app"
-          ln -s /Applications "$WORK_DIR/dmg_root/Applications"
-
-          OUT_DMG="$WORK_DIR/BioMechWar-${TAG}-macOS-signed.dmg"
-          hdiutil create -volname "BioMech War" -srcfolder "$WORK_DIR/dmg_root" -ov -format UDZO "$OUT_DMG"
-          codesign --force --timestamp --sign "$APPLE_SIGN_IDENTITY" "$OUT_DMG"
-          codesign --verify --verbose=2 "$OUT_DMG"
-
-          xcrun notarytool submit "$OUT_DMG" \
-            --apple-id "$APPLE_ID" \
-            --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_NOTARY_PASSWORD" \
-            --wait
-          xcrun stapler staple "$OUT_DMG"
-          xcrun stapler validate "$OUT_DMG"
-          spctl -a -vv -t open --context context:primary-signature "$OUT_DMG"
-
-          echo "asset_sha=$(shasum -a 256 "$OUT_DMG" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          gh release upload "$TAG" "$OUT_DMG" -R "$GITHUB_REPOSITORY" --clobber
+          ./source/scripts/sign_macos_dmg.sh "$TAG" dist "$MANIFEST_SHA"
 
       - name: Clean up temporary keychain
         if: always() && steps.check-secrets.outputs.enabled == 'true'
@@ -482,10 +404,10 @@ jobs:
           DMG="BioMechWar-${TAG}-macOS-signed.dmg"
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir draft \
             --pattern "$DMG" --pattern BioMechWar-Windows.zip \
-            --pattern BioMechWar-macOS.zip --pattern BioMechWar-Linux.tar.gz
+            --pattern BioMechWar-Linux.tar.gz
           (
             cd draft
-            grep -Fv 'BioMechWar-Windows.zip' ../dist/checksums.sha256 | sha256sum -c -
+            grep -F '  BioMechWar-Linux.tar.gz' ../dist/checksums.sha256 | sha256sum -c -
             echo "$MACOS_SHA  $DMG" | sha256sum -c -
             echo "$WINDOWS_SHA  BioMechWar-Windows.zip" | sha256sum -c -
           )
@@ -494,5 +416,13 @@ jobs:
             exit 1
           fi
 
+          # A retry can inherit assets from an older draft, including the invalid Mac ZIP.
+          expected="$(printf '%s\n' "$DMG" BioMechWar-Windows.zip BioMechWar-Linux.tar.gz | sort)"
+          actual="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,assets \
+            --jq 'select(.isDraft) | .assets[].name' | sort)"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::Expected a draft containing exactly the three verified desktop assets. Found: $actual"
+            exit 1
+          fi
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
           echo "Published BioMech War $TAG with verified signed macOS and Windows builds."
