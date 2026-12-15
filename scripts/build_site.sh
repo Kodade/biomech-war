@@ -10,13 +10,7 @@ rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/brand" "$OUT_DIR/fonts"
 
 # 1. Landing page (HTML / CSS / JS)
-APP_VERSION="$(awk -F'"' '/^const APP_VERSION: String = / {print $2}' "$ROOT_DIR/scripts/game_config.gd")"
-if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+.-][a-zA-Z0-9_.-]+)?$ ]]; then
-  echo "Missing or invalid APP_VERSION" >&2
-  exit 1
-fi
-sed "s/data-release>Latest</data-release>v${APP_VERSION}</" "$ROOT_DIR/web/index.html" > "$OUT_DIR/index.html"
-cp "$ROOT_DIR/web/styles.css" "$ROOT_DIR/web/app.js" "$OUT_DIR/"
+cp "$ROOT_DIR/web/index.html" "$ROOT_DIR/web/styles.css" "$ROOT_DIR/web/app.js" "$OUT_DIR/"
 
 # 2. Root web icons, manifest, and Open Graph image
 cp "$ROOT_DIR/assets/brand/web/favicon.ico" \

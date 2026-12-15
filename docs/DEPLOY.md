@@ -4,7 +4,7 @@ This guide walks you and your friend through three things in plain English:
 
 1. **Running & deploying the Room-Code Server** so hosts get a short code like `S7-4829`.
 2. **Running a headless cloud dedicated server** so neither player has to port-forward their home router.
-3. **Exporting standalone desktop apps** (`.dmg` for macOS, `.exe` for Windows, binary for Linux) so your friend can double-click and play without installing Godot.
+3. **Exporting standalone desktop apps** (`.dmg` for macOS, `.zip` for Windows, `.tar.gz` for Linux) so your friend can double-click and play without installing Godot.
 
 ---
 
@@ -76,7 +76,7 @@ Why use a dedicated server? Home routers block unsolicited incoming UDP packets 
 
 ### Steps on a Linux Server
 
-1. Install Godot 4 (same version as your project, e.g. 4.3+):
+1. Install Godot 4.7.2:
    ```bash
    # Example: download the Linux x86_64 binary from godotengine.org and put it on your PATH
    chmod +x Godot_v4.*_linux.x86_64
@@ -99,63 +99,9 @@ Why use a dedicated server? Home routers block unsolicited incoming UDP packets 
 
 ---
 
-## 3. Exporting Standalone Desktop Builds (No Godot Required for Friends!)
+## 3. Desktop builds
 
-Once you export BioMech War, your friend does **not** need Godot installed — just send them the built file.
-
-### One-Time Setup: Install Godot Export Templates
-
-Before your first export, Godot needs its platform export templates:
-
-1. Open `project.godot` in the **Godot 4 Editor**.
-2. In the top menu bar, click **Editor -> Manage Export Templates**.
-3. Click **Download and Install** and wait for it to finish.
-
-### Export with One Command
-
-We include pre-configured presets in `export_presets.cfg` (`macOS`, `Windows Desktop`, `Linux`) and a helper script at `scripts/build_desktop.sh`:
-
-```bash
-# Build all three platforms
-./scripts/build_desktop.sh all
-
-# Or build just one platform
-./scripts/build_desktop.sh macos
-./scripts/build_desktop.sh windows
-./scripts/build_desktop.sh linux
-```
-
-The script automatically finds `godot`, `godot4`, `~/.local/bin/godot`, or `/Applications/Godot.app/Contents/MacOS/Godot` (you can also override it with `GODOT_BIN=/path/to/godot ./scripts/build_desktop.sh macos`).
-
-Your finished builds appear in `builds/` (which is git-ignored so large binaries aren't committed):
-
-| Platform | Output File |
-| :--- | :--- |
-| **macOS** | `builds/macos/BioMechWar.dmg` |
-| **Windows** | `builds/windows/BioMechWar.exe` |
-| **Linux** | `builds/linux/BioMechWar.x86_64` |
-
-### Signing & Apple Notarization (macOS Releases)
-
-Official Kodade macOS releases are signed with `Developer ID Application: Keith Bloemendaal (7J7BA9AK78)` and notarized + stapled with Apple's Notary Service using the shared `kodade-notarize` keychain profile (`scripts/sign_macos_dmg.sh`).
-
-Once GitHub Actions uploads `BioMechWar-macOS.zip` to a `v*` release, run from your MacBook (where the login keychain is unlocked):
-
-```bash
-./scripts/sign_macos_dmg.sh v0.1.6
-```
-
-This downloads `BioMechWar-macOS.zip`, signs `BioMech War.app` with Hardened Runtime + Godot JIT entitlements, builds and signs `BioMechWar-<tag>-macOS-signed.dmg`, submits it to Apple Notary Service (`--keychain-profile kodade-notarize --wait`), staples the ticket, verifies with `spctl`, and uploads it straight to the GitHub Release.
-
-### First-Launch Notes (Unsigned Local Exports)
-
-For locally exported unsigned test builds:
-
-- **macOS (`.dmg`):** Official releases from `https://biomechwar.kodade.com/#download` are signed and notarized (open directly with zero Gatekeeper warnings). For local unsigned exports, use *Right-Click -> Open* or *System Settings -> Privacy & Security -> Open Anyway*.
-- **Windows (`.exe`):** Because `embed_pck=true` is enabled, `BioMechWar.exe` is a single self-contained file! If Windows SmartScreen pops up, click **More info -> Run anyway**.
-- **Linux (`.x86_64`):** Run `chmod +x BioMechWar.x86_64 && ./BioMechWar.x86_64`.
-
----
+See [desktop installation, exports and signing](DESKTOP_APPS.md). Share the [latest release](https://github.com/Kodade/biomech-war/releases/latest) with players.
 
 ## Quick Playtest Checklist
 

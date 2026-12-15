@@ -54,6 +54,8 @@ jobs:
         run: |
           bash -n play.sh
           bash -n scripts/build_site.sh
+          bash -n scripts/build_desktop.sh
+          bash -n scripts/sign_macos_dmg.sh
           bash -n tests/run_all.sh
 
   godot:

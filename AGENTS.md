@@ -10,15 +10,13 @@ Status: **v0.4.7** — Spatial arena ambience, movement and menu sounds. See [th
 
 ## Rules for AI assistants
 
-- Target **Godot 4.3+** with **GDScript** (Forward+ or Compatibility renderer).
+- Target **Godot 4.7.2** with **GDScript** (Forward+ or Compatibility renderer).
 - Keep all `.tscn` scene files and `.gd` scripts clean, modular, and heavily commented where beginners will read them.
 - Preserve fair PvP invariants: Man/Woman and Human/Biomech character choices are **cosmetic only** (identical hitbox, movement speed, and HP).
 - Keep multiplayer networking authority-friendly (use Godot's `MultiplayerAPI` / `ENetMultiplayerPeer` patterns so local play upgrades cleanly to Host-and-Join).
 
 ## macOS Release Signing & Notarization
 
-- Every `v*` GitHub Release automatically builds, signs, Apple-notarizes, staples, and uploads `BioMechWar-<tag>-macOS-signed.dmg` in [.github/workflows/release-desktop.yml](.github/workflows/release-desktop.yml) whenever the `Kodade` org secrets (`APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_NOTARY_PASSWORD`) are configured.
-- Manual MacBook fallback (defaults to `Developer ID Application: Keith Bloemendaal (7J7BA9AK78)` and `NOTARY_PROFILE=kodade-notarize`; requires an unlocked local keychain):
-  ```bash
-  ~/projects/biomech-war/scripts/sign_macos_dmg.sh <tag>
-  ```
+- [Desktop release CI](.github/workflows/release-desktop.yml) requires signed Windows and signed, notarized and stapled macOS builds before publication. The Mac ZIP is a signing input only. Publish only the signed DMG for macOS.
+- The Kodade signing secrets are `APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_NOTARY_PASSWORD`.
+- For manual recovery, follow [the verified artifact procedure](docs/DESKTOP_APPS.md#manual-macos-recovery). Never use a release ZIP as signing input.
