@@ -235,6 +235,9 @@ func _test_menu(gc: Node) -> void:
 	var graphics = gc.get("graphics")
 	var panel = menu.find_child("GraphicsPanel", true, false)
 	_check(_fits(panel, bounds), "graphics controls and preview fit in Settings")
+	panel.shake.value = 35
+	_check(_fits(panel.shake, bounds) and is_equal_approx(gc.camera_shake_scale, 0.35),
+			"camera shake changes immediately in Settings")
 	for i in 3:
 		panel.preset.item_selected.emit(i)
 		_check(graphics.preset_index() == i and graphics.scale_percent == [50, 67, 100][i]
@@ -252,7 +255,9 @@ func _test_menu(gc: Node) -> void:
 	menu.call("_close_settings")
 	graphics.select_preset(2)
 	graphics.show_fps = false
+	gc.camera_shake_scale = 1.0
 	root.get_node("ProfileManager").call("load_profile")
+	_check(is_equal_approx(gc.camera_shake_scale, 0.35), "camera shake survives profile reload")
 	_check(graphics.scale_percent == 58 and graphics.msaa == 0 and graphics.show_fps,
 			"custom scale, MSAA and FPS survive a profile reload")
 	menu.queue_free()
@@ -308,6 +313,13 @@ func _test_bodycam_hud(gc: Node) -> void:
 				"control legend clears pause settings and readouts are hidden")
 		_check(panel.scale_slider.value == 58 and panel.fps.button_pressed, "pause reflects settings from menu")
 		paused = true
+		_check(panel.shake.value == 35 and _fits(panel.shake, root.get_visible_rect())
+				and panel.samples.get_node(panel.samples.focus_neighbor_bottom) == panel.shake,
+				"pause shows saved shake in the controller focus path")
+		panel.shake.value = 0
+		_check(gc.get_camera_shake_scale() == 0 and panel._shake_value.text == "Off",
+				"camera shake can be disabled while paused")
+		panel.shake.value = 35
 		panel.scale_slider.value = 62
 		panel.fps.button_pressed = false
 		await _wait_frames(2)

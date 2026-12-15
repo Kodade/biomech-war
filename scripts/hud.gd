@@ -43,8 +43,8 @@ const DIFF_RECRUIT_COLOR: Color = Color(0.28, 0.88, 0.56, 1.0)
 const DIFF_VETERAN_COLOR: Color = BRAND_CYAN
 const DIFF_TERMINATOR_COLOR: Color = BRAND_CRIMSON
 ## Pause reference follows the last active input device.
-const HINT_TEXT_KBM: String = "[1] AR15 [2] MP5 [3] 1911 [4] RPG [7] M870 [8] M24 [9] PLASMA\n[G] FRAG [Q] FLASH [F] SMOKE [R] RELOAD [L] LIGHT [Tab] SCORES"
-const HINT_TEXT_GAMEPAD: String = "[LB/RB] SWAP  [X] RELOAD  [D-UP] LIGHT\n[RT] FIRE  [LT] ADS  [A] JUMP  [B] CROUCH  [START] PAUSE"
+const HINT_TEXT_KBM: String = "[WASD] MOVE  [SHIFT] SPRINT  [SPACE] JUMP  [CTRL/C] CROUCH\n[1] AR15 [2] MP5 [3] 1911 [4] RPG [7] M870 [8] M24 [9] PLASMA\n[G] FRAG [Q] FLASH [F] SMOKE [R] RELOAD [L] LIGHT [Tab] SCORES"
+const HINT_TEXT_GAMEPAD: String = "[LEFT STICK] MOVE  [L3] SPRINT  [RIGHT STICK] LOOK\n[LB/RB] SWAP  [X] RELOAD  [D-UP] LIGHT\n[RT] FIRE  [LT] ADS  [A] JUMP  [B] CROUCH  [START] PAUSE"
 ## Directional damage indicator, tactical radar, and reload bar tuning.
 const DAMAGE_INDICATOR_DURATION: float = 0.85
 const DAMAGE_INDICATOR_RADIUS: float = 78.0
@@ -2244,7 +2244,7 @@ func _build_pause_menu() -> void:
 	var reference := PanelContainer.new()
 	reference.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	reference.offset_left = 28
-	reference.offset_top = -144
+	reference.offset_top = -168
 	reference.offset_right = 728
 	reference.offset_bottom = -32
 	reference.add_theme_stylebox_override("panel", _make_panel_style(BRAND_VOID, Color("445c73"), 5, 22, 12))
@@ -2317,7 +2317,7 @@ func _build_pause_menu() -> void:
 	box.add_child(menu_btn)
 
 	var controls: Array[Control] = [graphics.preset, graphics.scale_slider, graphics.samples,
-			graphics.fps, filter_toggle, _resume_btn, menu_btn]
+			graphics.shake, graphics.fps, filter_toggle, _resume_btn, menu_btn]
 	for i in range(controls.size()):
 		var control := controls[i]
 		control.focus_mode = Control.FOCUS_ALL
