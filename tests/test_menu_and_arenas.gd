@@ -103,8 +103,17 @@ func _run() -> void:
 
 func _test_graphics_defaults() -> void:
 	var graphics := preload("res://scripts/graphics_settings.gd").new()
+	graphics.set_new_profile_defaults(false, 2.0)
+	_check(graphics.scale_percent == 100 and graphics.msaa == Viewport.MSAA_4X,
+			"high-density non-Mac desktops retain Quality")
+	graphics.set_new_profile_defaults(true, 1.0)
+	_check(graphics.scale_percent == 100 and graphics.msaa == Viewport.MSAA_4X,
+			"standard-density Macs retain Quality")
+	graphics.set_new_profile_defaults(true, 2.0)
+	_check(graphics.scale_percent == 40 and graphics.msaa == Viewport.MSAA_2X
+			and graphics.preset_index() == -1, "new Retina profiles use 40% and 2x MSAA")
+
 	var cfg := ConfigFile.new()
-	graphics.select_preset(0)
 	graphics.read_config(cfg)
 	_check(graphics.scale_percent == 100 and graphics.msaa == Viewport.MSAA_4X
 			and not graphics.show_fps, "legacy profile keeps the native graphics defaults")
