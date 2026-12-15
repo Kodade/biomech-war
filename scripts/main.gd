@@ -1,45 +1,15 @@
 extends Control
 ## BioMech War — Start Menu & Loadout Screen.
-## Lets the player choose Man/Woman (cosmetic), Skin (Human Resistance / Biomech Infiltrator),
-## and starting primary weapon (AR-15 / MP5 / M870 / M24) before deploying into Sector 7 Ruins.
-##
-## Milestone 3B: a live "Operator Profile" panel beside the menu shows a rotating 3D
-## CharacterRig preview plus a summary (skin accent colour, starting kit, and a
-## reminder that hitbox / speed / HP are identical) that updates on every toggle.
-##
-## Milestone 5A: a third "MULTIPLAYER (LAN / LOCALHOST)" column lets players HOST or JOIN
-## a match over ENet (see scripts/network_manager.gd). Once in a lobby it shows a live
-## roster, a host-only START MATCH button, and LEAVE LOBBY.
-##
-## Milestone 6B: the same column adds Internet Room Codes. HOST MATCH also asks the room
-## server (Matchmaker URL) for a code like S7-4829, shown in the lobby with a COPY CODE
-## button; friends type it into Room Code and press JOIN BY CODE. If the room server is
-## offline, hosting still works on LAN / direct IP — only the code is missing.
-##
-## v0.1.6: Brand Kit styling (self-hosted fonts + Night / Steel / Ice-blue / Crimson palette),
-## a version badge, an UPDATE AVAILABLE banner fed by scripts/update_checker.gd, CAREER STATS
-## and every selection persisted through the ProfileManager autoload (user://profile.cfg),
-## a CONTINUE LAST DEPLOY shortcut, and a SETTINGS modal (sensitivity / volume / FOV / fullscreen).
-##
-## v0.1.7: GAME MODE selector (Free-For-All / Team Deathmatch), a TEAM selector (Resistance /
-## Biomech) and a FRIENDLY FIRE checkbox shown while Team Deathmatch is selected. In a lobby
-## the host controls mode + friendly fire (synced live by NetworkManager); every player picks
-## their own team, and the roster shows coloured [RES] / [BIO] tags. Mode + team are saved
-## to user://profile.cfg. Teams are cosmetic sides only: hitbox, HP and speed never change.
-##
-## v0.1.8: third GAME MODE option, Co-op Wave Survival (10 Waves). While it is selected the
-## Team picker and Friendly Fire box are hidden (everyone defends as Resistance) and a short
-## hint explains the mode. CAREER STATS shows BEST WAVE once a Co-op wave has been reached.
-##
-## v0.1.9: BOT DIFFICULTY dropdown (Recruit / Veteran / Terminator) — host-controlled in a
-## lobby and synced live by NetworkManager, saved to user://profile.cfg. Difficulty only
-## tunes Biomech AI bots; human operators stay identical (Fair PvP). The SETTINGS modal adds
-## Gamepad Sensitivity, Stick Deadzone, Invert Look Y and a controller detection status line.
-## `--difficulty recruit|veteran|terminator` on the command line (e.g. with
-## `--dedicated-server`) picks the preset at launch.
+## The operator preview, arena gallery and navigation stay visible.
+## Mission setup and multiplayer share the right panel. Settings and
+## server browsing are modal so focus stays with the active controls.
+
+const Gallery := preload("res://scripts/ui/arena_gallery.gd")
+var _gallery := Gallery.new()
+var _loadout: PanelContainer
+var _online: PanelContainer
 
 const CharacterRigScript := preload("res://scripts/character_rig.gd")
-const PlayerScript := preload("res://scripts/player.gd")  # read speed constants for the summary
 const RoomCodeClientScript := preload("res://scripts/room_code_client.gd")
 const MapRegistryScript := preload("res://scripts/map_registry.gd")
 const UpdateCheckerScript := preload("res://scripts/update_checker.gd")
@@ -50,7 +20,7 @@ const COLOR_STEEL := Color("#0D1424")    # panels / cards
 const COLOR_ICE := Color("#8CB8FF")      # accents, focus rings, headers
 const COLOR_CRIMSON := Color("#FF2A1F")  # calls-to-action + alerts
 const COLOR_TEXT := Color("#E6EDF7")     # crisp body text
-const COLOR_MUTED := Color("#8A97AB")    # secondary text (derived from Text on Steel)
+const COLOR_MUTED := Color("#a1b1c6")    # secondary text (derived from Text on Steel)
 
 ## Self-hosted Brand Kit fonts (SIL OFL, see assets/fonts/OFL-*.txt). Each one falls back
 ## to Godot's built-in font if the file is missing or can't be loaded.
@@ -60,10 +30,10 @@ const FONT_MONO_PATH: String = "res://assets/fonts/jetbrains-mono-latin-500-norm
 
 ## Display-only kit stats for the summary panel (gameplay values live in weapon_manager.gd).
 const KIT_INFO := {
-	"AR-15": "AR-15 Assault Rifle  -  28 dmg  |  650 RPM  |  30 rnd",
-	"MP5": "MP5 SMG  -  20 dmg  |  850 RPM  |  30 rnd",
-	"M870": "M870 Shotgun  -  8 x 14 dmg  |  0.85s pump  |  6 shells",
-	"M24": "M24 Sniper  -  85 dmg (170 head)  |  4x scope  |  5 rnd",
+	"AR-15": "AR-15 Assault Rifle\n28 dmg  |  650 RPM  |  30 rnd",
+	"MP5": "MP5 SMG\n20 dmg  |  850 RPM  |  30 rnd",
+	"M870": "M870 Shotgun\n8 x 14 dmg  |  0.85s pump  |  6 shells",
+	"M24": "M24 Sniper\n85 dmg (170 head)  |  4x scope  |  5 rnd",
 }
 ## _primary_btn item index -> GameConfig.starting_primary ID (order must match add_item calls).
 const PRIMARY_IDS: Array[String] = ["AR-15", "MP5", "M870", "M24"]
@@ -94,6 +64,7 @@ var _map_btn: OptionButton
 var _map_summary_label: Label
 var _deploy_btn: Button
 var _settings_btn: Button
+var _selectors: VBoxContainer
 var _menu_scroll: ScrollContainer
 var _mp_scroll: ScrollContainer
 # v0.1.7 game mode / team widgets
@@ -109,9 +80,6 @@ var _difficulty_btn: OptionButton
 var _preview_camera: Camera3D
 var _preview_rig: CharacterRigScript
 var _profile_title: Label
-var _accent_swatch: ColorRect
-var _accent_label: Label
-var _skin_desc: Label
 var _kit_label: Label
 
 # Multiplayer lobby widgets
@@ -122,6 +90,7 @@ var _bots_check: CheckBox
 var _host_btn: Button
 var _join_btn: Button
 var _setup_box: VBoxContainer   # callsign / IP / port / host+join (shown when offline)
+var _lobby_actions: HBoxContainer
 var _lobby_box: VBoxContainer   # roster + start / leave (shown when hosting or connected)
 var _lobby_header: Label
 var _roster_list: VBoxContainer
@@ -129,6 +98,7 @@ var _start_btn: Button
 var _waiting_label: Label
 var _leave_btn: Button
 var _status_label: Label
+var _solo_notice: Label
 # Milestone 6B room-code widgets
 var _room_code_edit: LineEdit       # joiner types S7-XXXX (or just XXXX)
 var _join_code_btn: Button
@@ -238,11 +208,12 @@ func _ready() -> void:
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 
 	# Explain why we landed back here if the host dropped us mid-match.
-	if NetworkManager.last_disconnect_reason != "":
+	var disconnected := NetworkManager.last_disconnect_reason != ""
+	if disconnected:
 		_set_status(NetworkManager.last_disconnect_reason, STATUS_ERROR)
 		NetworkManager.last_disconnect_reason = ""
 	_refresh_lobby()
-	_wire_menu_focus_neighbors()
+	_show_online(NetworkManager.is_multiplayer_active() or disconnected)
 	# Explicit initial keyboard/controller focus on Quick Play (both immediate and deferred
 	# so headless layout checks and live desktop launches always start with valid focus).
 	if _quick_play_btn != null:
@@ -258,124 +229,152 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
+	if (
+		_solo_notice.visible
+		and (Time.get_ticks_msec() > _solo_leave_armed_until_msec or not NetworkManager.is_multiplayer_active())
+	):
+		_solo_notice.hide()
 	# Slow turntable spin + idle breathing for the character preview.
 	if _preview_rig != null:
-		_preview_rig.rotation.y += delta * 0.6
+		_preview_rig.rotation.y += delta * 0.36
 		_preview_rig.update_locomotion(delta, 0.0, false)
 
 
 func _build_menu() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-
-	# Brand Kit theme: fonts, colours, and the comfortable 18px base size for every control.
 	theme = _build_brand_theme()
+	add_child(_gallery)
+	# Keep fixed coordinates in the project's 1280 x 720 design space.
+	# Canvas stretch scales them independently of the 3D render settings.
+	var mark := TextureRect.new()
+	mark.texture = preload("res://assets/brand/desktop/icon-linux-512.png")
+	mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mark.position = Vector2(42, 17)
+	mark.size = Vector2(54, 54)
+	add_child(mark)
+	_label_at("BIOMECH", Vector2(105, 21), 34, COLOR_TEXT)
+	_label_at("WAR", Vector2(267, 21), 34, Color("ff483b"))
+	var rule := HSeparator.new()
+	rule.position = Vector2(48, 83)
+	rule.size.x = 1184
+	add_child(rule)
+	_career_label = _label_at("", Vector2(400, 35), 13, Color("c4d2e2"), true)
+	_career_label.size.x = 827
+	_career_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_career_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_quick_play_btn = _nav_button("QUICK PLAY     /     SECTOR 7", 131, _on_quick_play_pressed)
+	_quick_play_btn.tooltip_text = "Play Sector 7 Ruins with your saved loadout"
+	_quick_customize_btn = _nav_button("CUSTOMIZE", 185, _on_quick_customize_pressed)
+	_quick_mp_btn = _nav_button("MULTIPLAYER", 239, _on_quick_multiplayer_pressed)
+	_settings_btn = _nav_button("SETTINGS", 293, _open_settings)
+	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 347, _on_continue_pressed)
+	_subtitle_label = _label_at("", Vector2(46, 462), 39, COLOR_TEXT)
+	_map_summary_label = _label_at("", Vector2(48, 517), 15, Color("bdcddd"))
+	_map_summary_label.size.x = 378
+	_map_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_map_summary_label.add_theme_font_override("font", theme.default_font)
 
-	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = COLOR_NIGHT
-	add_child(bg)
-
-	# Page layout: [update banner (hidden until needed)] above the centred menu columns.
-	var page := VBoxContainer.new()
-	page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	page.add_theme_constant_override("separation", 0)
-	add_child(page)
-
+	_build_preview()
+	_loadout = _build_loadout()
+	_online = _build_multiplayer_panel()
+	for panel in [_loadout, _online]:
+		panel.position = Vector2(834, 108)
+		panel.size = Vector2(398, 552)
+		add_child(panel)
+	_online.visible = false
+	_gallery.build(_map_btn, _mono_font)
 	_update_banner = Button.new()
 	_update_banner.visible = false
 	_update_banner.custom_minimum_size = Vector2(0, 40)
 	_update_banner.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_update_banner.add_theme_stylebox_override("normal", _make_box(COLOR_CRIMSON.darkened(0.35), COLOR_CRIMSON, 0, 0, 2))
-	_update_banner.add_theme_stylebox_override("hover", _make_box(COLOR_CRIMSON.darkened(0.15), COLOR_CRIMSON.lightened(0.3), 0, 0, 2))
+	_update_banner.add_theme_stylebox_override(
+		"hover", _make_box(COLOR_CRIMSON.darkened(0.15), COLOR_CRIMSON.lightened(0.3), 0, 0, 2)
+	)
 	_update_banner.add_theme_stylebox_override("pressed", _make_box(COLOR_CRIMSON.darkened(0.5), COLOR_CRIMSON, 0, 0, 2))
 	_update_banner.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_update_banner.add_theme_color_override(state, COLOR_TEXT)
 	_apply_heading_font(_update_banner, 18)
 	_update_banner.pressed.connect(_on_update_banner_pressed)
-	page.add_child(_update_banner)
+	_update_banner.position = Vector2(408, 23)
+	_update_banner.size = Vector2(795, 42)
+	add_child(_update_banner)
+	# Version badge, bottom-right corner (above the menu, below the Settings / Browser modals).
+	var badge := Label.new()
+	badge.name = "VersionBadge"
+	badge.text = "v" + GameConfig.APP_VERSION
+	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_font_size_override("font_size", 14)
+	badge.add_theme_color_override("font_color", COLOR_ICE)
+	if _mono_font != null:
+		badge.add_theme_font_override("font", _mono_font)
+	add_child(badge)
 
-	var center := CenterContainer.new()
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page.add_child(center)
+	# This warning must stay visible in either view without moving the button
+	# the player needs to press a second time.
+	_solo_notice = _label_at("", Vector2(36, 663), 14, STATUS_AMBER)
+	_solo_notice.size = Vector2(1120, 54)
+	_solo_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_solo_notice.add_theme_stylebox_override("normal", _make_box(COLOR_NIGHT, STATUS_AMBER, 1, 4))
+	_solo_notice.hide()
+	_settings_overlay = _build_settings_overlay()
+	add_child(_settings_overlay)
 
-	# Menu (left) + live Operator Profile (center) + Multiplayer (right), side by side.
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
-	center.add_child(row)
+	_browser_overlay = _build_server_browser_overlay()
+	add_child(_browser_overlay)
 
+
+func _label_at(text: String, at: Vector2, pixels: int, color: Color, mono := false) -> Label:
+	var label := Label.new()
+	label.position = at
+	label.text = text
+	label.add_theme_color_override("font_color", color)
+	_apply_heading_font(label, pixels)
+	if mono and _mono_font:
+		label.add_theme_font_override("font", _mono_font)
+	add_child(label)
+	return label
+
+
+func _nav_button(title: String, y: float, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = "    " + title
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.position = Vector2(48, y)
+	button.size = Vector2(346, 48)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_apply_heading_font(button, 20)
+	for state in ["normal", "hover", "focus", "pressed"]:
+		var active: bool = state != "normal"
+		var box := _make_box(Color("244567e8") if active else Color("101e3077"), COLOR_ICE, 0, 0)
+		box.border_width_left = 4 if active else 1
+		box.border_color = Color("8cd9ff") if active else Color("516880")
+		button.add_theme_stylebox_override(state, box)
+	button.pressed.connect(action)
+	add_child(button)
+	return button
+
+
+func _build_loadout() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(410, 640)
-	row.add_child(panel)
-
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
+	for side in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 18)
 	panel.add_child(margin)
-
 	var vbox := VBoxContainer.new()
-	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_theme_constant_override("separation", 7)
 	margin.add_child(vbox)
-
-	var title := Label.new()
-	title.text = "BIOMECH WAR"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_apply_heading_font(title, 34)
-	title.add_theme_color_override("font_color", COLOR_TEXT)
-	vbox.add_child(title)
-
-	_subtitle_label = Label.new()
-	_subtitle_label.text = "SECTOR 7 RUINS  //  2029 FUTURE WAR"
-	_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_apply_heading_font(_subtitle_label, 14)
-	_subtitle_label.add_theme_color_override("font_color", COLOR_CRIMSON)
-	vbox.add_child(_subtitle_label)
-
+	var heading := Label.new()
+	heading.text = "MISSION SETUP"
+	heading.add_theme_color_override("font_color", COLOR_ICE)
+	_apply_heading_font(heading, 22)
+	vbox.add_child(heading)
 	vbox.add_child(HSeparator.new())
-
-	# v0.2.3: First-60-seconds Quick Action bar — 1-click Quick Play into Sector 7 Ruins
-	# alongside quick jumps to Multiplayer and Customize.
-	_quick_play_btn = Button.new()
-	_quick_play_btn.text = "QUICK PLAY  —  SECTOR 7 RUINS"
-	_quick_play_btn.custom_minimum_size = Vector2(0, 44)
-	_quick_play_btn.tooltip_text = "1-click solo deploy into Sector 7 Ruins with your saved loadout"
-	_style_cta_button(_quick_play_btn)
-	_apply_heading_font(_quick_play_btn, 18)
-	_quick_play_btn.pressed.connect(_on_quick_play_pressed)
-	vbox.add_child(_quick_play_btn)
-
-	var quick_actions_row := HBoxContainer.new()
-	quick_actions_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(quick_actions_row)
-
-	_quick_mp_btn = Button.new()
-	_quick_mp_btn.text = "MULTIPLAYER"
-	_quick_mp_btn.custom_minimum_size = Vector2(0, 34)
-	_quick_mp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_quick_mp_btn.tooltip_text = "Jump to Host, Join by Code, or Public Servers"
-	_quick_mp_btn.add_theme_stylebox_override("normal", _make_box(COLOR_ICE.darkened(0.72), COLOR_ICE, 1, 4))
-	_quick_mp_btn.add_theme_stylebox_override("hover", _make_box(COLOR_ICE.darkened(0.55), COLOR_ICE.lightened(0.2), 1, 4))
-	_quick_mp_btn.add_theme_stylebox_override("pressed", _make_box(COLOR_ICE.darkened(0.8), COLOR_ICE, 1, 4))
-	_apply_heading_font(_quick_mp_btn, 15)
-	_quick_mp_btn.pressed.connect(_on_quick_multiplayer_pressed)
-	quick_actions_row.add_child(_quick_mp_btn)
-
-	_quick_customize_btn = Button.new()
-	_quick_customize_btn.text = "CUSTOMIZE"
-	_quick_customize_btn.custom_minimum_size = Vector2(0, 34)
-	_quick_customize_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_quick_customize_btn.tooltip_text = "Customize character, skin, weapon, map, mode, and difficulty"
-	_apply_heading_font(_quick_customize_btn, 15)
-	_quick_customize_btn.pressed.connect(_on_quick_customize_pressed)
-	quick_actions_row.add_child(_quick_customize_btn)
-
-	vbox.add_child(HSeparator.new())
-
-	# Scrollable loadout / mode / map selectors so Deploy and Settings remain
-	# permanently visible in the sticky footer at 1280x720 (even in TDM).
+	# Deploy stays visible even if the selector list grows.
 	_menu_scroll = ScrollContainer.new()
 	_menu_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_menu_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -383,69 +382,62 @@ func _build_menu() -> void:
 	_menu_scroll.follow_focus = true
 	vbox.add_child(_menu_scroll)
 
-	var selectors_vbox := VBoxContainer.new()
-	selectors_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	selectors_vbox.add_theme_constant_override("separation", 7)
-	_menu_scroll.add_child(selectors_vbox)
+	_selectors = VBoxContainer.new()
+	_selectors.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_menu_scroll.add_child(_selectors)
 
 	# Man / Woman cosmetic selector
 	var g_label := Label.new()
-	g_label.text = "Character (Equal Hitbox & Speed):"
-	selectors_vbox.add_child(g_label)
+	g_label.text = "OPERATOR"
+	_selectors.add_child(g_label)
 
 	_gender_btn = OptionButton.new()
 	_gender_btn.add_item("Man")
 	_gender_btn.add_item("Woman")
-	selectors_vbox.add_child(_gender_btn)
+	_selectors.add_child(_gender_btn)
 
 	# Faction / Skin selector
 	var s_label := Label.new()
-	s_label.text = "Appearance Skin:"
-	selectors_vbox.add_child(s_label)
+	s_label.text = "FACTION SKIN"
+	_selectors.add_child(s_label)
 
 	_skin_btn = OptionButton.new()
 	_skin_btn.add_item("Human Resistance")
 	_skin_btn.add_item("Biomech Infiltrator")
-	selectors_vbox.add_child(_skin_btn)
+	_selectors.add_child(_skin_btn)
 
 	# Starting Primary selector
 	var p_label := Label.new()
-	p_label.text = "Starting Primary (+ 1911 .45, Frag, Flashbang):"
-	selectors_vbox.add_child(p_label)
+	p_label.text = "STARTING PRIMARY"
+	_selectors.add_child(p_label)
 
 	_primary_btn = OptionButton.new()
 	_primary_btn.add_item("AR-15 (Assault Rifle)")
 	_primary_btn.add_item("MP5 (SMG)")
 	_primary_btn.add_item("M870 (Shotgun)")
 	_primary_btn.add_item("M24 (Sniper Rifle)")
-	selectors_vbox.add_child(_primary_btn)
+	_selectors.add_child(_primary_btn)
 
 	# Arena Map selector (synced live from Host to Clients in Multiplayer)
 	var m_label := Label.new()
-	m_label.text = "Arena Map:"
-	selectors_vbox.add_child(m_label)
+	m_label.text = "ARENA"
+	_selectors.add_child(m_label)
 
 	_map_btn = OptionButton.new()
 	for map_entry: Dictionary in MapRegistryScript.MAPS:
 		_map_btn.add_item(str(map_entry.get("name", "Sector 7 Ruins")))
-	selectors_vbox.add_child(_map_btn)
-
-	_map_summary_label = Label.new()
-	_map_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_map_summary_label.add_theme_font_size_override("font_size", 13)
-	_map_summary_label.add_theme_color_override("font_color", COLOR_MUTED)
-	selectors_vbox.add_child(_map_summary_label)
+	_selectors.add_child(_map_btn)
 
 	# v0.1.7: Game Mode (host-controlled in a lobby) + Team / Friendly Fire (TDM only).
 	var mode_label := Label.new()
-	mode_label.text = "Game Mode:"
-	selectors_vbox.add_child(mode_label)
+	mode_label.text = "MODE"
+	_selectors.add_child(mode_label)
 
 	_mode_btn = OptionButton.new()
 	_mode_btn.add_item("Free-For-All (25 Kills)")
 	_mode_btn.add_item("Team Deathmatch (35 Kills)")
 	_mode_btn.add_item("Co-op Wave Survival (10 Waves)")
-	selectors_vbox.add_child(_mode_btn)
+	_selectors.add_child(_mode_btn)
 
 	_mode_hint_label = Label.new()
 	_mode_hint_label.text = COOP_MODE_HINT
@@ -453,32 +445,32 @@ func _build_menu() -> void:
 	_mode_hint_label.add_theme_font_size_override("font_size", 13)
 	_mode_hint_label.add_theme_color_override("font_color", COLOR_MUTED)
 	_mode_hint_label.visible = false
-	selectors_vbox.add_child(_mode_hint_label)
+	_selectors.add_child(_mode_hint_label)
 
 	_team_label = Label.new()
-	_team_label.text = "Team (Cosmetic Side - Equal Hitbox & Speed):"
-	selectors_vbox.add_child(_team_label)
+	_team_label.text = "TEAM"
+	_selectors.add_child(_team_label)
 
 	_team_btn = OptionButton.new()
 	_team_btn.add_item("Resistance (Blue)")
 	_team_btn.add_item("Biomech (Crimson)")
-	selectors_vbox.add_child(_team_btn)
+	_selectors.add_child(_team_btn)
 
 	_ff_check = CheckBox.new()
 	_ff_check.text = "Friendly Fire"
-	selectors_vbox.add_child(_ff_check)
+	_selectors.add_child(_ff_check)
 
 	# v0.1.9: Biomech bot difficulty (host-controlled in a lobby). Bots only — humans are
 	# always identical, so this never touches the Fair PvP invariant.
 	var diff_label := Label.new()
-	diff_label.text = "Bot Difficulty:"
-	selectors_vbox.add_child(diff_label)
+	diff_label.text = "BOT DIFFICULTY"
+	_selectors.add_child(diff_label)
 
 	_difficulty_btn = OptionButton.new()
 	_difficulty_btn.add_item("Recruit (Easy)")
 	_difficulty_btn.add_item("Veteran (Standard)")
 	_difficulty_btn.add_item("Terminator (Brutal)")
-	selectors_vbox.add_child(_difficulty_btn)
+	_selectors.add_child(_difficulty_btn)
 
 	# Persistent sticky footer: always visible regardless of mode or scroll position.
 	var footer_vbox := VBoxContainer.new()
@@ -494,27 +486,6 @@ func _build_menu() -> void:
 	_deploy_btn.pressed.connect(_on_deploy_pressed)
 	footer_vbox.add_child(_deploy_btn)
 
-	# v0.1.6: CONTINUE LAST DEPLOY (only once a map has been played) + SETTINGS.
-	var quick_row := HBoxContainer.new()
-	quick_row.add_theme_constant_override("separation", 8)
-	footer_vbox.add_child(quick_row)
-
-	_continue_btn = Button.new()
-	_continue_btn.text = "CONTINUE LAST DEPLOY"
-	_continue_btn.custom_minimum_size = Vector2(0, 38)
-	_continue_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_continue_btn.add_theme_font_size_override("font_size", 15)
-	_continue_btn.pressed.connect(_on_continue_pressed)
-	quick_row.add_child(_continue_btn)
-
-	_settings_btn = Button.new()
-	_settings_btn.text = "SETTINGS"
-	_settings_btn.custom_minimum_size = Vector2(120, 38)
-	_settings_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_btn.add_theme_font_size_override("font_size", 15)
-	_settings_btn.pressed.connect(_open_settings)
-	quick_row.add_child(_settings_btn)
-
 	# Live summary refresh whenever any selector changes (also re-sends our lobby profile).
 	_gender_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
 	_skin_btn.item_selected.connect(func(_i: int): _on_loadout_changed())
@@ -525,56 +496,22 @@ func _build_menu() -> void:
 	_ff_check.toggled.connect(_on_friendly_fire_toggled)
 	_difficulty_btn.item_selected.connect(_on_difficulty_selected)
 
-	row.add_child(_build_profile_panel())
-	row.add_child(_build_multiplayer_panel())
-
-	# Version badge, bottom-right corner (above the menu, below the Settings / Browser modals).
-	var badge := Label.new()
-	badge.name = "VersionBadge"
-	badge.text = "v" + GameConfig.APP_VERSION
-	badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.add_theme_font_size_override("font_size", 14)
-	badge.add_theme_color_override("font_color", COLOR_ICE)
-	if _mono_font != null:
-		badge.add_theme_font_override("font", _mono_font)
-	add_child(badge)
-
-	_settings_overlay = _build_settings_overlay()
-	add_child(_settings_overlay)
-
-	_browser_overlay = _build_server_browser_overlay()
-	add_child(_browser_overlay)
+	for item in _selectors.get_children():
+		if item is Label and item != _mode_hint_label:
+			item.add_theme_color_override("font_color", Color("abc2d8"))
+			_apply_heading_font(item, 13)
+	return panel
 
 
-## Right-hand "Operator Profile" card: 3D rig preview + live loadout summary.
-func _build_profile_panel() -> PanelContainer:
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(370, 640)
-
-	var margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 18)
-	panel.add_child(margin)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	margin.add_child(vbox)
-
-	var header := Label.new()
-	header.text = "OPERATOR PROFILE"
-	_apply_heading_font(header, 17)
-	header.add_theme_color_override("font_color", COLOR_ICE)
-	vbox.add_child(header)
-
-	# --- 3D turntable preview in its own isolated world ---
+func _build_preview() -> void:
+	# The operator is a real rotating rig with its own lighting. Keep the
+	# background as a single still, so the menu never needs to run the arena.
 	var view_box := SubViewportContainer.new()
+	view_box.position = Vector2(416, 86)
+	view_box.size = Vector2(412, 490)
 	view_box.stretch = true
-	view_box.custom_minimum_size = Vector2(300, 180)
-	vbox.add_child(view_box)
-
+	view_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(view_box)
 	var viewport := SubViewport.new()
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
@@ -592,75 +529,40 @@ func _build_profile_panel() -> PanelContainer:
 
 	var key_light := DirectionalLight3D.new()
 	key_light.rotation = Vector3(deg_to_rad(-35.0), deg_to_rad(30.0), 0.0)
-	key_light.light_energy = 1.4
+	key_light.light_energy = 2.4
 	viewport.add_child(key_light)
 
 	var rim_light := OmniLight3D.new()
 	rim_light.position = Vector3(-1.2, 1.8, 1.0)
 	rim_light.light_color = Color(0.5, 0.7, 1.0)
-	rim_light.light_energy = 1.2
+	rim_light.light_energy = 3.2
 	rim_light.omni_range = 5.0
 	viewport.add_child(rim_light)
 
 	var cam := Camera3D.new()
 	var cam_pos := Vector3(0.0, 1.15, 2.7)
 	cam.transform = Transform3D(Basis.looking_at(Vector3(0.0, 0.95, 0.0) - cam_pos, Vector3.UP), cam_pos)
-	cam.fov = 45.0
+	cam.fov = 40.2
 	viewport.add_child(cam)
 	_preview_camera = cam
 
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-30, -135, 0)
+	fill.light_color = Color("ffb875")
+	fill.light_energy = 2.6
+	viewport.add_child(fill)
 	_preview_rig = CharacterRigScript.new()
 	viewport.add_child(_preview_rig)
 
-	# --- Text summary ---
-	_profile_title = Label.new()
-	_profile_title.add_theme_font_size_override("font_size", 21)
-	vbox.add_child(_profile_title)
-
-	var accent_row := HBoxContainer.new()
-	accent_row.add_theme_constant_override("separation", 8)
-	_accent_swatch = ColorRect.new()
-	_accent_swatch.custom_minimum_size = Vector2(20, 20)
-	accent_row.add_child(_accent_swatch)
-	_accent_label = Label.new()
-	_accent_label.add_theme_font_size_override("font_size", 15)
-	accent_row.add_child(_accent_label)
-	vbox.add_child(accent_row)
-
-	_skin_desc = Label.new()
-	_skin_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_skin_desc.add_theme_font_size_override("font_size", 15)
-	_skin_desc.add_theme_color_override("font_color", COLOR_MUTED)
-	vbox.add_child(_skin_desc)
-
-	var fair := Label.new()
-	fair.text = "FAIR PvP: Hitbox capsule r0.40 x h1.80  |  100 HP\nWalk %.1f / Sprint %.1f m/s  -  IDENTICAL for every choice" % [
-		PlayerScript.WALK_SPEED, PlayerScript.SPRINT_SPEED]
-	fair.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	fair.add_theme_font_size_override("font_size", 14)
-	fair.add_theme_color_override("font_color", Color(0.45, 0.95, 0.6))
-	vbox.add_child(fair)
-
-	_kit_label = Label.new()
-	_kit_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_kit_label.add_theme_font_size_override("font_size", 15)
-	vbox.add_child(_kit_label)
-
-	# v0.1.6: compact lifetime CAREER STATS (from ProfileManager / user://profile.cfg).
-	var career_header := Label.new()
-	career_header.text = "CAREER STATS"
-	_apply_heading_font(career_header, 15)
-	career_header.add_theme_color_override("font_color", COLOR_ICE)
-	vbox.add_child(career_header)
-
-	_career_label = Label.new()
-	_career_label.add_theme_font_size_override("font_size", 14)
-	_career_label.add_theme_color_override("font_color", COLOR_TEXT)
-	if _mono_font != null:
-		_career_label.add_theme_font_override("font", _mono_font)
-	vbox.add_child(_career_label)
-
-	return panel
+	_preview_rig.rotation.y = PI - 0.55
+	_profile_title = _label_at("", Vector2(438, 579), 20, COLOR_TEXT)
+	_kit_label = _label_at("", Vector2(438, 610), 12, COLOR_TEXT, true)
+	for label in [_profile_title, _kit_label]:
+		label.size.x = 368
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
+	_label_at("Cosmetic only  /  Same speed, health and hitboxes", Vector2(48, 676), 12, COLOR_MUTED, true)
 
 
 ## Re-reads the three selectors and updates the preview rig + summary text.
@@ -678,11 +580,8 @@ func _refresh_summary() -> void:
 
 	_profile_title.text = "%s  //  %s" % [gender.to_upper(), skin.to_upper()]
 	_profile_title.add_theme_color_override("font_color", accent.lightened(0.2))
-	_accent_swatch.color = accent
-	_accent_label.text = "Accent: %s  #%s" % [
-		"Crimson optics" if skin == "Biomech Infiltrator" else "Amber visor", accent.to_html(false).to_upper()]
-	_skin_desc.text = SKIN_INFO.get(skin, "")
-	_kit_label.text = "STARTING KIT\n  %s\n  1911 .45 Pistol  -  38 dmg  |  8 rnd\n  Frag Grenade  +  Flashbang" % KIT_INFO[primary]
+	_profile_title.tooltip_text = SKIN_INFO.get(skin, "")
+	_kit_label.text = "%s\n1911 .45   /   Frag   /   Flashbang" % KIT_INFO[primary]
 
 
 ## Maps the Starting Primary dropdown to its weapon ID ("AR-15", "MP5", "M870", "M24").
@@ -741,19 +640,20 @@ func _select_map_dropdown_by_id(map_id: String) -> void:
 func _refresh_map_info() -> void:
 	var map_info: Dictionary = MapRegistryScript.get_map(GameConfig.selected_map_id)
 	var map_name: String = str(map_info.get("name", "Sector 7 Ruins"))
-	var map_subtitle: String = str(map_info.get("subtitle", "2029 Future-War Night"))
+	_gallery.refresh(_map_btn)
 	var map_summary: String = str(map_info.get("summary", ""))
 	if _subtitle_label != null:
-		_subtitle_label.text = "%s  //  %s" % [map_name.to_upper(), map_subtitle.to_upper()]
+		_subtitle_label.text = map_name.to_upper()
+		_subtitle_label.add_theme_font_size_override("font_size", 33 if map_name.length() > 16 else 39)
 	if _map_summary_label != null:
-		_map_summary_label.text = "%s — %s" % [map_subtitle, map_summary]
+		_map_summary_label.text = map_summary
 	if _deploy_btn != null:
 		var deploy_tag: String = "SOLO"
 		if GameConfig.is_tdm():
 			deploy_tag = "SOLO TDM"
 		elif GameConfig.is_coop():
 			deploy_tag = "SOLO CO-OP"
-		_deploy_btn.text = "DEPLOY: %s (%s)" % [map_name.to_upper(), deploy_tag]
+		_deploy_btn.text = "DEPLOY   /   " + deploy_tag
 
 
 func _on_map_selected(index: int) -> void:
@@ -844,6 +744,7 @@ func _refresh_mode_widgets() -> void:
 		_team_btn.select(team_index)
 	# Team picker only matters in TDM. In Co-op (v0.1.8) everyone is Resistance, so hide it.
 	_team_label.visible = tdm
+	_selectors.add_theme_constant_override("separation", 2 if tdm else 5)
 	_team_btn.visible = tdm
 	_team_btn.disabled = not tdm
 	if _mode_hint_label != null:
@@ -883,8 +784,15 @@ func _on_quick_play_pressed() -> void:
 	_deploy_solo(default_map)
 
 
-## v0.2.3: Jumps focus straight to the Multiplayer panel (Public Servers / Host / Lobby).
+## Only the active page participates in keyboard and controller navigation.
+func _show_online(active: bool) -> void:
+	_online.visible = active
+	_loadout.visible = not active
+	_wire_menu_focus_neighbors()
+
+
 func _on_quick_multiplayer_pressed() -> void:
+	_show_online(true)
 	if _mp_scroll != null:
 		_mp_scroll.scroll_vertical = 0
 	if NetworkManager.is_multiplayer_active():
@@ -899,11 +807,12 @@ func _on_quick_multiplayer_pressed() -> void:
 		_host_btn.grab_focus()
 	elif _is_control_navigable(_callsign_edit):
 		_callsign_edit.grab_focus()
-	_set_status("Ready for Multiplayer — Host a match, enter a room code, or browse Public Servers.", STATUS_INFO)
+	_set_status("Host, join by code or browse public servers.", STATUS_INFO)
 
 
 ## v0.2.3: Scrolls to and focuses the loadout / mode / map customization selectors.
 func _on_quick_customize_pressed() -> void:
+	_show_online(false)
 	if _menu_scroll != null:
 		_menu_scroll.scroll_vertical = 0
 	for ctrl in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _difficulty_btn]:
@@ -961,7 +870,8 @@ func _confirm_leave_lobby_for_solo(action_key: String, action_label: String) -> 
 	else:
 		message = "You are in a multiplayer lobby. Press %s again within %d s to leave it and deploy solo." % [
 			action_label, SOLO_LEAVE_CONFIRM_MSEC / 1000]
-	_set_status(message, STATUS_AMBER)
+	_solo_notice.text = message
+	_solo_notice.show()
 	return false
 
 
@@ -982,7 +892,7 @@ func _deploy_solo(map_id: String) -> void:
 ## Right-most column: Host / Join setup, then the live Lobby Roster once connected.
 func _build_multiplayer_panel() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(400, 640)
+	panel.custom_minimum_size = Vector2(398, 552)
 
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
@@ -995,13 +905,13 @@ func _build_multiplayer_panel() -> PanelContainer:
 	margin.add_child(vbox)
 
 	var header := Label.new()
-	header.text = "MULTIPLAYER (LAN / ROOM CODE)"
-	_apply_heading_font(header, 17)
+	header.text = "MULTIPLAYER"
+	_apply_heading_font(header, 22)
 	header.add_theme_color_override("font_color", COLOR_ICE)
 	vbox.add_child(header)
 
 	# Keep multiplayer controls inside a ScrollContainer so tall lobby/setup views never
-	# push the 3-column menu row past 720p vertical bounds.
+	# push the status line below the viewport.
 	_mp_scroll = ScrollContainer.new()
 	_mp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_mp_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1011,12 +921,12 @@ func _build_multiplayer_panel() -> PanelContainer:
 
 	var mp_body := VBoxContainer.new()
 	mp_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mp_body.add_theme_constant_override("separation", 8)
+	mp_body.add_theme_constant_override("separation", 4)
 	_mp_scroll.add_child(mp_body)
 
 	# --- Setup view (offline): callsign, address, Host / Join ---
 	_setup_box = VBoxContainer.new()
-	_setup_box.add_theme_constant_override("separation", 8)
+	_setup_box.add_theme_constant_override("separation", 5)
 	mp_body.add_child(_setup_box)
 
 	var name_label := Label.new()
@@ -1111,7 +1021,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_setup_box.add_child(_matchmaker_edit)
 
 	var hint := Label.new()
-	hint.text = "Host uses the Port field and gets a room code if the matchmaker is online.\nSame PC: join 127.0.0.1. LAN: join the host's local IP (e.g. 192.168.x.x)."
+	hint.text = "Use 127.0.0.1 on this computer or the host’s local IP on your network."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", COLOR_MUTED)
@@ -1136,7 +1046,8 @@ func _build_multiplayer_panel() -> PanelContainer:
 	mp_body.add_child(_lobby_box)
 
 	_lobby_header = Label.new()
-	_lobby_header.add_theme_font_size_override("font_size", 18)
+	_lobby_header.add_theme_font_size_override("font_size", 15)
+	_lobby_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lobby_header.add_theme_color_override("font_color", COLOR_TEXT)
 	_lobby_box.add_child(_lobby_header)
 
@@ -1147,7 +1058,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	banner_row.add_theme_constant_override("separation", 8)
 	_room_banner.add_child(banner_row)
 	_room_code_label = Label.new()
-	_room_code_label.add_theme_font_size_override("font_size", 22)
+	_room_code_label.add_theme_font_size_override("font_size", 17)
 	_room_code_label.add_theme_color_override("font_color", Color(0.45, 0.95, 0.6))
 	_room_code_label.add_theme_color_override("font_outline_color", Color(0.05, 0.2, 0.1))
 	_room_code_label.add_theme_constant_override("outline_size", 4)  # faux-bold
@@ -1162,6 +1073,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 
 	# v0.2.0: live NAT / UPnP status line shown to the host in the lobby.
 	_upnp_status_label = Label.new()
+	_upnp_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_upnp_status_label.text = "NAT: CHECKING NAT (UPnP)..."
 	_upnp_status_label.add_theme_font_size_override("font_size", 13)
 	_upnp_status_label.add_theme_color_override("font_color", COLOR_ICE)
@@ -1188,18 +1100,25 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_start_btn.custom_minimum_size = Vector2(0, 44)
 	_style_cta_button(_start_btn)
 	_start_btn.pressed.connect(_on_start_pressed)
-	_lobby_box.add_child(_start_btn)
+	# Lobby actions stay in reach while the roster scrolls.
+	_lobby_actions = HBoxContainer.new()
+	_lobby_actions.hide()
+	_lobby_actions.add_theme_constant_override("separation", 8)
+	vbox.add_child(_lobby_actions)
+	_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lobby_actions.add_child(_start_btn)
 
 	_waiting_label = Label.new()
-	_waiting_label.text = "Waiting for Host to start..."
+	_waiting_label.text = "Waiting for host"
 	_waiting_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_waiting_label.add_theme_color_override("font_color", Color(0.85, 0.75, 0.4))
-	_lobby_box.add_child(_waiting_label)
+	_waiting_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lobby_actions.add_child(_waiting_label)
 
 	_leave_btn = Button.new()
 	_leave_btn.text = "LEAVE LOBBY"
 	_leave_btn.pressed.connect(_on_leave_pressed)
-	_lobby_box.add_child(_leave_btn)
+	_lobby_actions.add_child(_leave_btn)
 
 	# --- Status / error line (always visible) ---
 	_status_label = Label.new()
@@ -1401,6 +1320,7 @@ func _refresh_upnp_status_label(status_text: String, internet_ready: bool) -> vo
 func _on_connection_succeeded() -> void:
 	_room_lookup_active = false
 	_join_code_btn.disabled = false
+	_show_online(true)
 	_set_status("Connected! Waiting in lobby.", STATUS_OK)
 	_refresh_lobby()
 
@@ -1419,6 +1339,9 @@ func _on_server_disconnected() -> void:
 
 
 func _set_status(message: String, color: Color) -> void:
+	if _online != null and not _online.visible and color in [STATUS_ERROR, STATUS_AMBER]:
+		_show_online(true)
+		_quick_mp_btn.grab_focus()
 	_status_label.text = message
 	_status_label.add_theme_color_override("font_color", color)
 
@@ -1431,10 +1354,16 @@ func _refresh_lobby() -> void:
 	var in_lobby: bool = NetworkManager.is_multiplayer_active()
 	var is_host: bool = in_lobby and NetworkManager.is_host()
 
+	var changed_view := _lobby_box.visible != in_lobby
 	_setup_box.visible = not in_lobby
 	_lobby_box.visible = in_lobby
+	_lobby_actions.visible = in_lobby
 	_start_btn.visible = is_host
 	_waiting_label.visible = in_lobby and not is_host
+	if changed_view and _online.visible:
+		# The previously focused control just disappeared.
+		var entry := _start_btn if is_host else (_leave_btn if in_lobby else _host_btn)
+		entry.grab_focus()
 	_bots_check.disabled = in_lobby and not is_host
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
 	if _public_room_check != null:
@@ -1515,41 +1444,26 @@ func _refresh_lobby() -> void:
 		var is_biomech: bool = str(entry.get("skin", "")) == "Biomech Infiltrator"
 		info.add_theme_color_override("font_color",
 			Color(1.0, 0.55, 0.5) if is_biomech else Color(0.95, 0.85, 0.6))
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(info)
 
 	_wire_menu_focus_neighbors()
 
 
 ## Wires explicit keyboard / controller focus neighbors across all currently visible
-## interactive controls in the left (loadout + sticky footer) and right (multiplayer) columns.
+## interactive controls in navigation and the current setup panel.
 func _wire_menu_focus_neighbors() -> void:
 	if _deploy_btn == null or _settings_btn == null:
 		return
 
-	# Left column rows: each entry is an Array of 1 or 2 controls on the same horizontal row.
 	var left_rows: Array = []
-	if _is_control_navigable(_quick_play_btn):
-		left_rows.append([_quick_play_btn])
-	var quick_nav_row: Array = []
-	if _is_control_navigable(_quick_mp_btn):
-		quick_nav_row.append(_quick_mp_btn)
-	if _is_control_navigable(_quick_customize_btn):
-		quick_nav_row.append(_quick_customize_btn)
-	if not quick_nav_row.is_empty():
-		left_rows.append(quick_nav_row)
-	for ctrl in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn]:
-		if _is_control_navigable(ctrl):
-			left_rows.append([ctrl])
-	var footer_row: Array = []
-	if _is_control_navigable(_continue_btn):
-		footer_row.append(_continue_btn)
-	if _is_control_navigable(_settings_btn):
-		footer_row.append(_settings_btn)
-	if not footer_row.is_empty():
-		left_rows.append(footer_row)
-
-	# Right column rows (either offline setup or active lobby).
+	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _continue_btn]:
+		if _is_control_navigable(button):
+			left_rows.append([button])
 	var right_rows: Array = []
+	for field in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn]:
+		if _is_control_navigable(field):
+			right_rows.append([field])
 	if _setup_box != null and _setup_box.visible:
 		if _is_control_navigable(_callsign_edit):
 			right_rows.append([_callsign_edit])
@@ -1578,9 +1492,12 @@ func _wire_menu_focus_neighbors() -> void:
 			if _is_control_navigable(ctrl):
 				right_rows.append([ctrl])
 	else:
-		for ctrl in [_bots_check, _public_room_check, _copy_code_btn, _start_btn, _leave_btn]:
+		for ctrl in [_bots_check, _public_room_check, _copy_code_btn]:
 			if _is_control_navigable(ctrl):
 				right_rows.append([ctrl])
+
+		if _is_control_navigable(_leave_btn):
+			right_rows.append([_start_btn, _leave_btn] if _is_control_navigable(_start_btn) else [_leave_btn])
 
 	var right_entry: Control = right_rows[0][0] if not right_rows.is_empty() else null
 	var left_entry: Control = _quick_play_btn if _is_control_navigable(_quick_play_btn) else (
@@ -1675,7 +1592,7 @@ func _make_box(bg_color: Color, border_color: Color, border_width: int, radius: 
 ## The Start Menu theme: Inter body text at 18px, Steel panels, Ice-blue focus/hover.
 func _build_brand_theme() -> Theme:
 	var t := Theme.new()
-	t.default_font_size = 18
+	t.default_font_size = 16
 	var body_font: Font = _load_font(FONT_BODY_PATH)
 	if body_font != null:
 		t.default_font = body_font
@@ -1683,10 +1600,10 @@ func _build_brand_theme() -> Theme:
 	_mono_font = _load_font(FONT_MONO_PATH)
 
 	var ice_dim: Color = COLOR_ICE.darkened(0.6)
-	var field_bg: Color = COLOR_NIGHT.lightened(0.04)
+	var field_bg := Color("17263a")
 
 	# Panels / cards
-	var panel_box: StyleBoxFlat = _make_box(COLOR_STEEL, ice_dim, 1, 6)
+	var panel_box: StyleBoxFlat = _make_box(Color("0b1424ed"), Color("486581"), 1, 6)
 	panel_box.content_margin_left = 0.0
 	panel_box.content_margin_right = 0.0
 	panel_box.content_margin_top = 0.0
@@ -1777,6 +1694,7 @@ func _on_update_available(latest_tag: String, release_url: String) -> void:
 	_update_url = release_url
 	_update_banner.text = "UPDATE AVAILABLE (%s) — CLICK TO DOWNLOAD" % latest_tag
 	_update_banner.tooltip_text = release_url
+	_career_label.hide()
 	_update_banner.visible = true
 
 
@@ -1821,11 +1739,12 @@ func _refresh_career() -> void:
 	var matches: int = int(stats.get("matches_played", 0))
 	var best_wave: int = int(stats.get("highest_wave", 0))
 	if _career_label != null:
-		var career_text: String = "KILLS %d  DEATHS %d  K/D %.2f\nWINS %d  MATCHES %d" % [kills, deaths, kd, wins, matches]
+		var career_text: String = "KILLS  %d     DEATHS  %d     K/D  %.2f     WINS  %d     MATCHES  %d" % [kills, deaths, kd, wins, matches]
 		# v0.1.8: best Co-op Wave Survival wave, once one has been reached.
 		if best_wave > 0:
 			career_text += "  BEST WAVE: %d" % best_wave
 		_career_label.text = career_text
+		_career_label.tooltip_text = career_text
 
 	if _continue_btn != null:
 		var last_map: String = str(stats.get("last_map_id", ""))
@@ -2023,6 +1942,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _settings_overlay != null and _settings_overlay.visible and event.is_action_pressed("ui_cancel"):
 		_close_settings()
+		get_viewport().set_input_as_handled()
+		return
+	if _online.visible and event.is_action_pressed("ui_cancel"):
+		_show_online(false)
+		_quick_mp_btn.grab_focus()
 		get_viewport().set_input_as_handled()
 
 

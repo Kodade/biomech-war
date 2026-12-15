@@ -9,7 +9,7 @@ extends SceneTree
 ##     fully inside the viewport in Free-For-All, Team Deathmatch AND Co-op (TDM adds the
 ##     team + friendly-fire rows, Co-op adds a hint line — neither may push the footer off
 ##     screen);
-##   - the menu opens with keyboard/controller focus already on DEPLOY;
+##   - the menu opens with keyboard/controller focus already on Quick Play or Deploy;
 ##   - every arena in the map catalog (Sector 7 Ruins, Bio-Vault, Deadlock Bridge,
 ##     Foundry 09) loads, enters the tree, and reports >= 8 distinct player spawn points
 ##     with no duplicates (two operators must never spawn inside each other).
@@ -147,6 +147,67 @@ func _test_menu(gc: Node) -> void:
 	_check(deploy.focus_mode == Control.FOCUS_ALL and settings.focus_mode == Control.FOCUS_ALL,
 			"DEPLOY and SETTINGS accept keyboard/controller focus")
 
+	var gallery = menu.get("_gallery")
+	var selector: OptionButton = menu.get("_map_btn")
+	var original_arena := selector.selected
+	for i in MapRegistryScript.MAPS.size():
+		var entry: Dictionary = MapRegistryScript.MAPS[i]
+		var card: Button = gallery.get_node(entry.id)
+		card.pressed.emit()
+		await _wait_frames(2)
+		_check(_fits(card, bounds) and selector.selected == i and gc.selected_map_id == entry.id
+				and gallery._arena.texture == gallery.BACKDROPS[entry.id]
+				and menu.get("_subtitle_label").text == entry.name.to_upper(), "gallery selects %s" % entry.id)
+		_check(not card.get_global_rect().intersects(menu.get("_kit_label").get_global_rect()),
+				"thumbnail clears operator summary")
+	selector.disabled = true
+	gallery.refresh(selector)
+	var first: Button = gallery.get_node(MapRegistryScript.MAPS[0].id)
+	first.pressed.emit()
+	_check(first.disabled and selector.selected == MapRegistryScript.MAPS.size() - 1,
+			"host-controlled arena also locks thumbnail shortcuts")
+	selector.disabled = false
+	selector.select(original_arena)
+	selector.item_selected.emit(original_arena)
+
+	menu.call("_on_quick_multiplayer_pressed")
+	await _wait_frames(3)
+	var online: Control = menu.get("_online")
+	var public_list: Control = menu.get("_public_servers_btn")
+	_check(_fits(online, bounds) and public_list.has_focus() and not deploy.is_visible_in_tree(),
+			"Multiplayer focuses server browsing and hides solo deployment")
+	_check(_fits(menu.get("_public_room_check"), menu.get("_mp_scroll").get_global_rect()),
+			"online setup fits through the public listing option")
+	# A local peer exercises real lobby state without advertising a room.
+	var peer := ENetMultiplayerPeer.new()
+	peer.set_bind_ip("127.0.0.1")
+	var err := peer.create_server(0)
+	_check(err == OK, "loopback lobby")
+	if err == OK:
+		var network := root.get_node("NetworkManager")
+		root.multiplayer.multiplayer_peer = peer
+		network.players = {1: {"name": "OPERATOR", "team": "resistance"}}
+		gc.active_room_code = "S7-0000"
+		menu.call("_refresh_lobby")
+		await _wait_frames(4)
+		_check(_fits(menu.get("_start_btn"), online.get_global_rect())
+				and _fits(menu.get("_leave_btn"), online.get_global_rect())
+				and menu.get("_start_btn").has_focus(), "lobby keeps both actions visible with focus on Start")
+		menu.call("_on_quick_customize_pressed")
+		menu.call("_on_deploy_pressed")
+		await _wait_frames(2)
+		_check(network.is_multiplayer_active() and _fits(menu.get("_solo_notice"), bounds)
+				and deploy.is_visible_in_tree(), "first solo press warns without leaving or hiding Deploy")
+		menu.call("_on_quick_multiplayer_pressed")
+		gc.active_room_code = ""  # Never request deletion of the simulated room.
+		menu.call("_on_leave_pressed")
+		await _wait_frames(2)
+		_check(not network.is_multiplayer_active() and menu.get("_host_btn").has_focus()
+				and not menu.get("_solo_notice").visible, "leave returns focus to Host and clears confirmation")
+	menu.call("_on_quick_customize_pressed")
+	await _wait_frames(3)
+	_check(menu.get("_gender_btn").has_focus() and not online.visible, "Customize restores setup focus")
+
 	for i in range(MODE_IDS.size()):
 		var mode: String = MODE_IDS[i]
 		menu.call("_on_mode_selected", i)
@@ -154,6 +215,8 @@ func _test_menu(gc: Node) -> void:
 		_check(str(gc.get("game_mode")) == mode, "[%s] mode selected" % mode)
 		print("        [%s] deploy=%s settings=%s" % [mode, deploy.get_global_rect(), settings.get_global_rect()])
 		_check(_fits(deploy, bounds), "[%s] DEPLOY fits inside the viewport" % mode)
+		_check(_fits(menu.get("_difficulty_btn"), menu.get("_menu_scroll").get_global_rect()),
+				"[%s] last selector visible without scrolling" % mode)
 		_check(_fits(settings, bounds), "[%s] SETTINGS fits inside the viewport" % mode)
 		# Changing mode must not steal focus from (or strand focus outside) the menu.
 		var owner_now: Control = menu.get_viewport().gui_get_focus_owner()
@@ -221,10 +284,28 @@ func _test_bodycam_hud(gc: Node) -> void:
 		for enabled in [false, true]:
 			hud.call("_set_bodycam", enabled)
 			_check(effect.visible == enabled and clock.visible == enabled, "filter and OSD toggle together")
+		hud.call("update_vitals", 24.2, 72.5)
+		var hp: Label = hud.get("hp_label")
+		var low := hp.get_theme_color("font_color")
+		_check(hp.text == "25" and hud.get("armor_label").text == "73", "rounded vitals")
+		hud.call("update_vitals", 100, 0)
+		_check(low != hp.get_theme_color("font_color"), "critical HP tint clears on recovery")
+		hud.call("update_weapon", "TEST", 10, 40, false)
+		var reserve: Label = hud.get("_reserve_label")
+		_check(reserve.is_visible_in_tree() and reserve.text == "/ 40", "separate reserve count")
+		hud.call("update_weapon", "TEST", 10, 40, true)
+		_check(not reserve.visible, "reload hides stale reserve count")
+		hud.call("update_weapon", "PHASE-40 PLASMA", 70, 0, false)
+		_check(not reserve.visible and hud.get("ammo_label").text == "HEAT: 70%", "heat readout")
+		var legend: Label = hud.get("_controls_hint_label")
+		_check(not legend.is_visible_in_tree(), "controls stay off the playfield")
 		hud.call("show_pause_menu", true)
 		await _wait_frames(2)
 		var panel = hud.find_child("GraphicsPanel", true, false)
 		_check(_fits(hud.get("_pause_panel"), root.get_visible_rect()), "pause controls fit in %s" % mode)
+		_check(_fits(legend, root.get_visible_rect()) and not hud.get("_ammo_panel").visible
+				and not legend.get_global_rect().intersects(hud.get("_pause_panel").get_global_rect()),
+				"control legend clears pause settings and readouts are hidden")
 		_check(panel.scale_slider.value == 58 and panel.fps.button_pressed, "pause reflects settings from menu")
 		paused = true
 		panel.scale_slider.value = 62
@@ -237,6 +318,8 @@ func _test_bodycam_hud(gc: Node) -> void:
 		hud.call("show_pause_menu", false)
 		paused = false
 		await _wait_frames(2)
+		_check(_fits(hud.get("_ammo_panel"), root.get_visible_rect())
+				and _fits(hud.get("_vitals_panel"), root.get_visible_rect()), "readouts return on resume")
 		_check(_fits(hud.get("_fps_label"), root.get_visible_rect()), "FPS visible in match")
 		hud.queue_free()
 		await _wait_frames(2)

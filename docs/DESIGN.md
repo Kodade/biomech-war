@@ -179,7 +179,12 @@ All three families are free Google Fonts under the SIL Open Font License, so the
 
 ### 8.5 UI and HUD Styling
 
-These formalize the patterns already in `hud.gd` and `main.gd`:
+The menu and HUD use a 1280 × 720 design canvas independent of 3D render scale.
+
+- **Deployment** uses stills from our four arenas behind the rotating operator. Arena thumbnails mirror the dropdown, including host control. Quick Play always opens Sector 7. Deploy uses the selected arena.
+- **In a match** the two 74 px corner panels have translucent backgrounds with cyan outer edges. Health changes from green to coral at 25 HP. The current count is larger than the reserve. The top bar keeps the active mode’s score or wave status.
+- **Pause** shows the control legend for the active input device beside live graphics settings. In multiplayer the match keeps running.
+
 
 - **Panels:** `panel` fill at 0.84 to 0.96 alpha, 1 to 2 px border in Moonlight at about 0.85 alpha, 6 to 10 px corner radius.
 - **Alert panels** (respawn, death): fill `Color(0.14, 0.04, 0.05, 0.90)`, border Optic Red.

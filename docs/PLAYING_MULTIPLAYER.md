@@ -8,6 +8,8 @@ BioMech War supports **2–8 players** (with optional Biomech AI bots) using God
 
 ## For Players (No Server Setup Needed)
 
+Open **Multiplayer** from the main menu on both computers. Use **Customize** to adjust your operator, then return to **Multiplayer** for the lobby. Only the host can change the arena.
+
 ### 1. Same Wi-Fi / Same House
 1. **Host:** Open BioMech War → enter your Callsign → click **HOST MATCH**.
    - You'll automatically receive a green **`ROOM CODE: S7-XXXX`** banner (click **COPY CODE**).
