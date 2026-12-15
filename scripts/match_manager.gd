@@ -26,7 +26,7 @@ const TDM_KILL_LIMIT: int = 35  # Team Deathmatch: first team to 35 kills
 
 signal timer_updated(time_left: float)
 signal scoreboard_updated()
-signal kill_recorded(killer_name: String, victim_name: String, weapon_name: String, is_headshot: bool)
+signal kill_recorded(killer_id: String, victim_id: String, weapon_name: String, is_headshot: bool)
 signal match_ended(winner_name: String, player_won: bool)
 ## v0.1.8 Co-op: fired on every peer whenever the host syncs the wave state.
 signal wave_changed(wave_num: int, enemies_remaining: int, total_in_wave: int, intermission_left: float, squad_lives: int)
@@ -43,7 +43,6 @@ var _active: bool = false
 ## bots), never by callsign, so two operators both called "OPERATOR" keep separate rows.
 ## entity_id -> { "id", "name" (unique display label), "callsign", "peer_id", "kills", "deaths", "team" }
 var _scores: Dictionary = {}
-var _register_seq: int = 0
 ## v0.1.7 Team Deathmatch totals (team id -> kills). Always present; only used in TDM.
 var team_scores: Dictionary = { "resistance": 0, "biomech": 0 }
 var _winner_name: String = ""
@@ -76,7 +75,7 @@ func _is_host() -> bool:
 
 
 ## Display label of the local operator. With duplicate callsigns this is the disambiguated
-## label ("OPERATOR #2"), so HUD highlighting and kill-feed matching stay unique.
+## label ("OPERATOR #2"). Use get_local_entity_id() for identity checks.
 func get_local_player_name() -> String:
 	var nm := get_node_or_null("/root/NetworkManager")
 	if nm != null and nm.has_method("is_multiplayer_active") and nm.is_multiplayer_active():
@@ -110,7 +109,6 @@ func start_match() -> void:
 	# v0.1.8: Co-op counts survival time UP from 0; other modes count down from 10 minutes.
 	time_left = 0.0 if GameConfig.is_coop() else MATCH_DURATION
 	_scores.clear()
-	_register_seq = 0
 	team_scores = { GameConfig.TEAM_RESISTANCE: 0, GameConfig.TEAM_BIOMECH: 0 }
 	_winner_name = ""
 	_player_won = false
@@ -218,7 +216,6 @@ func register_entity(entity_id: String, callsign: String, team_id: String = "", 
 			_refresh_display_names()
 			scoreboard_updated.emit()
 		return
-	_register_seq += 1
 	_scores[entity_id] = _new_score_row(entity_id, clean_callsign, team_id, pid)
 	_refresh_display_names()
 	scoreboard_updated.emit()
@@ -253,7 +250,6 @@ func _new_score_row(entity_id: String, callsign: String, team_id: String, pid: i
 		"name": callsign,      # display label (callsign, or "CALLSIGN #2" when duplicated)
 		"callsign": callsign,  # raw callsign, display-only metadata
 		"peer_id": pid,        # owning peer for humans, 0 for bots
-		"seq": _register_seq,  # registration order (only breaks ties between bots)
 		"kills": 0,
 		"deaths": 0,
 		"team": team_id,
@@ -261,7 +257,7 @@ func _new_score_row(entity_id: String, callsign: String, team_id: String, pid: i
 
 
 ## Gives every row a unique display label. Rows sharing a callsign are ordered the same way
-## on every peer (humans by peer id first, then bots by spawn order) so "OPERATOR #2" names
+## on every peer (humans by peer id first, then bots by entity id) so "OPERATOR #2" names
 ## the same operator on the host and on every client.
 func _refresh_display_names() -> void:
 	var groups: Dictionary = {}
@@ -274,9 +270,14 @@ func _refresh_display_names() -> void:
 	for cs in groups.keys():
 		var members: Array = groups[cs]
 		members.sort_custom(_sort_same_callsign)
-		for i: int in range(members.size()):
-			var row: Dictionary = members[i]
-			row["name"] = String(cs) if i == 0 else "%s #%d" % [String(cs), i + 1]
+		members[0]["name"] = cs
+		# All literal callsigns are already keys, including names like "Rook #2".
+		var suffix := 2
+		for i in range(1, members.size()):
+			while groups.has("%s #%d" % [cs, suffix]):
+				suffix += 1
+			members[i]["name"] = "%s #%d" % [cs, suffix]
+			suffix += 1
 
 
 func _sort_same_callsign(a: Dictionary, b: Dictionary) -> bool:
@@ -288,10 +289,6 @@ func _sort_same_callsign(a: Dictionary, b: Dictionary) -> bool:
 		return human_a
 	if pa != pb:
 		return pa < pb
-	var sa: int = int(a.get("seq", 0))
-	var sb: int = int(b.get("seq", 0))
-	if sa != sb:
-		return sa < sb
 	return String(a.get("id", "")) < String(b.get("id", ""))
 
 
@@ -356,7 +353,7 @@ func get_combatant_team(combatant: String) -> String:
 		pid = int(row.get("peer_id", 0))
 	if stored != "" or not _uses_teams():
 		return stored
-	if entity_id == get_local_entity_id() or combatant == get_local_player_name():
+	if entity_id == get_local_entity_id():
 		return get_local_player_team()
 	if pid > 0:
 		var nm := get_node_or_null("/root/NetworkManager")
@@ -483,7 +480,7 @@ func _apply_kill_record(
 		team_scores[killer_team] = get_team_score(killer_team) + 1
 
 	scoreboard_updated.emit()
-	kill_recorded.emit(get_entity_display_name(killer_id), get_entity_display_name(victim_id), weapon_name, is_headshot)
+	kill_recorded.emit(killer_id, victim_id, weapon_name, is_headshot)
 
 	# Victory is only ever judged by the host (or the solo game).
 	if _is_multiplayer() and not _is_host():

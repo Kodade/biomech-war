@@ -318,13 +318,6 @@ func _is_multiplayer() -> bool:
 	return nm != null and nm.has_method("is_multiplayer_active") and nm.is_multiplayer_active()
 
 
-func _get_local_player_name() -> String:
-	var mm := get_node_or_null("/root/MatchManager")
-	if mm != null and mm.has_method("get_local_player_name"):
-		return String(mm.get_local_player_name())
-	return "YOU"
-
-
 func _is_tdm() -> bool:
 	return GameConfig.has_method("is_tdm") and bool(GameConfig.call("is_tdm"))
 
@@ -483,7 +476,7 @@ func _infer_row_team(entry: Dictionary) -> String:
 	if raw_team is String and String(raw_team) != "":
 		return String(raw_team)
 	var cname: String = String(entry.get("name", ""))
-	if cname == _get_local_player_name():
+	if entry.get("id", "") == MatchManager.get_local_entity_id():
 		return _get_local_player_team()
 	if cname.begins_with("RES-"):
 		return "resistance"
@@ -653,17 +646,14 @@ func _on_hud_match_ended(_winner_name: String, player_won: bool) -> void:
 	var effective_won: bool = player_won
 	var mm: Node = get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("get_scoreboard_sorted"):
-		var local_name: String = _get_local_player_name()
-		var rows: Array = mm.call("get_scoreboard_sorted")
-		var typed_rows: Array[Dictionary] = []
-		for raw_row in rows:
-			if raw_row is Dictionary:
-				var row_dict: Dictionary = raw_row as Dictionary
-				typed_rows.append(row_dict)
-				if String(row_dict.get("name", "")) == local_name:
-					kills = int(row_dict.get("kills", kills))
-					deaths = int(row_dict.get("deaths", deaths))
-		if not _is_coop() and not _is_tdm() and not _get_ffa_tie_leaders(typed_rows).is_empty():
+		var local_id: String = mm.get_local_entity_id()
+		var rows: Array[Dictionary] = mm.get_scoreboard_sorted()
+		for row in rows:
+			if row.get("id", "") == local_id:
+				kills = int(row["kills"])
+				deaths = int(row["deaths"])
+				break
+		if not _is_coop() and not _is_tdm() and not _get_ffa_tie_leaders(rows).is_empty():
 			effective_won = false
 	var raw_map: Variant = GameConfig.get("selected_map")
 	var map_id: String = String(raw_map) if raw_map != null and String(raw_map) != "" else String(GameConfig.selected_map_id)
@@ -671,23 +661,21 @@ func _on_hud_match_ended(_winner_name: String, player_won: bool) -> void:
 
 
 func _on_kill_recorded(
-	killer_name: String,
-	victim_name: String,
+	killer_id: String,
+	victim_id: String,
 	weapon_name: String,
 	is_headshot: bool
 ) -> void:
-	# In solo mode, player.gd already updates the kill feed for local player kills/deaths.
-	# In solo TDM, still display bot-vs-bot kills so the battle feed stays live.
-	if not _is_multiplayer():
-		var local_name: String = _get_local_player_name()
-		if killer_name == local_name or victim_name == local_name:
-			return
-		var solo_weapon: String = weapon_name if weapon_name != "" else "ELIMINATION"
-		add_kill_feed_entry(killer_name, solo_weapon, victim_name, is_headshot)
+	var local_id: String = MatchManager.get_local_entity_id()
+	var online := _is_multiplayer()
+	# In solo, player.gd handles local events. Keep bot-vs-bot entries in the feed.
+	if not online and (killer_id == local_id or victim_id == local_id):
 		return
+	var killer_name: String = MatchManager.get_entity_display_name(killer_id)
+	var victim_name: String = MatchManager.get_entity_display_name(victim_id)
 	var used_weapon: String = weapon_name if weapon_name != "" else "ELIMINATION"
 	add_kill_feed_entry(killer_name, used_weapon, victim_name, is_headshot)
-	if killer_name == _get_local_player_name() and killer_name != victim_name:
+	if online and killer_id == local_id and killer_id != victim_id:
 		update_score()
 		show_toast("ELIMINATED %s" % victim_name, 2.0)
 
@@ -2435,7 +2423,7 @@ func _refresh_scoreboard_rows(target_box: VBoxContainer, rows_override: Array[Di
 		if mm != null:
 			rows = mm.get_scoreboard_sorted()
 
-	var local_name: String = _get_local_player_name()
+	var local_id: String = MatchManager.get_local_entity_id()
 	if _is_tdm():
 		var res_rows: Array[Dictionary] = []
 		var bio_rows: Array[Dictionary] = []
@@ -2450,7 +2438,7 @@ func _refresh_scoreboard_rows(target_box: VBoxContainer, rows_override: Array[Di
 		target_box.add_child(_make_tdm_team_section_header("RESISTANCE", res_total, TEAM_BLUE))
 		var res_limit: int = mini(res_rows.size(), END_SCREEN_MAX_ROWS)
 		for i: int in range(res_limit):
-			target_box.add_child(_make_scoreboard_row_panel(i + 1, res_rows[i], local_name, TEAM_BLUE))
+			target_box.add_child(_make_scoreboard_row_panel(i + 1, res_rows[i], local_id, TEAM_BLUE))
 
 		var spacer := Control.new()
 		spacer.custom_minimum_size = Vector2(0, 6)
@@ -2460,13 +2448,13 @@ func _refresh_scoreboard_rows(target_box: VBoxContainer, rows_override: Array[Di
 		target_box.add_child(_make_tdm_team_section_header("BIOMECH", bio_total, TEAM_RED))
 		var bio_limit: int = mini(bio_rows.size(), END_SCREEN_MAX_ROWS)
 		for i: int in range(bio_limit):
-			target_box.add_child(_make_scoreboard_row_panel(i + 1, bio_rows[i], local_name, TEAM_RED))
+			target_box.add_child(_make_scoreboard_row_panel(i + 1, bio_rows[i], local_id, TEAM_RED))
 		return
 
 	var limit: int = mini(rows.size(), END_SCREEN_MAX_ROWS)
 	for i in range(limit):
 		var entry: Dictionary = rows[i]
-		target_box.add_child(_make_scoreboard_row_panel(i + 1, entry, local_name, Color(0.0, 0.0, 0.0, 0.0)))
+		target_box.add_child(_make_scoreboard_row_panel(i + 1, entry, local_id, Color(0.0, 0.0, 0.0, 0.0)))
 
 
 func _make_tdm_team_section_header(team_title: String, team_score: int, accent: Color) -> PanelContainer:
@@ -2500,11 +2488,11 @@ func _make_tdm_team_section_header(team_title: String, team_score: int, accent: 
 	return panel
 
 
-func _make_scoreboard_row_panel(rank: int, entry: Dictionary, local_name: String, team_accent: Color) -> PanelContainer:
+func _make_scoreboard_row_panel(rank: int, entry: Dictionary, local_id: String, team_accent: Color) -> PanelContainer:
 	var combatant_name: String = String(entry.get("name", "UNKNOWN"))
 	var kills: int = int(entry.get("kills", 0))
 	var deaths: int = int(entry.get("deaths", 0))
-	var is_player: bool = combatant_name == local_name
+	var is_player: bool = entry.get("id", "") == local_id
 
 	var row_panel := PanelContainer.new()
 	row_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
