@@ -21,9 +21,9 @@ extends Node
 
 ## Fired whenever `players` changes (someone joined, left, or edited their loadout).
 signal player_list_changed()
-## Fired on a client once it has connected to the host.
+## Fired on a client once the host roster confirms membership.
 signal connection_succeeded()
-## Fired on a client when it could not reach the host (bad IP, host not running, ...).
+## Fired on a client when transport or lobby admission fails.
 signal connection_failed(reason: String)
 ## Fired on a client when the host closed the match or the connection dropped.
 signal server_disconnected()
@@ -130,18 +130,13 @@ var _dedicated_start_players: int = 0
 enum RoomRequest { NONE, HOSTING, JOINING }
 var _room_request: RoomRequest = RoomRequest.NONE
 
-## v0.3.2 (Finding #9): every join-by-code lookup gets a monotonically increasing id. Only
-## the reply for the LATEST lookup (matched by its normalized code) may call join_game();
-## replies for older, overlapping lookups are ignored. RoomCodeClient replies do not echo
-## a request id, so the latest code is the correlation key and an in-flight counter tells
-## us when an un-attributable error must be reported as the latest lookup's failure.
 var _room_lookup_id: int = 0
 var _room_lookup_code: String = ""
-var _room_lookups_in_flight: int = 0
-var _room_lookup_deferred_error: String = ""
-## Safety net: a held lookup error is reported after this long even if the in-flight
-## count never reaches zero (e.g. a cancelled lookup's reply arrived while HOSTING).
-var _room_lookup_error_timer: Timer = null
+var _host_directory_url: String = ""
+
+# Bound both the ENet handshake and the wait for a confirmed roster entry.
+const JOIN_TIMEOUT := 8.0
+var _join_timer := Timer.new()
 
 
 func _ready() -> void:
@@ -195,11 +190,10 @@ func _ready() -> void:
 	_dedicated_recycle_timer.timeout.connect(_on_dedicated_recycle_timeout)
 	add_child(_dedicated_recycle_timer)
 
-	_room_lookup_error_timer = Timer.new()
-	_room_lookup_error_timer.name = "RoomLookupErrorTimer"
-	_room_lookup_error_timer.one_shot = true
-	_room_lookup_error_timer.timeout.connect(_on_room_lookup_error_timeout)
-	add_child(_room_lookup_error_timer)
+	_join_timer.one_shot = true
+	_join_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_join_timer.timeout.connect(_on_join_timeout)
+	add_child(_join_timer)
 
 	_dedicated_autostart_timer = Timer.new()
 	_dedicated_autostart_timer.name = "DedicatedAutoStartTimer"
@@ -393,16 +387,16 @@ func refresh_room_listing() -> void:
 ## code could not be resolved).
 ## v0.3.2 (Finding #9): returns this lookup's id. A newer call supersedes every older one.
 func join_by_room_code(code: String) -> int:
+	if not _join_timer.is_stopped():
+		_reset_peer()
 	_room_lookup_id += 1
 	_room_lookup_code = RoomCodeClientScript.normalize_code(code)
-	_room_lookup_deferred_error = ""
 	if not RoomCodeClientScript.is_valid_code(_room_lookup_code):
-		# Fail right here (no HTTP request) so the in-flight counter stays exact.
+		room_client.cancel_pending_request()
 		_room_request = RoomRequest.NONE
 		room_code_failed.emit("\"%s\" is not a valid room code. Codes look like S7-4829." % code.strip_edges())
 		return _room_lookup_id
 	_room_request = RoomRequest.JOINING
-	_room_lookups_in_flight += 1
 	room_client.resolve_room(GameConfig.room_server_url, code)
 	return _room_lookup_id
 
@@ -422,8 +416,8 @@ func is_room_lookup_pending(lookup_id: int) -> bool:
 func cancel_room_lookup() -> void:
 	_room_lookup_id += 1
 	_room_lookup_code = ""
-	_room_lookup_deferred_error = ""
 	if _room_request == RoomRequest.JOINING:
+		room_client.cancel_pending_request()
 		_room_request = RoomRequest.NONE
 
 
@@ -464,7 +458,13 @@ func join_game(address: String = "127.0.0.1", port: int = DEFAULT_PORT) -> Error
 		return err
 
 	multiplayer.multiplayer_peer = peer
+	_join_timer.start(JOIN_TIMEOUT)
 	return OK
+
+
+## Includes the optional directory lookup, transport handshake and roster confirmation.
+func is_join_pending() -> bool:
+	return _room_request == RoomRequest.JOINING or not _join_timer.is_stopped()
 
 
 ## Leave the lobby / match and go back to offline Solo mode. Safe to call any time.
@@ -713,13 +713,16 @@ func _broadcast_roster() -> void:
 ## Client -> Server: "here is my profile". Any peer may call it, but only the server acts.
 @rpc("any_peer", "reliable")
 func _rpc_register_player(profile: Dictionary) -> void:
-	if not multiplayer.is_server() or match_state != MatchState.LOBBY:
+	if not multiplayer.is_server():
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 0:
 		return
 	var is_new_peer: bool = not players.has(sender_id)
-	if is_new_peer and players.size() >= get_max_players():
+	if is_new_peer and not is_joinable():
+		multiplayer.multiplayer_peer.disconnect_peer(sender_id)
+		return
+	if match_state != MatchState.LOBBY:
 		return
 	var clean: Dictionary = _sanitize_profile(profile, sender_id)
 	if game_mode == GameConfig.MODE_COOP:
@@ -767,6 +770,9 @@ func _rpc_sync_roster(
 ) -> void:
 	if not _sent_by_server():
 		return
+	var awaiting_roster := not _join_timer.is_stopped()
+	if awaiting_roster and not roster.has(multiplayer.get_unique_id()):
+		return
 	players = roster.duplicate(true)
 	GameConfig.include_bots_in_mp = include_bots
 	if MapRegistryScript.is_valid_map(map_id):
@@ -775,6 +781,9 @@ func _rpc_sync_roster(
 		GameConfig.selected_map_id = MapRegistryScript.DEFAULT_MAP_ID
 	_apply_mode_settings(mode_id, ff_enabled)
 	_apply_difficulty(diff_id)
+	if awaiting_roster:
+		_join_timer.stop()
+		connection_succeeded.emit()
 	player_list_changed.emit()
 
 
@@ -783,7 +792,7 @@ func _rpc_sync_roster(
 func _rpc_load_arena(round_id: int, scene_path: String) -> void:
 	if not _sent_by_server() or match_state != MatchState.LOBBY or round_id <= _round_id:
 		return
-	if not multiplayer.is_server() and not players.has(multiplayer.get_unique_id()):
+	if is_join_pending() or (not multiplayer.is_server() and not players.has(multiplayer.get_unique_id())):
 		return  # A connection still registering is outside the locked roster.
 	if not _is_known_arena_scene(scene_path):
 		return
@@ -901,19 +910,28 @@ func _on_peer_disconnected(id: int) -> void:
 
 ## Client only: the handshake with the host completed.
 func _on_connected_to_server() -> void:
-	_rpc_register_player.rpc_id(1, _build_local_profile())
-	connection_succeeded.emit()
+	if not _join_timer.is_stopped():
+		_rpc_register_player.rpc_id(1, _build_local_profile())
 
 
-## Client only: the host never answered (wrong IP/port, firewall, host not running).
+func _on_join_timeout() -> void:
+	_fail_join("The host did not confirm your spot in the lobby in time.")
+
+
 func _on_connection_failed() -> void:
-	_reset_peer()
-	player_list_changed.emit()
-	connection_failed.emit("Could not reach the host. Check the IP / port and that the host is running.")
+	_fail_join("Could not reach the host. Check the IP / port and that the host is running.")
+
+
+func _fail_join(reason: String) -> void:
+	disconnect_game()
+	connection_failed.emit(reason)
 
 
 ## Client only: the host left or the connection dropped.
 func _on_server_disconnected() -> void:
+	if not _join_timer.is_stopped():
+		_fail_join("The host closed the connection before you joined the lobby.")
+		return
 	last_disconnect_reason = "Disconnected: the host closed the match or the connection was lost."
 	disconnect_game()
 	server_disconnected.emit()
@@ -931,7 +949,7 @@ func _on_room_created(code: String, address: String, port: int) -> void:
 	var still_hosting: bool = is_multiplayer_active() and multiplayer.is_server()
 	if _room_request != RoomRequest.HOSTING or not still_hosting:
 		# The host left before the server answered: don't leave a ghost room behind.
-		room_client.delete_room(GameConfig.room_server_url, code)
+		room_client.delete_room(_host_directory_url, code)
 		return
 	_room_request = RoomRequest.NONE
 	GameConfig.active_room_code = code
@@ -943,17 +961,12 @@ func _on_room_created(code: String, address: String, port: int) -> void:
 
 
 func _on_room_resolved(code: String, address: String, port: int, host_name: String) -> void:
-	_room_lookups_in_flight = maxi(0, _room_lookups_in_flight - 1)
 	if _room_request != RoomRequest.JOINING:
-		return  # Stale reply (e.g. the player started hosting meanwhile).
-	# v0.3.2 (Finding #9): an older overlapping lookup answered — never join its session.
+		return
 	if RoomCodeClientScript.normalize_code(code) != _room_lookup_code:
-		print("[BioMech War] Ignoring stale room lookup reply for %s (latest lookup is %s)." % [
-			code, _room_lookup_code])
-		_flush_deferred_lookup_error()
+		_on_room_error("Room server returned a different room code.")
 		return
 	_room_request = RoomRequest.NONE
-	_room_lookup_deferred_error = ""
 	print("[BioMech War] Room %s -> %s:%d (host %s)" % [code, address, port, host_name])
 	var err: Error = join_game(address, port)
 	if err != OK:
@@ -962,44 +975,11 @@ func _on_room_resolved(code: String, address: String, port: int, host_name: Stri
 
 
 func _on_room_error(message: String) -> void:
-	# While HOSTING the error belongs to the room registration; otherwise it is a lookup
-	# reply (current or cancelled), so it leaves the in-flight count either way.
-	if _room_request != RoomRequest.HOSTING:
-		_room_lookups_in_flight = maxi(0, _room_lookups_in_flight - 1)
-	if _room_request == RoomRequest.JOINING:
-		# v0.3.2 (Finding #9): RoomCodeClient errors do not say which lookup failed. If
-		# other lookups are still in flight and the message does not name the latest code,
-		# hold it: the latest lookup may still resolve. It is reported once nothing is left.
-		var names_latest: bool = _room_lookup_code != "" and message.contains(_room_lookup_code)
-		if _room_lookups_in_flight > 0 and not names_latest:
-			_room_lookup_deferred_error = message
-			if _room_lookup_error_timer != null:
-				_room_lookup_error_timer.start(RoomCodeClientScript.REQUEST_TIMEOUT + 2.0)
-			return
-	elif _room_request == RoomRequest.NONE:
+	if _room_request == RoomRequest.NONE:
 		return
 	_room_request = RoomRequest.NONE
-	_room_lookup_deferred_error = ""
 	if is_dedicated_server:
 		print("[BioMech War] Room code unavailable: %s  (LAN / direct-IP join still works)" % message)
-	room_code_failed.emit(message)
-
-
-## v0.3.2 (Finding #9): every lookup has answered but none of them was the latest one's
-## success — report the held error as the latest lookup's failure.
-func _on_room_lookup_error_timeout() -> void:
-	_room_lookups_in_flight = 0
-	_flush_deferred_lookup_error()
-
-
-func _flush_deferred_lookup_error() -> void:
-	if _room_lookups_in_flight > 0 or _room_request != RoomRequest.JOINING:
-		return
-	var message: String = _room_lookup_deferred_error
-	if message == "":
-		return
-	_room_lookup_deferred_error = ""
-	_room_request = RoomRequest.NONE
 	room_code_failed.emit(message)
 
 
@@ -1247,9 +1227,14 @@ func _ensure_dedicated_autostart_poll() -> void:
 func _reset_peer() -> void:
 	# Milestone 6: a host leaving takes its room code down with it (fire-and-forget; the
 	# server would expire it anyway). Cancel any pending "host with code" request too.
-	var was_host: bool = is_multiplayer_active() and multiplayer.is_server()
+	_join_timer.stop()
+	room_client.cancel_pending_request()
+	_room_request = RoomRequest.NONE
+	var peer := multiplayer.multiplayer_peer
+	var active := is_multiplayer_active() and peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED
+	var was_host: bool = active and multiplayer.is_server()
 	if was_host and GameConfig.active_room_code != "":
-		room_client.delete_room(GameConfig.room_server_url, GameConfig.active_room_code)
+		room_client.delete_room(_host_directory_url, GameConfig.active_room_code)
 	GameConfig.active_room_code = ""
 	if _heartbeat_timer != null:
 		_heartbeat_timer.stop()
@@ -1258,8 +1243,6 @@ func _reset_peer() -> void:
 	if _dedicated_autostart_timer != null:
 		_dedicated_autostart_timer.stop()
 	_dedicated_autostart_not_before_msec = 0
-	if _room_request == RoomRequest.HOSTING:
-		_room_request = RoomRequest.NONE
 
 	# v0.2.0: remove any UPnP port mapping created while hosting.
 	if upnp_helper != null:
@@ -1273,8 +1256,8 @@ func _reset_peer() -> void:
 	_round_id = 0
 	match_state = MatchState.LOBBY
 
-	if is_multiplayer_active():
-		multiplayer.multiplayer_peer.close()
+	if active:
+		peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	players.clear()
 	# Back offline: the lobby settings follow this machine's own menu choices again.
@@ -1306,7 +1289,8 @@ func _register_room_with_metadata(host_name: String, address: String, port: int)
 	if room_client == null:
 		return
 	var metadata: Dictionary = build_room_metadata()
-	room_client.register_room(GameConfig.room_server_url, host_name, address, port, metadata)
+	_host_directory_url = GameConfig.room_server_url
+	room_client.register_room(_host_directory_url, host_name, address, port, metadata)
 
 
 ## v0.2.1: send a room heartbeat using the single typed RoomCodeClient contract.
@@ -1315,7 +1299,7 @@ func _send_room_heartbeat() -> void:
 	if room_client == null or GameConfig.active_room_code == "":
 		return
 	var metadata: Dictionary = build_room_metadata()
-	room_client.heartbeat_room(GameConfig.room_server_url, GameConfig.active_room_code, metadata)
+	room_client.heartbeat_room(_host_directory_url, GameConfig.active_room_code, metadata)
 
 
 ## Snapshot of this machine's choices from GameConfig.

@@ -145,6 +145,7 @@ func _timeout() -> void:
 
 func _finish() -> void:
 	root.get_node("GameConfig").active_room_code = ""
+	nm.room_client = nm.get_node("RoomCodeClient")
 	nm.disconnect_game()
 	print("RESULT: ", "FAIL" if failed else "PASS")
 	quit(1 if failed else 0)

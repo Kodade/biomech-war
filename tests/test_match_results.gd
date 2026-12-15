@@ -89,6 +89,8 @@ func _test_shared_callsign() -> void:
 	# Exercise the full spawn sequence. Registering rows directly misses duplicate writes.
 	var arena := (load("res://scenes/bio_vault.tscn") as PackedScene).instantiate()
 	root.add_child(arena)
+	# The synthetic second peer cannot send readiness. Release the arena as the host would.
+	network._set_match_state(network.MatchState.PLAYING)
 	_check(mm.get_combatant_team("peer:1") == "resistance" and mm.get_combatant_team("peer:22") == "biomech",
 			"Shared callsign preserves opposite teams")
 	mm.record_kill_by_id("peer:1", "peer:22")
