@@ -93,6 +93,10 @@ var _setup_box: VBoxContainer   # callsign / IP / port / host+join (shown when o
 var _lobby_actions: HBoxContainer
 var _lobby_box: VBoxContainer   # roster + start / leave (shown when hosting or connected)
 var _lobby_header: Label
+var _edit_lobby_btn: Button
+var _back_to_lobby_btn: Button
+var _start_warning: Label
+var _join_target: Control
 var _roster_list: VBoxContainer
 var _start_btn: Button
 var _waiting_label: Label
@@ -175,7 +179,23 @@ func _ready() -> void:
 	add_child(_browser_timeout_timer)
 
 	_build_menu()
-	_apply_cli_flags()
+	# Recreating the menu between rounds must preserve the live lobby, including
+	# changes made since launch. Map and bot inclusion already live in GameConfig.
+	if NetworkManager.is_multiplayer_active() and not _joining():
+		var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+		if NetworkManager.is_host() and peer != null:
+			_port_edit.text = str(peer.host.get_local_port())
+		GameConfig.game_mode = NetworkManager.game_mode
+		GameConfig.friendly_fire = NetworkManager.friendly_fire
+		GameConfig.bot_difficulty = NetworkManager.bot_difficulty
+		var me: Dictionary = NetworkManager.players.get(multiplayer.get_unique_id(), {})
+		GameConfig.player_team = me.get("team", GameConfig.player_team)
+		GameConfig.player_name = me.get("name", GameConfig.player_name)
+		GameConfig.character_gender = me.get("gender", GameConfig.character_gender)
+		GameConfig.character_skin = me.get("skin", GameConfig.character_skin)
+		GameConfig.starting_primary = me.get("primary", GameConfig.starting_primary)
+	else:
+		_apply_cli_flags()
 	_load_selections_from_config()
 	_refresh_summary()
 	_refresh_career()
@@ -214,6 +234,13 @@ func _ready() -> void:
 		NetworkManager.last_disconnect_reason = ""
 	_refresh_lobby()
 	_show_online(NetworkManager.is_multiplayer_active() or disconnected)
+	if NetworkManager.is_multiplayer_active():
+		if _joining():
+			_set_status("Waiting for the host to confirm.", STATUS_INFO)
+		else:
+			_set_status("Back in the lobby." if NetworkManager.is_host() else "Connected to the lobby.", STATUS_OK)
+		_focus_multiplayer()
+		return
 	# Explicit initial keyboard/controller focus on Quick Play (both immediate and deferred
 	# so headless layout checks and live desktop launches always start with valid focus).
 	if _quick_play_btn != null:
@@ -657,7 +684,7 @@ func _refresh_map_info() -> void:
 
 
 func _on_map_selected(index: int) -> void:
-	if index < 0 or index >= MapRegistryScript.MAPS.size():
+	if _map_btn.disabled or not NetworkManager.is_host() or index < 0 or index >= MapRegistryScript.MAPS.size():
 		return
 	AudioManager.play_menu_cue()
 	var entry: Dictionary = MapRegistryScript.MAPS[index]
@@ -791,6 +818,8 @@ func _on_quick_play_pressed() -> void:
 
 ## Only the active page participates in keyboard and controller navigation.
 func _show_online(active: bool) -> void:
+	_back_to_lobby_btn.hide()
+	_deploy_btn.show()
 	_online.visible = active
 	_loadout.visible = not active
 	_wire_menu_focus_neighbors()
@@ -799,21 +828,25 @@ func _show_online(active: bool) -> void:
 func _on_quick_multiplayer_pressed() -> void:
 	AudioManager.play_menu_cue()
 	_show_online(true)
-	if _mp_scroll != null:
-		_mp_scroll.scroll_vertical = 0
-	if NetworkManager.is_multiplayer_active():
-		if _is_control_navigable(_start_btn):
-			_start_btn.grab_focus()
-		elif _is_control_navigable(_leave_btn):
-			_leave_btn.grab_focus()
-		return
-	if _is_control_navigable(_public_servers_btn):
-		_public_servers_btn.grab_focus()
-	elif _is_control_navigable(_host_btn):
-		_host_btn.grab_focus()
-	elif _is_control_navigable(_callsign_edit):
-		_callsign_edit.grab_focus()
-	_set_status("Host, join by code or browse public servers.", STATUS_INFO)
+	_focus_multiplayer()
+
+
+func _focus_multiplayer() -> void:
+	_mp_scroll.scroll_vertical = 0
+	for control in [_start_btn, _edit_lobby_btn, _leave_btn, _room_code_edit]:
+		if _is_control_navigable(control):
+			control.grab_focus()
+			return
+
+
+## Reuse the mission selectors so map shortcuts and team changes stay in sync.
+func _edit_lobby() -> void:
+	_show_online(false)
+	_deploy_btn.hide()
+	_back_to_lobby_btn.show()
+	_wire_menu_focus_neighbors()
+	var target := _map_btn if NetworkManager.is_host() else _team_btn
+	target.grab_focus()
 
 
 ## v0.2.3: Scrolls to and focuses the loadout / mode / map customization selectors.
@@ -934,7 +967,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 
 	# --- Setup view (offline): callsign, address, Host / Join ---
 	_setup_box = VBoxContainer.new()
-	_setup_box.add_theme_constant_override("separation", 5)
+	_setup_box.add_theme_constant_override("separation", 3)
 	mp_body.add_child(_setup_box)
 
 	var name_label := Label.new()
@@ -948,8 +981,42 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_callsign_edit.text_changed.connect(_on_callsign_changed)
 	_setup_box.add_child(_callsign_edit)
 
+	# --- Milestone 6B: join by room code ---
+	var code_label := Label.new()
+	code_label.text = "Room Code (from the host):"
+	_setup_box.add_child(code_label)
+
+	var code_row := HBoxContainer.new()
+	code_row.add_theme_constant_override("separation", 6)
+	_setup_box.add_child(code_row)
+
+	_room_code_edit = LineEdit.new()
+	_room_code_edit.placeholder_text = "S7-XXXX"
+	_room_code_edit.max_length = 32
+	_room_code_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_room_code_edit.text_submitted.connect(func(_t: String): _on_join_code_pressed())
+	code_row.add_child(_room_code_edit)
+
+	_join_code_btn = Button.new()
+	_join_code_btn.text = "JOIN BY CODE"
+	_style_cta_button(_join_code_btn)
+	_join_code_btn.custom_minimum_size.y = 40
+	_join_code_btn.pressed.connect(_on_join_code_pressed)
+	code_row.add_child(_join_code_btn)
+
+	# v0.2.0: 1-click Public Server Browser button.
+	_public_servers_btn = Button.new()
+	_public_servers_btn.text = "PUBLIC SERVERS"
+	_public_servers_btn.custom_minimum_size = Vector2(0, 40)
+	_public_servers_btn.add_theme_stylebox_override("normal", _make_box(COLOR_ICE.darkened(0.72), COLOR_ICE, 1, 4))
+	_public_servers_btn.add_theme_stylebox_override("hover", _make_box(COLOR_ICE.darkened(0.55), COLOR_ICE.lightened(0.2), 1, 4))
+	_public_servers_btn.add_theme_stylebox_override("pressed", _make_box(COLOR_ICE.darkened(0.8), COLOR_ICE, 1, 4))
+	_apply_heading_font(_public_servers_btn, 16)
+	_public_servers_btn.pressed.connect(_open_server_browser)
+	_setup_box.add_child(_public_servers_btn)
+
 	var addr_label := Label.new()
-	addr_label.text = "Join Address (IP : Port):"
+	addr_label.text = "Direct IP  /  Host or join port"
 	_setup_box.add_child(addr_label)
 
 	var addr_row := HBoxContainer.new()
@@ -980,43 +1047,11 @@ func _build_multiplayer_panel() -> PanelContainer:
 	btn_row.add_child(_host_btn)
 
 	_join_btn = Button.new()
-	_join_btn.text = "JOIN MATCH"
+	_join_btn.text = "JOIN BY IP"
 	_join_btn.custom_minimum_size = Vector2(0, 40)
 	_join_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_join_btn.pressed.connect(_on_join_pressed)
 	btn_row.add_child(_join_btn)
-
-	# --- Milestone 6B: join by room code ---
-	var code_label := Label.new()
-	code_label.text = "Room Code (from the host):"
-	_setup_box.add_child(code_label)
-
-	var code_row := HBoxContainer.new()
-	code_row.add_theme_constant_override("separation", 6)
-	_setup_box.add_child(code_row)
-
-	_room_code_edit = LineEdit.new()
-	_room_code_edit.placeholder_text = "S7-XXXX"
-	_room_code_edit.max_length = 7
-	_room_code_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_room_code_edit.text_submitted.connect(func(_t: String): _on_join_code_pressed())
-	code_row.add_child(_room_code_edit)
-
-	_join_code_btn = Button.new()
-	_join_code_btn.text = "JOIN BY CODE"
-	_join_code_btn.pressed.connect(_on_join_code_pressed)
-	code_row.add_child(_join_code_btn)
-
-	# v0.2.0: 1-click Public Server Browser button.
-	_public_servers_btn = Button.new()
-	_public_servers_btn.text = "PUBLIC SERVERS"
-	_public_servers_btn.custom_minimum_size = Vector2(0, 40)
-	_public_servers_btn.add_theme_stylebox_override("normal", _make_box(COLOR_ICE.darkened(0.72), COLOR_ICE, 1, 4))
-	_public_servers_btn.add_theme_stylebox_override("hover", _make_box(COLOR_ICE.darkened(0.55), COLOR_ICE.lightened(0.2), 1, 4))
-	_public_servers_btn.add_theme_stylebox_override("pressed", _make_box(COLOR_ICE.darkened(0.8), COLOR_ICE, 1, 4))
-	_apply_heading_font(_public_servers_btn, 16)
-	_public_servers_btn.pressed.connect(_open_server_browser)
-	_setup_box.add_child(_public_servers_btn)
 
 	var mm_label := Label.new()
 	mm_label.text = "Matchmaker URL (room-code server):"
@@ -1029,7 +1064,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_setup_box.add_child(_matchmaker_edit)
 
 	var hint := Label.new()
-	hint.text = "Use 127.0.0.1 on this computer or the host’s local IP on your network."
+	hint.text = "Even unlisted hosts share their IP with the directory and anyone with the code. UPnP tries to open the UDP port on your router."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", COLOR_MUTED)
@@ -1058,6 +1093,17 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_lobby_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_lobby_header.add_theme_color_override("font_color", COLOR_TEXT)
 	_lobby_box.add_child(_lobby_header)
+	_edit_lobby_btn = Button.new()
+	_edit_lobby_btn.pressed.connect(_edit_lobby)
+	_lobby_box.add_child(_edit_lobby_btn)
+
+	_back_to_lobby_btn = Button.new()
+	_back_to_lobby_btn.text = "BACK TO LOBBY"
+	_back_to_lobby_btn.custom_minimum_size.y = 44
+	_style_cta_button(_back_to_lobby_btn)
+	_back_to_lobby_btn.pressed.connect(_on_quick_multiplayer_pressed)
+	_back_to_lobby_btn.hide()
+	_deploy_btn.get_parent().add_child(_back_to_lobby_btn)
 
 	# Milestone 6B: bold, copyable room-code banner (only while a code is active).
 	_room_banner = PanelContainer.new()
@@ -1108,6 +1154,10 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_start_btn.custom_minimum_size = Vector2(0, 44)
 	_style_cta_button(_start_btn)
 	_start_btn.pressed.connect(_on_start_pressed)
+	_start_warning = Label.new()
+	_start_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_start_warning.add_theme_color_override("font_color", STATUS_AMBER)
+	vbox.add_child(_start_warning)
 	# Lobby actions stay in reach while the roster scrolls.
 	_lobby_actions = HBoxContainer.new()
 	_lobby_actions.hide()
@@ -1133,7 +1183,7 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.add_theme_font_size_override("font_size", 15)
 	vbox.add_child(_status_label)
-	_set_status("Offline. Host a match, or join by room code or IP.", STATUS_INFO)
+	_set_status("Enter a room code or just its last four characters.", STATUS_INFO)
 
 	return panel
 
@@ -1155,6 +1205,7 @@ func _on_host_pressed() -> void:
 		_set_status("Invalid port. Enter a number from 1 to 65535 (default 7777).", STATUS_ERROR)
 		return
 	_cancel_pending_room_lookup()
+	_join_target = null
 	_apply_selections_to_config()
 	# Hosts the ENet match right away, then asks the matchmaker for a room code in the
 	# background. If the matchmaker is offline we just stay a normal LAN host.
@@ -1169,12 +1220,15 @@ func _on_host_pressed() -> void:
 
 
 func _begin_room_lookup(code: String) -> void:
+	_join_target = _room_code_edit
+	_set_status("Looking up room %s…" % code, STATUS_INFO)
 	_room_lookup_active = true
 	if _join_code_btn != null:
 		_join_code_btn.disabled = true  # re-enabled when the lookup / connection resolves
 	# v0.3.2 (Finding #9): NetworkManager hands out a monotonically increasing lookup id;
 	# only the reply for this (latest) id may call join_game().
 	_room_lookup_gen = NetworkManager.join_by_room_code(code)
+	_refresh_lobby()
 
 
 func _cancel_pending_room_lookup() -> void:
@@ -1188,7 +1242,7 @@ func _cancel_pending_room_lookup() -> void:
 	_room_lookup_gen = 0
 
 
-func _on_room_client_room_resolved(_code: String, _address: String, _port: int, _host_name: String) -> void:
+func _on_room_client_room_resolved(code: String, _address: String, _port: int, _host_name: String) -> void:
 	if not _room_lookup_active:
 		return
 	# v0.3.2 (Finding #9): NetworkManager handles room_resolved first (it connected earlier).
@@ -1199,6 +1253,8 @@ func _on_room_client_room_resolved(_code: String, _address: String, _port: int, 
 	if NetworkManager.is_room_lookup_pending(_room_lookup_gen):
 		return
 	_room_lookup_active = false
+	_set_status("Joining room %s… Waiting for the host to confirm." % code, STATUS_INFO)
+	_refresh_lobby()
 
 
 func _on_join_code_pressed() -> void:
@@ -1209,7 +1265,6 @@ func _on_join_code_pressed() -> void:
 	_room_code_edit.text = code
 	_apply_selections_to_config()
 	_begin_room_lookup(code)
-	_set_status("Looking up room %s ..." % code, STATUS_INFO)
 
 
 ## Copies the Matchmaker URL field into GameConfig (blank = default local server).
@@ -1249,7 +1304,7 @@ func _on_room_code_failed(reason: String) -> void:
 		_join_code_btn.disabled = false
 		# Hosting itself succeeded — only the code is missing. Never treat this as fatal.
 		var port: int = _read_port()
-		_set_status("Hosting LAN on port %d (Room server offline — friends can still join by IP).\n%s" % [
+		_set_status("Hosting on port %d. No room code. Friends can still join by IP.\n%s" % [
 			port if port > 0 else NetworkManager.DEFAULT_PORT, reason], STATUS_INFO)
 		_refresh_lobby()
 		return
@@ -1257,7 +1312,7 @@ func _on_room_code_failed(reason: String) -> void:
 		return
 	_room_lookup_active = false
 	_join_code_btn.disabled = false
-	_set_status("Join by code failed: %s" % reason, STATUS_ERROR)
+	_set_status("Room lookup failed: %s Check the code and retry." % reason, STATUS_ERROR)
 	_refresh_lobby()
 
 
@@ -1272,16 +1327,34 @@ func _on_join_pressed() -> void:
 		return
 	_cancel_pending_room_lookup()
 	_apply_selections_to_config()
+	_join_target = _ip_edit
 	var err: Error = NetworkManager.join_game(address, port)
 	if err != OK:
 		_set_status("Could not start connection to %s:%d: %s" % [address, port, error_string(err)], STATUS_ERROR)
 	else:
-		_set_status("Connecting to %s:%d ..." % [address, port], STATUS_INFO)
+		_set_status("Joining %s:%d… Waiting for the host to confirm." % [address, port], STATUS_INFO)
 	_refresh_lobby()
 
 
+func _joining() -> bool:
+	if _room_lookup_active:
+		return true
+	if NetworkManager.has_method("is_join_pending"):
+		return NetworkManager.call("is_join_pending")
+	return NetworkManager.is_multiplayer_active() and not NetworkManager.is_host() and NetworkManager.players.is_empty()
+
+
+func _start_block_reason() -> String:
+	if NetworkManager.has_method("start_block_reason"):
+		return NetworkManager.call("start_block_reason")
+	return "Waiting for players." if NetworkManager.players.is_empty() else ""
+
+
 func _on_start_pressed() -> void:
-	if not NetworkManager.is_host():
+	if not NetworkManager.is_multiplayer_active() or not NetworkManager.is_host():
+		return
+	if not _start_block_reason().is_empty():
+		_refresh_lobby()
 		return
 	_apply_selections_to_config()
 	AudioManager.play_menu_cue(true)
@@ -1289,18 +1362,23 @@ func _on_start_pressed() -> void:
 
 
 func _on_leave_pressed() -> void:
+	var cancelled := _joining()
 	_cancel_pending_room_lookup()
 	NetworkManager.disconnect_game()
-	_set_status("Left the lobby. You are offline.", STATUS_INFO)
+	_set_status("Join cancelled. Try again when ready." if cancelled else "Left the lobby. You are offline.", STATUS_INFO)
 	_refresh_lobby()
 
 
 func _on_bots_toggled(pressed: bool) -> void:
 	# Host in a lobby broadcasts the change; offline it just stores the preference.
-	NetworkManager.set_include_bots(pressed)
+	if NetworkManager.is_host():
+		NetworkManager.set_include_bots(pressed)
+	_refresh_lobby()
 
 
 func _on_public_room_toggled(pressed: bool) -> void:
+	if not NetworkManager.is_host():
+		return
 	NetworkManager.is_public_room = pressed
 	NetworkManager.refresh_room_listing()
 
@@ -1330,14 +1408,17 @@ func _on_connection_succeeded() -> void:
 	_room_lookup_active = false
 	_join_code_btn.disabled = false
 	_show_online(true)
-	_set_status("Connected! Waiting in lobby.", STATUS_OK)
+	_join_target = null
 	_refresh_lobby()
+	if not _joining():
+		_focus_multiplayer()
+		_set_status("Connected to the lobby.", STATUS_OK)
 
 
 func _on_connection_failed(reason: String) -> void:
 	_room_lookup_active = false
 	_join_code_btn.disabled = false
-	_set_status("Connection failed: %s" % reason, STATUS_ERROR)
+	_set_status("Join failed: %s Try again when ready." % reason, STATUS_ERROR)
 	_refresh_lobby()
 
 
@@ -1360,26 +1441,38 @@ func _set_status(message: String, color: Color) -> void:
 func _refresh_lobby() -> void:
 	if _lobby_box == null:
 		return
-	var in_lobby: bool = NetworkManager.is_multiplayer_active()
-	var is_host: bool = in_lobby and NetworkManager.is_host()
-
-	var changed_view := _lobby_box.visible != in_lobby
-	_setup_box.visible = not in_lobby
+	var joining := _joining()
+	var in_lobby := NetworkManager.is_multiplayer_active() and not joining
+	var is_host := in_lobby and NetworkManager.is_host()
+	var setup := not in_lobby and not joining
+	var changed_view := _lobby_box.visible != in_lobby or _setup_box.visible != setup
+	_setup_box.visible = setup
 	_lobby_box.visible = in_lobby
-	_lobby_actions.visible = in_lobby
+	_lobby_actions.visible = in_lobby or joining
+	_leave_btn.text = "CANCEL JOIN" if joining else "LEAVE LOBBY"
+	_waiting_label.visible = joining or (in_lobby and not is_host)
+	_waiting_label.text = "Joining…" if joining else "Waiting for host"
+	_edit_lobby_btn.visible = in_lobby and (is_host or GameConfig.is_tdm())
+	_edit_lobby_btn.text = "MAP & MATCH SETTINGS" if is_host else "CHOOSE TEAM"
 	_start_btn.visible = is_host
-	_waiting_label.visible = in_lobby and not is_host
-	if changed_view and _online.visible:
-		# The previously focused control just disappeared.
-		var entry := _start_btn if is_host else (_leave_btn if in_lobby else _host_btn)
-		entry.grab_focus()
+	_start_warning.text = _start_block_reason() if is_host else ""
+	_start_warning.visible = not _start_warning.text.is_empty()
+	_start_btn.disabled = _start_warning.visible
+	if _online.visible and (changed_view or (_start_btn.disabled and _start_btn.has_focus())):
+		if setup:
+			var target := _join_target if _join_target != null else _host_btn
+			target.grab_focus()
+			_join_target = null
+		else:
+			_focus_multiplayer()
+	_bots_check.visible = not joining and not GameConfig.is_coop()
+	_public_room_check.visible = not joining and (not in_lobby or is_host)
 	_bots_check.disabled = in_lobby and not is_host
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
-	if _public_room_check != null:
-		_public_room_check.disabled = in_lobby and not is_host
-		_public_room_check.set_pressed_no_signal(NetworkManager.is_public_room)
+	_public_room_check.disabled = in_lobby and not is_host
+	_public_room_check.set_pressed_no_signal(NetworkManager.is_public_room)
 	if _map_btn != null:
-		_map_btn.disabled = in_lobby and not is_host
+		_map_btn.disabled = joining or (in_lobby and not is_host)
 		_select_map_dropdown_by_id(GameConfig.selected_map_id)
 	_refresh_map_info()
 	_refresh_mode_widgets()
@@ -1402,20 +1495,13 @@ func _refresh_lobby() -> void:
 		mode_name = "CO-OP WAVE SURVIVAL (10 WAVES)"
 	if GameConfig.is_tdm() and GameConfig.friendly_fire:
 		mode_name += "  -  FRIENDLY FIRE"
-	var diff_name: String = GameConfig.get_difficulty_display_name()
+	var bots := GameConfig.include_bots_in_mp or GameConfig.is_coop()
+	var diff_name := GameConfig.get_difficulty_display_name() if bots else "OFF"
 	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s\nMODE: %s\nBOTS: %s" % [
 		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else "", map_name, mode_name, diff_name]
-	_start_btn.disabled = count < 1
 
 	for child in _roster_list.get_children():
 		child.queue_free()
-
-	if count == 0:
-		var pending := Label.new()
-		pending.text = "Connecting to host..."
-		pending.add_theme_color_override("font_color", STATUS_INFO)
-		_roster_list.add_child(pending)
-		return
 
 	var my_id: int = multiplayer.get_unique_id()
 	var ids: Array = NetworkManager.players.keys()
@@ -1470,12 +1556,21 @@ func _wire_menu_focus_neighbors() -> void:
 		if _is_control_navigable(button):
 			left_rows.append([button])
 	var right_rows: Array = []
-	for field in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn]:
+	for field in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn, _back_to_lobby_btn]:
 		if _is_control_navigable(field):
 			right_rows.append([field])
 	if _setup_box != null and _setup_box.visible:
 		if _is_control_navigable(_callsign_edit):
 			right_rows.append([_callsign_edit])
+		var code_ctrls: Array = []
+		if _is_control_navigable(_room_code_edit):
+			code_ctrls.append(_room_code_edit)
+		if _is_control_navigable(_join_code_btn):
+			code_ctrls.append(_join_code_btn)
+		if not code_ctrls.is_empty():
+			right_rows.append(code_ctrls)
+		if _is_control_navigable(_public_servers_btn):
+			right_rows.append([_public_servers_btn])
 		var addr_ctrls: Array = []
 		if _is_control_navigable(_ip_edit):
 			addr_ctrls.append(_ip_edit)
@@ -1490,18 +1585,11 @@ func _wire_menu_focus_neighbors() -> void:
 			host_ctrls.append(_join_btn)
 		if not host_ctrls.is_empty():
 			right_rows.append(host_ctrls)
-		var code_ctrls: Array = []
-		if _is_control_navigable(_room_code_edit):
-			code_ctrls.append(_room_code_edit)
-		if _is_control_navigable(_join_code_btn):
-			code_ctrls.append(_join_code_btn)
-		if not code_ctrls.is_empty():
-			right_rows.append(code_ctrls)
-		for ctrl in [_public_servers_btn, _matchmaker_edit, _bots_check, _public_room_check]:
+		for ctrl in [_matchmaker_edit, _bots_check, _public_room_check]:
 			if _is_control_navigable(ctrl):
 				right_rows.append([ctrl])
 	else:
-		for ctrl in [_bots_check, _public_room_check, _copy_code_btn]:
+		for ctrl in [_bots_check, _public_room_check, _edit_lobby_btn, _copy_code_btn]:
 			if _is_control_navigable(ctrl):
 				right_rows.append([ctrl])
 
@@ -1955,6 +2043,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_close_settings()
 		get_viewport().set_input_as_handled()
 		return
+	if _back_to_lobby_btn.is_visible_in_tree() and event.is_action_pressed("ui_cancel"):
+		_on_quick_multiplayer_pressed()
+		get_viewport().set_input_as_handled()
+		return
+	if _online.visible and _joining() and event.is_action_pressed("ui_cancel"):
+		_on_leave_pressed()
+		get_viewport().set_input_as_handled()
+		return
 	if _online.visible and event.is_action_pressed("ui_cancel"):
 		_show_online(false)
 		_quick_mp_btn.grab_focus()
@@ -2332,7 +2428,6 @@ func _on_browser_join_pressed(code: String) -> void:
 	_room_code_edit.text = code
 	_apply_selections_to_config()
 	_begin_room_lookup(code)
-	_set_status("Joining public server %s ..." % code, STATUS_INFO)
 
 
 func _refresh_setting_labels() -> void:
