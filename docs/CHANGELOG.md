@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Join by code, cancel a pending connection and see the roster once the host confirms your place. Team Deathmatch checks for an opponent before starting.
+- Wait for the group to load, then return to the same lobby after a match. The host can change arenas and modes between rounds.
+- Keep scores, results and career stats separate for players with identical callsigns.
+- Adjust camera shake in Settings or while paused. New Retina Mac profiles start at 40% render scale and 2× MSAA.
+- Include license notices in desktop packages and keep the unsigned Mac ZIP out of future releases. Mac players install from the signed DMG.
+
 ## [0.4.7] - 2026-12-14
 
 ### Audio and immersion

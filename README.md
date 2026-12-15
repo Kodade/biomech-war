@@ -27,9 +27,11 @@ Open **Settings → Graphics**, or press **Esc** in a match to see the current c
 
 | Preset | 3D scale | MSAA |
 | --- | ---: | ---: |
-| Quality (default) | 100% | 4× |
+| Quality | 100% | 4× |
 | Balanced | 67% | 2× |
 | Performance | 50% | 2× |
+
+New profiles on Retina Macs start at 40% with 2× MSAA. Other screens start at Quality. Existing graphics settings are preserved. Use **Camera Shake** to reduce motion or turn it off.
 
 Turn on **Show FPS in match** and move through a busy area to compare. Fine-tune the scale from 40% to 100% in one-point steps or change anti-aliasing separately. At 50%, each dimension is halved, so the 3D view renders one quarter of the pixels. Choices save locally.
 

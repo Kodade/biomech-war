@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.local/bin/godot
-          key: godot-${{ env.GODOT_TAG }}-linux-x86_64-editor
+          key: godot-verified-${{ env.GODOT_TAG }}-linux-x86_64-editor
 
       - name: Install Godot ${{ env.GODOT_TAG }}
         if: steps.cache-godot.outputs.cache-hit != 'true'
@@ -84,6 +84,7 @@ jobs:
           mkdir -p ~/.local/bin "$RUNNER_TEMP/godot-dl"
           curl -fSL -o "$RUNNER_TEMP/godot-dl/godot.zip" \
             "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip"
+          echo "9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  $RUNNER_TEMP/godot-dl/godot.zip" | sha512sum -c -
           unzip -o "$RUNNER_TEMP/godot-dl/godot.zip" -d "$RUNNER_TEMP/godot-dl"
           mv "$RUNNER_TEMP/godot-dl/Godot_v${GODOT_TAG}_linux.x86_64" ~/.local/bin/godot
           chmod +x ~/.local/bin/godot
