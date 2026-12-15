@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.4.5** — Rebuilt character models and directional movement. See [the changelog](CHANGELOG.md) for release details.
+Status: **v0.4.6** — Arena deployment menu and compact match HUD. See [the changelog](CHANGELOG.md) for release details.
 
 ## Key documents
 

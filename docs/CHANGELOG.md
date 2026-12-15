@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-14
+
+### HUD and menus
+
+- Preview all four arenas and your rotating operator in the new deployment menu. Pick a thumbnail or use the Arena selector, then press Deploy. Quick Play goes straight to Sector 7 Ruins.
+- Open Multiplayer for hosting, joining and public servers. Customize returns to mission setup without leaving a lobby.
+- Compact corner panels give you more room to see the arena. Health changes color at 25 HP, and the reserve count is smaller than the current count.
+- Press Esc or Start to see keyboard or controller shortcuts beside the graphics settings. The live scoreboard and results have larger rows, and long ties wrap inside the panel.
+
 ## [0.4.5] - 2026-12-14
 
 ### Characters and animation

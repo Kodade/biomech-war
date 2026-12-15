@@ -19,11 +19,11 @@ CI tests and desktop exports use **Godot 4.7.2**. The project remains compatible
 ### 2. Open and Play
 1. Launch **Godot 4**.
 2. Click **Import** and select `project.godot` in this folder.
-3. Press **F5** to open the start menu. Choose a map and click **DEPLOY** for solo play. For a game with friends, see the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md).
+3. Press **F5** to open the start menu. Pick an arena thumbnail or use the **Arena** dropdown, then click **Deploy** for solo play. **Quick Play** always starts in Sector 7 Ruins. For a game with friends, see the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md).
 
 ### Graphics and frame rate
 
-Open **Settings → Graphics**, or press **Esc** in a match to preview changes against the current scene. The preset changes only 3D resolution and edge smoothing. The HUD stays at window resolution. Lighting, shadows, materials and the bodycam filter are independent of the preset.
+Open **Settings → Graphics**, or press **Esc** in a match to see the current controls and preview changes against the live scene. The preset changes only 3D resolution and edge smoothing. The HUD stays at window resolution. Lighting, shadows, materials and the bodycam filter are independent of the preset.
 
 | Preset | 3D scale | MSAA |
 | --- | ---: | ---: |

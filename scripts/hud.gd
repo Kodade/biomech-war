@@ -42,8 +42,8 @@ const WORLD_MARKER_ENEMY_LOS_RANGE: float = 48.0
 const DIFF_RECRUIT_COLOR: Color = Color(0.28, 0.88, 0.56, 1.0)
 const DIFF_VETERAN_COLOR: Color = BRAND_CYAN
 const DIFF_TERMINATOR_COLOR: Color = BRAND_CRIMSON
-## Bottom-right quick-control hints for Keyboard+Mouse vs. Gamepad.
-const HINT_TEXT_KBM: String = "[1]AR15 [2]MP5 [3]1911 [4]RPG [7]M870 [8]M24 [9]PLASMA\n[G]Frag [Q]Flash [F]Smoke [R]Reload [L]Light [Tab]Scores"
+## Pause reference follows the last active input device.
+const HINT_TEXT_KBM: String = "[1] AR15 [2] MP5 [3] 1911 [4] RPG [7] M870 [8] M24 [9] PLASMA\n[G] FRAG [Q] FLASH [F] SMOKE [R] RELOAD [L] LIGHT [Tab] SCORES"
 const HINT_TEXT_GAMEPAD: String = "[LB/RB] SWAP  [X] RELOAD  [D-UP] LIGHT\n[RT] FIRE  [LT] ADS  [A] JUMP  [B] CROUCH  [START] PAUSE"
 ## Directional damage indicator, tactical radar, and reload bar tuning.
 const DAMAGE_INDICATOR_DURATION: float = 0.85
@@ -67,6 +67,9 @@ var _font_mono: Font = null
 
 var hp_bar: ProgressBar
 var armor_bar: ProgressBar
+var _vitals_panel: PanelContainer
+var _ammo_panel: PanelContainer
+var _reserve_label: Label
 var hp_label: Label
 var armor_label: Label
 var weapon_label: Label
@@ -192,7 +195,7 @@ func _build_bodycam() -> void:
 	_apply_mono_font(_rec_clock)
 	_rec_clock.add_theme_font_size_override("font_size", 12)
 	_rec_clock.add_theme_color_override("font_shadow_color", Color.BLACK)
-	_rec_clock.position = Vector2(20, 188)
+	_rec_clock.position = Vector2(30, 184)
 	_rec_clock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_rec_clock)
 	_set_bodycam(GameConfig.bodycam_filter)
@@ -519,7 +522,7 @@ func _process(delta: float) -> void:
 		_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if second != _last_second:
 		_last_second = second
-		_rec_clock.text = "REC ● 2029-12-13 %s // S7-BODYCAM-04" % Time.get_time_string_from_system()
+		_rec_clock.text = "REC  ●  %s" % Time.get_time_string_from_system()
 
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
@@ -576,6 +579,11 @@ func _process(delta: float) -> void:
 		and not _respawn_panel.visible
 		and not _sniper_scoped
 	)
+	var show_readouts := not _pause_panel.visible and not _end_panel.visible
+	_vitals_panel.visible = show_readouts
+	_ammo_panel.visible = show_readouts
+	score_label.visible = show_readouts
+	_rec_clock.visible = show_readouts and _filter.visible
 	if _crosshair_root != null:
 		_crosshair_root.visible = hud_combat_visible
 
@@ -748,7 +756,9 @@ func _build_ui() -> void:
 	score_label.position = Vector2(20, 14)
 	_apply_mono_font(score_label)
 	score_label.add_theme_font_size_override("font_size", 14)
-	score_label.add_theme_color_override("font_color", BRAND_BLUE)
+	score_label.add_theme_color_override("font_color", Color("e4f3ff"))
+	score_label.add_theme_color_override("font_outline_color", Color("081220ce"))
+	score_label.add_theme_constant_override("outline_size", 4)
 	add_child(score_label)
 	update_score()
 
@@ -800,111 +810,7 @@ func _build_ui() -> void:
 	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(toast_label)
 
-	# Bottom-left HP & Vest Armor panel
-	var vitals_panel := PanelContainer.new()
-	vitals_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	vitals_panel.offset_left = 20
-	vitals_panel.offset_top = -120
-	vitals_panel.offset_right = 286
-	vitals_panel.offset_bottom = -18
-	vitals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vitals_panel.add_theme_stylebox_override(
-		"panel",
-		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.55), 6, 12, 8)
-	)
-	add_child(vitals_panel)
-
-	var vitals_box := VBoxContainer.new()
-	vitals_box.add_theme_constant_override("separation", 4)
-	vitals_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vitals_panel.add_child(vitals_box)
-
-	hp_label = Label.new()
-	hp_label.text = "HP: 100"
-	_apply_mono_font(hp_label)
-	hp_label.add_theme_font_size_override("font_size", 13)
-	hp_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
-	vitals_box.add_child(hp_label)
-
-	hp_bar = ProgressBar.new()
-	hp_bar.max_value = 100
-	hp_bar.value = 100
-	hp_bar.show_percentage = false
-	hp_bar.custom_minimum_size = Vector2(240, 14)
-	hp_bar.add_theme_stylebox_override("background", _make_bar_style(Color(0.05, 0.08, 0.14, 0.95), Color(0.22, 0.34, 0.52, 0.7)))
-	hp_bar.add_theme_stylebox_override("fill", _make_bar_style(Color(0.24, 0.86, 0.62, 0.95), Color(0.24, 0.86, 0.62, 0.95)))
-	vitals_box.add_child(hp_bar)
-
-	armor_label = Label.new()
-	armor_label.text = "VEST ARMOR: 0"
-	_apply_mono_font(armor_label)
-	armor_label.add_theme_font_size_override("font_size", 13)
-	armor_label.add_theme_color_override("font_color", BRAND_BLUE)
-	vitals_box.add_child(armor_label)
-
-	armor_bar = ProgressBar.new()
-	armor_bar.max_value = 100
-	armor_bar.value = 0
-	armor_bar.show_percentage = false
-	armor_bar.custom_minimum_size = Vector2(240, 12)
-	armor_bar.add_theme_stylebox_override("background", _make_bar_style(Color(0.05, 0.08, 0.14, 0.95), Color(0.22, 0.34, 0.52, 0.7)))
-	armor_bar.add_theme_stylebox_override("fill", _make_bar_style(BRAND_CYAN, BRAND_CYAN))
-	vitals_box.add_child(armor_bar)
-
-	# Bottom-right Weapon & Ammo panel
-	var ammo_panel := PanelContainer.new()
-	ammo_panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	ammo_panel.offset_left = -410
-	ammo_panel.offset_top = -152
-	ammo_panel.offset_right = -20
-	ammo_panel.offset_bottom = -18
-	ammo_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ammo_panel.add_theme_stylebox_override(
-		"panel",
-		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.55), 6, 14, 10)
-	)
-	add_child(ammo_panel)
-
-	var ammo_box := VBoxContainer.new()
-	ammo_box.add_theme_constant_override("separation", 3)
-	ammo_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ammo_panel.add_child(ammo_box)
-
-	var weapon_header := HBoxContainer.new()
-	weapon_header.alignment = BoxContainer.ALIGNMENT_END
-	weapon_header.add_theme_constant_override("separation", 12)
-	weapon_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ammo_box.add_child(weapon_header)
-
-	_flashlight_badge = Label.new()
-	_flashlight_badge.text = "[L] LIGHT: ON"
-	_apply_mono_font(_flashlight_badge)
-	_flashlight_badge.add_theme_font_size_override("font_size", 11)
-	_flashlight_badge.add_theme_color_override("font_color", BRAND_CYAN)
-	_flashlight_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	weapon_header.add_child(_flashlight_badge)
-
-	weapon_label = Label.new()
-	weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_apply_display_font(weapon_label)
-	weapon_label.add_theme_font_size_override("font_size", 20)
-	weapon_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
-	weapon_header.add_child(weapon_label)
-
-	ammo_label = Label.new()
-	ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_apply_mono_font(ammo_label)
-	ammo_label.add_theme_font_size_override("font_size", 28)
-	ammo_label.add_theme_color_override("font_color", AMMO_COLOR)
-	ammo_box.add_child(ammo_label)
-
-	_controls_hint_label = Label.new()
-	_controls_hint_label.text = HINT_TEXT_KBM
-	_controls_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_apply_mono_font(_controls_hint_label)
-	_controls_hint_label.add_theme_font_size_override("font_size", 10)
-	_controls_hint_label.add_theme_color_override("font_color", Color(0.62, 0.72, 0.85))
-	ammo_box.add_child(_controls_hint_label)
+	_build_readouts()
 
 	# Milestone 4B overlays (ordered back-to-front)
 	_build_respawn_banner()
@@ -912,6 +818,89 @@ func _build_ui() -> void:
 	_build_scoreboard_overlay()
 	_build_pause_menu()
 	_build_end_of_match_screen()
+
+
+# Anchor the readouts to the full-resolution canvas, independent of 3D scale.
+func _readout_panel(right: bool, width: int) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT if right else Control.PRESET_BOTTOM_LEFT)
+	panel.offset_left = -20 - width if right else 20
+	panel.offset_right = -20 if right else 20 + width
+	panel.offset_top = -94
+	panel.offset_bottom = -20
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var surface := _make_panel_style(Color("081322de"), BRAND_CYAN, 2, 14, 7)
+	surface.set_border_width_all(0)
+	if right:
+		surface.border_width_right = 3
+	else:
+		surface.border_width_left = 3
+	panel.add_theme_stylebox_override("panel", surface)
+	add_child(panel)
+	return panel
+
+
+func _readout_label(parent: Control, pixels: int, color: Color, mono := false) -> Label:
+	var label := Label.new()
+	if mono:
+		_apply_mono_font(label)
+	else:
+		_apply_display_font(label)
+	label.add_theme_font_size_override("font_size", pixels)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(label)
+	return label
+
+
+func _build_readouts() -> void:
+	_vitals_panel = _readout_panel(false, 272)
+	var vitals := HBoxContainer.new()
+	vitals.add_theme_constant_override("separation", 18)
+	_vitals_panel.add_child(vitals)
+	for health in [true, false]:
+		var column := VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.alignment = BoxContainer.ALIGNMENT_CENTER
+		column.add_theme_constant_override("separation", 2)
+		vitals.add_child(column)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		column.add_child(row)
+		var caption := _readout_label(row, 13, Color("c3d6e9"))
+		caption.text = "HP" if health else "ARMOR"
+		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var value := _readout_label(row, 26, Color.WHITE, true)
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.custom_minimum_size.y = 6
+		bar.add_theme_stylebox_override("background", _make_bar_style(Color("304158"), Color("304158")))
+		bar.add_theme_stylebox_override("fill", _make_bar_style(BRAND_CYAN, BRAND_CYAN))
+		column.add_child(bar)
+		if health:
+			hp_bar = bar
+			hp_label = value
+		else:
+			armor_bar = bar
+			armor_label = value
+	update_vitals(100, 0)
+
+	_ammo_panel = _readout_panel(true, 288)
+	var ammo := VBoxContainer.new()
+	ammo.alignment = BoxContainer.ALIGNMENT_CENTER
+	ammo.add_theme_constant_override("separation", 0)
+	_ammo_panel.add_child(ammo)
+	var header := HBoxContainer.new()
+	ammo.add_child(header)
+	_flashlight_badge = _readout_label(header, 12, BRAND_CYAN, true)
+	_flashlight_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	weapon_label = _readout_label(header, 16, Color.WHITE)
+	var counter := HBoxContainer.new()
+	counter.alignment = BoxContainer.ALIGNMENT_END
+	counter.add_theme_constant_override("separation", 10)
+	ammo.add_child(counter)
+	ammo_label = _readout_label(counter, 26, AMMO_COLOR, true)
+	_reserve_label = _readout_label(counter, 18, Color("c3d6e9"), true)
 
 
 ## Full-screen M24 optic: dark outer frame around a clear circular lens, thin black duplex
@@ -1612,6 +1601,13 @@ func _make_bar_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
 	return sb
 
 
+func _match_style() -> StyleBoxFlat:
+	var style := _make_panel_style(Color("081322de"), Color("799aba"), 2, 14, 6)
+	style.set_border_width_all(0)
+	style.border_width_bottom = 2
+	return style
+
+
 func _build_match_bar() -> void:
 	var tdm_active: bool = _is_tdm()
 	var coop_active: bool = _is_coop()
@@ -1620,21 +1616,18 @@ func _build_match_bar() -> void:
 	var show_solo_diff: bool = not _is_multiplayer() or bool(GameConfig.get("include_bots_in_mp"))
 	_ffa_match_bar = PanelContainer.new()
 	_ffa_match_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_ffa_match_bar.offset_left = -225 if show_solo_diff else -165
-	_ffa_match_bar.offset_right = 225 if show_solo_diff else 165
+	_ffa_match_bar.offset_left = -192 if show_solo_diff else -165
+	_ffa_match_bar.offset_right = 192 if show_solo_diff else 165
 	_ffa_match_bar.offset_top = 10
 	_ffa_match_bar.offset_bottom = 52
 	_ffa_match_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ffa_match_bar.visible = not tdm_active and not coop_active
-	_ffa_match_bar.add_theme_stylebox_override(
-		"panel",
-		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.80), 6, 12, 6)
-	)
+	_ffa_match_bar.add_theme_stylebox_override("panel", _match_style())
 	add_child(_ffa_match_bar)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 18)
+	row.add_theme_constant_override("separation", 12)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ffa_match_bar.add_child(row)
 
@@ -1654,7 +1647,7 @@ func _build_match_bar() -> void:
 	row.add_child(divider)
 
 	_match_kills_label = Label.new()
-	_match_kills_label.text = "KILLS: 0 / %d" % _kill_limit
+	_match_kills_label.text = "KILLS  0 / %d" % _kill_limit
 	_apply_mono_font(_match_kills_label)
 	_match_kills_label.add_theme_font_size_override("font_size", 17)
 	_match_kills_label.add_theme_color_override("font_color", BRAND_CYAN)
@@ -1680,10 +1673,7 @@ func _build_match_bar() -> void:
 	_tdm_match_bar.offset_bottom = 66
 	_tdm_match_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tdm_match_bar.visible = tdm_active and not coop_active
-	_tdm_match_bar.add_theme_stylebox_override(
-		"panel",
-		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.85), 8, 16, 6)
-	)
+	_tdm_match_bar.add_theme_stylebox_override("panel", _match_style())
 	add_child(_tdm_match_bar)
 
 	var tdm_vbox := VBoxContainer.new()
@@ -1784,10 +1774,7 @@ func _build_coop_wave_hud(coop_active: bool) -> void:
 	_coop_wave_bar.offset_bottom = 58
 	_coop_wave_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_coop_wave_bar.visible = coop_active
-	_coop_wave_bar.add_theme_stylebox_override(
-		"panel",
-		_make_panel_style(BRAND_VOID, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.85), 8, 18, 8)
-	)
+	_coop_wave_bar.add_theme_stylebox_override("panel", _match_style())
 	add_child(_coop_wave_bar)
 
 	var coop_vbox := VBoxContainer.new()
@@ -2186,15 +2173,15 @@ func _build_scoreboard_overlay() -> void:
 	var tdm_active: bool = _is_tdm()
 	_scoreboard_panel = PanelContainer.new()
 	_scoreboard_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_scoreboard_panel.offset_left = -300 if tdm_active else -280
-	_scoreboard_panel.offset_right = 300 if tdm_active else 280
+	_scoreboard_panel.offset_left = -330
+	_scoreboard_panel.offset_right = 330
 	_scoreboard_panel.offset_top = -255 if tdm_active else -200
 	_scoreboard_panel.offset_bottom = 255 if tdm_active else 200
 	_scoreboard_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_scoreboard_panel.visible = false
 	_scoreboard_panel.add_theme_stylebox_override(
 		"panel",
-		_make_panel_style(BRAND_PANEL, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.88), 8, 20, 16)
+		_make_panel_style(Color("0c1727f7"), Color("546b83"), 6, 20, 16)
 	)
 	add_child(_scoreboard_panel)
 
@@ -2252,6 +2239,26 @@ func _build_pause_menu() -> void:
 	_pause_backdrop.visible = false
 	add_child(_pause_backdrop)
 
+	# Keep the arena visible while tuning render scale. Give the full control
+	# legend a quiet background away from the graphics controls.
+	var reference := PanelContainer.new()
+	reference.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	reference.offset_left = 28
+	reference.offset_top = -144
+	reference.offset_right = 728
+	reference.offset_bottom = -32
+	reference.add_theme_stylebox_override("panel", _make_panel_style(BRAND_VOID, Color("445c73"), 5, 22, 12))
+	_pause_backdrop.add_child(reference)
+	var legend := VBoxContainer.new()
+	legend.alignment = BoxContainer.ALIGNMENT_CENTER
+	legend.add_theme_constant_override("separation", 7)
+	reference.add_child(legend)
+	var heading := _readout_label(legend, 17, BRAND_CYAN)
+	heading.text = "CONTROLS"
+	_controls_hint_label = _readout_label(legend, 15, Color("deebfa"), true)
+	_controls_hint_label.text = HINT_TEXT_KBM
+	_controls_hint_label.add_theme_constant_override("line_spacing", 5)
+
 	_pause_panel = PanelContainer.new()
 	_pause_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_pause_panel.offset_left = -468
@@ -2261,7 +2268,7 @@ func _build_pause_menu() -> void:
 	_pause_panel.visible = false
 	_pause_panel.add_theme_stylebox_override(
 		"panel",
-		_make_panel_style(BRAND_PANEL, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.92), 10, 26, 22)
+		_make_panel_style(Color("0c1727f7"), Color("546b83"), 6, 26, 22)
 	)
 	add_child(_pause_panel)
 
@@ -2271,7 +2278,7 @@ func _build_pause_menu() -> void:
 	_pause_panel.add_child(box)
 
 	var title := Label.new()
-	title.text = "MATCH PAUSED"
+	title.text = "MATCH MENU" if _is_multiplayer() else "MATCH PAUSED"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_display_font(title)
 	title.add_theme_font_size_override("font_size", 24)
@@ -2279,7 +2286,7 @@ func _build_pause_menu() -> void:
 	box.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "%s  |  PRESS ESC TO RESUME" % MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
+	subtitle.text = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_mono_font(subtitle)
 	subtitle.add_theme_font_size_override("font_size", 12)
@@ -2287,6 +2294,8 @@ func _build_pause_menu() -> void:
 	box.add_child(subtitle)
 
 	box.add_child(HSeparator.new())
+	var graphics_title := _readout_label(box, 16, BRAND_CYAN)
+	graphics_title.text = "GRAPHICS"
 	var graphics := preload("res://scripts/graphics_panel.gd").new()
 	graphics.name = "GraphicsPanel"
 	box.add_child(graphics)
@@ -2326,14 +2335,14 @@ func _build_end_of_match_screen() -> void:
 	_end_panel = PanelContainer.new()
 	_end_panel.set_anchors_preset(Control.PRESET_CENTER)
 	var end_tdm: bool = _is_tdm()
-	_end_panel.offset_left = -330 if end_tdm else -310
-	_end_panel.offset_right = 330 if end_tdm else 310
+	_end_panel.offset_left = -345
+	_end_panel.offset_right = 345
 	_end_panel.offset_top = -290
 	_end_panel.offset_bottom = 290
 	_end_panel.visible = false
 	_end_panel.add_theme_stylebox_override(
 		"panel",
-		_make_panel_style(BRAND_PANEL, Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.95), 10, 26, 20)
+		_make_panel_style(Color("0c1727f7"), Color("546b83"), 6, 26, 20)
 	)
 	add_child(_end_panel)
 
@@ -2350,6 +2359,7 @@ func _build_end_of_match_screen() -> void:
 	box.add_child(_end_title_label)
 
 	_end_winner_label = Label.new()
+	_end_winner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_end_winner_label.text = "WINNER: YOU"
 	_end_winner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_mono_font(_end_winner_label)
@@ -2509,7 +2519,10 @@ func _make_scoreboard_row_panel(rank: int, entry: Dictionary, local_name: String
 	else:
 		bg = Color(0.08, 0.12, 0.18, 0.55)
 		border = Color(0.18, 0.26, 0.36, 0.35)
-	row_panel.add_theme_stylebox_override("panel", _make_panel_style(bg, border, 4, 8, 4))
+	var stripe := _make_panel_style(bg, border, 1, 8, 5)
+	stripe.set_border_width_all(0)
+	stripe.border_width_left = 3
+	row_panel.add_theme_stylebox_override("panel", stripe)
 
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2517,12 +2530,13 @@ func _make_scoreboard_row_panel(rank: int, entry: Dictionary, local_name: String
 	row_panel.add_child(row)
 
 	var text_color: Color = Color(0.55, 0.96, 1.0) if is_player else Color(0.88, 0.92, 0.98)
-	row.add_child(_make_col_label("#%d" % rank, 64, HORIZONTAL_ALIGNMENT_CENTER, text_color, 14))
-	var name_lbl := _make_col_label(combatant_name, 220, HORIZONTAL_ALIGNMENT_LEFT, text_color, 14)
+	row.add_child(_make_col_label("#%d" % rank, 64, HORIZONTAL_ALIGNMENT_CENTER, text_color, 16))
+	var name_lbl := _make_col_label(combatant_name, 220, HORIZONTAL_ALIGNMENT_LEFT, text_color, 16)
+	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_lbl)
-	row.add_child(_make_col_label(str(kills), 80, HORIZONTAL_ALIGNMENT_RIGHT, text_color, 14))
-	row.add_child(_make_col_label(str(deaths), 80, HORIZONTAL_ALIGNMENT_RIGHT, text_color, 14))
+	row.add_child(_make_col_label(str(kills), 80, HORIZONTAL_ALIGNMENT_RIGHT, text_color, 16))
+	row.add_child(_make_col_label(str(deaths), 80, HORIZONTAL_ALIGNMENT_RIGHT, text_color, 16))
 	return row_panel
 
 
@@ -2568,7 +2582,7 @@ func _make_tactical_button(label_text: String, base_color: Color) -> Button:
 	btn.text = label_text
 	btn.custom_minimum_size = Vector2(0, 44)
 	_apply_display_font(btn)
-	btn.add_theme_font_size_override("font_size", 16)
+	btn.add_theme_font_size_override("font_size", 18)
 	btn.add_theme_color_override("font_color", Color(0.94, 0.97, 1.0))
 	btn.add_theme_stylebox_override(
 		"normal",
@@ -2645,7 +2659,7 @@ func update_match_timer(time_left: float) -> void:
 func update_match_progress(kills: int, kill_limit: int) -> void:
 	_kill_limit = kill_limit
 	if _match_kills_label != null:
-		_match_kills_label.text = "KILLS: %d / %d" % [kills, kill_limit]
+		_match_kills_label.text = "KILLS  %d / %d" % [kills, kill_limit]
 
 
 func show_respawn_banner(killer_name: String, seconds_left: float) -> void:
@@ -2814,12 +2828,18 @@ func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[
 func update_vitals(hp: float, armor: float) -> void:
 	hp_bar.value = hp
 	armor_bar.value = armor
-	hp_label.text = "HP: %d" % int(ceil(hp))
-	armor_label.text = "VEST ARMOR: %d" % int(ceil(armor))
+	hp_label.text = str(ceili(hp))
+	armor_label.text = str(ceili(armor))
+	var tint := Color("ff6e60") if hp <= 25 else Color("49e4ad")
+	var fill := hp_bar.get_theme_stylebox("fill") as StyleBoxFlat
+	fill.bg_color = tint
+	fill.border_color = tint
+	hp_label.add_theme_color_override("font_color", tint)
 
 
 func update_weapon(weapon_name: String, mag: int, reserve: int, is_reloading: bool) -> void:
 	weapon_label.text = weapon_name
+	_reserve_label.visible = not is_reloading and weapon_name != "PHASE-40 PLASMA"
 	if weapon_name == "PHASE-40 PLASMA":
 		# Plasma contract (weapon_manager.gd): mag = heat %, is_reloading = overheated.
 		if is_reloading:
@@ -2834,14 +2854,13 @@ func update_weapon(weapon_name: String, mag: int, reserve: int, is_reloading: bo
 	if is_reloading:
 		ammo_label.text = "RELOADING..."
 	else:
-		ammo_label.text = "%d / %d" % [mag, reserve]
+		ammo_label.text = str(mag)
+		_reserve_label.text = "/ %d" % reserve
 
 
 func update_score() -> void:
 	var map_title: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
-	score_label.text = map_title if _is_coop() else "%s  //  %s · %s" % [
-		map_title, GameConfig.character_gender, GameConfig.character_skin.get_slice(" ", 0)
-	]
+	score_label.text = map_title
 
 
 func show_toast(msg: String, duration: float = 2.5) -> void:
