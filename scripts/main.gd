@@ -659,6 +659,7 @@ func _refresh_map_info() -> void:
 func _on_map_selected(index: int) -> void:
 	if index < 0 or index >= MapRegistryScript.MAPS.size():
 		return
+	AudioManager.play_menu_cue()
 	var entry: Dictionary = MapRegistryScript.MAPS[index]
 	var map_id: String = str(entry.get("id", MapRegistryScript.DEFAULT_MAP_ID))
 	NetworkManager.set_selected_map(map_id)
@@ -672,6 +673,7 @@ func _on_map_selected(index: int) -> void:
 func _on_mode_selected(index: int) -> void:
 	if index < 0 or index >= MODE_IDS.size():
 		return
+	AudioManager.play_menu_cue()
 	NetworkManager.set_game_mode(MODE_IDS[index])
 	_refresh_map_info()
 	_refresh_lobby()
@@ -682,6 +684,7 @@ func _on_mode_selected(index: int) -> void:
 func _on_team_selected(index: int) -> void:
 	if index < 0 or index >= TEAM_IDS.size():
 		return
+	AudioManager.play_menu_cue()
 	NetworkManager.set_local_team(TEAM_IDS[index])
 	_refresh_lobby()
 	_save_profile_now()
@@ -698,6 +701,7 @@ func _on_friendly_fire_toggled(pressed: bool) -> void:
 func _on_difficulty_selected(index: int) -> void:
 	if index < 0 or index >= DIFFICULTY_IDS.size():
 		return
+	AudioManager.play_menu_cue()
 	NetworkManager.set_bot_difficulty(DIFFICULTY_IDS[index])
 	_refresh_lobby()
 	_save_profile_now()
@@ -766,6 +770,7 @@ func _refresh_mode_widgets() -> void:
 
 
 func _on_loadout_changed() -> void:
+	AudioManager.play_menu_cue()
 	_refresh_summary()
 	_apply_selections_to_config()
 	# In a lobby, everyone's roster should show our new Man/Woman / Skin / Primary.
@@ -792,6 +797,7 @@ func _show_online(active: bool) -> void:
 
 
 func _on_quick_multiplayer_pressed() -> void:
+	AudioManager.play_menu_cue()
 	_show_online(true)
 	if _mp_scroll != null:
 		_mp_scroll.scroll_vertical = 0
@@ -812,6 +818,7 @@ func _on_quick_multiplayer_pressed() -> void:
 
 ## v0.2.3: Scrolls to and focuses the loadout / mode / map customization selectors.
 func _on_quick_customize_pressed() -> void:
+	AudioManager.play_menu_cue()
 	_show_online(false)
 	if _menu_scroll != null:
 		_menu_scroll.scroll_vertical = 0
@@ -877,6 +884,7 @@ func _confirm_leave_lobby_for_solo(action_key: String, action_label: String) -> 
 
 ## Shared solo launch: remember the map for CONTINUE LAST DEPLOY, save, load the arena.
 func _deploy_solo(map_id: String) -> void:
+	AudioManager.play_menu_cue(true)
 	_cancel_pending_room_lookup()
 	ProfileManager.last_map_id = map_id
 	_save_profile_now()
@@ -1276,6 +1284,7 @@ func _on_start_pressed() -> void:
 	if not NetworkManager.is_host():
 		return
 	_apply_selections_to_config()
+	AudioManager.play_menu_cue(true)
 	NetworkManager.start_multiplayer_match()
 
 
@@ -1912,6 +1921,7 @@ func _add_setting_slider(parent: VBoxContainer, label_text: String, value_label:
 
 
 func _open_settings() -> void:
+	AudioManager.play_menu_cue()
 	# Sync widgets from GameConfig without firing their change handlers.
 	_sens_slider.set_value_no_signal(GameConfig.mouse_sensitivity)
 	_volume_slider.set_value_no_signal(roundf(GameConfig.master_volume * 100.0))
@@ -1928,6 +1938,7 @@ func _open_settings() -> void:
 
 
 func _close_settings() -> void:
+	AudioManager.play_menu_cue()
 	_settings_overlay.visible = false
 	_save_profile_now()
 	if _settings_btn != null and _settings_btn.is_visible_in_tree():

@@ -71,13 +71,8 @@ const ARENA_ACOUSTICS: Dictionary = {
 	"bio_vault": {"wet": 0.17, "room_size": 0.62, "damping": 0.3},        # hard concrete corridors
 }
 const DEFAULT_ARENA_ID: String = "sector7_ruins"
-const ACOUSTICS_FADE_SEC: float = 1.2
-
-## Ambient bed playback level and fades (the Ambience bus adds its own -6 dB).
-const AMBIENCE_VOLUME_DB: float = -10.0
-const AMBIENCE_SILENT_DB: float = -60.0
-const AMBIENCE_FADE_IN_SEC: float = 2.5
-const AMBIENCE_FADE_OUT_SEC: float = 0.9
+const Soundscape := preload("res://scripts/arena_soundscape.gd")
+const DETAIL_BUS := {"strap": &"Foley", "settle": &"Foley", "select": &"UI", "engage": &"UI"}
 
 ## Which mixer bus each clip plays on (from default_bus_layout.tres). Clips not
 ## listed use "SFX". Missing buses fall back to SFX, then Master.
@@ -130,8 +125,7 @@ var _last_variant: Dictionary = {}
 ## Arena ambience & acoustics state.
 var _ambience_player: AudioStreamPlayer = null
 var _ambience_map_id: String = ""
-var _ambience_tween: Tween = null
-var _acoustics_tween: Tween = null
+var _soundscape: Soundscape
 var _arena_acoustics_id: String = ""
 
 var _pool_2d: Array[AudioStreamPlayer] = []
@@ -166,6 +160,9 @@ func _ready() -> void:
 
 	_build_player_pools()
 	_build_ambience_player()
+	_soundscape = Soundscape.new()
+	add_child(_soundscape)
+	_soundscape.set_process(false)
 	if should_skip_clip_synthesis():
 		# Dedicated hosts have no speakers: start instantly instead of rendering
 		# every effect. Playback calls quietly do nothing until ensure_clips_built().
@@ -173,6 +170,24 @@ func _ready() -> void:
 		print("AudioManager: headless/dedicated server — skipped clip loading & synthesis")
 	else:
 		ensure_clips_built()
+
+
+func _exit_tree() -> void:
+	# The children have stopped, but the mixer still owns the previous block.
+	# Allow it to release Ogg playback on final desktop shutdown only. No wait
+	# on arena changes, silent servers or unused test instances.
+	if should_skip_clip_synthesis() or not _clips_built:
+		return
+	var used := false
+	for voice in get_children() + _soundscape.get_children():
+		if (voice is AudioStreamPlayer or voice is AudioStreamPlayer3D) and voice.stream != null:
+			voice.stop()
+			voice.stream = null
+			used = true
+	if not used:
+		return
+	var block := AudioServer.get_time_since_last_mix() + AudioServer.get_time_to_next_mix()
+	OS.delay_msec(clampi(ceili(block * 2000.0), 20, 200))
 
 
 ## True when this process cannot (or should not) play audio: the headless display
@@ -194,6 +209,7 @@ func ensure_clips_built() -> void:
 	var start_ms: int = Time.get_ticks_msec()
 	if use_studio_pack:
 		_load_studio_clips()
+		_load_detail_clips()
 	_build_all_clips()
 	print("AudioManager: %d studio clips + %d synthesized fallback clips in %d ms" % [
 		_studio_clip_count, _synth_clip_count, Time.get_ticks_msec() - start_ms])
@@ -235,6 +251,23 @@ func _load_studio_clips() -> void:
 			_studio_clip_count += 1
 
 
+## Optional accents sit over the existing surface sounds. The procedural
+## fallback pack and dedicated hosts need no additional assets.
+func _load_detail_clips() -> void:
+	for family: String in DETAIL_BUS:
+		var variants: Array[AudioStream] = []
+		for i in (3 if family == "strap" else 1):
+			var stem := "strap_%d" % i if family == "strap" else family
+			var path := Soundscape.DETAIL_PATH % stem
+			if ResourceLoader.exists(path):
+				var stream := load(path) as AudioStream
+				if stream != null:
+					variants.append(stream)
+		if not variants.is_empty():
+			_clips[family] = variants
+			_studio_clip_count += 1
+
+
 ## Synthesizes `count` procedural variants of `clip_name` unless the studio pack
 ## already supplied it. `builder` returns one AudioStreamWAV per call.
 func _synth_clip(clip_name: String, builder: Callable, count: int) -> void:
@@ -249,7 +282,7 @@ func _synth_clip(clip_name: String, builder: Callable, count: int) -> void:
 
 ## Mixer bus for `clip_name`, falling back to SFX / Master if the layout lacks it.
 func get_clip_bus(clip_name: String) -> StringName:
-	var wanted: StringName = CLIP_BUS.get(clip_name, _bus)
+	var wanted: StringName = CLIP_BUS.get(clip_name, DETAIL_BUS.get(clip_name, _bus))
 	if AudioServer.get_bus_index(wanted) != -1:
 		return wanted
 	return _bus
@@ -270,12 +303,24 @@ func set_arena_acoustics(map_id: String) -> void:
 	if reverb != null:
 		reverb.room_size = float(preset["room_size"])
 		reverb.damping = float(preset["damping"])
-		if _acoustics_tween != null and _acoustics_tween.is_valid():
-			_acoustics_tween.kill()
-		_acoustics_tween = create_tween()
-		_acoustics_tween.tween_property(reverb, "wet", float(preset["wet"]), ACOUSTICS_FADE_SEC) \
-				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_start_ambience(id)
+	if should_skip_clip_synthesis():
+		return
+	if not use_studio_pack or not ResourceLoader.exists(AMBIENCE_PATH % id):
+		stop_arena_ambience()
+		if reverb != null:
+			reverb.wet = preset.wet
+		return
+	if id == _ambience_map_id and _ambience_player.playing:
+		return
+	var stream := load(AMBIENCE_PATH % id) as AudioStream
+	if stream == null:
+		stop_arena_ambience()
+		return
+	_ambience_map_id = id
+	_ambience_player.stream = stream
+	_ambience_player.volume_db = Soundscape.SILENCE
+	_ambience_player.play()
+	_soundscape.start(id, _ambience_player, reverb, preset.wet)
 
 
 ## Arena id whose acoustics are active ("" before the first arena loads).
@@ -300,49 +345,14 @@ func stop_arena_ambience(only_map_id: String = "") -> void:
 	if only_map_id != "" and only_map_id != _ambience_map_id:
 		return
 	_ambience_map_id = ""
-	if _ambience_player == null or not _ambience_player.playing:
-		return
-	_kill_ambience_tween()
-	_ambience_tween = create_tween()
-	_ambience_tween.tween_property(_ambience_player, "volume_db", AMBIENCE_SILENT_DB, AMBIENCE_FADE_OUT_SEC)
-	_ambience_tween.tween_callback(_ambience_player.stop)
-
-
-func _start_ambience(map_id: String) -> void:
-	if _ambience_player == null or should_skip_clip_synthesis():
-		return  # Dedicated / headless hosts stay silent.
-	if map_id == _ambience_map_id and _ambience_player.playing:
-		return
-	var path: String = AMBIENCE_PATH % map_id
-	if not use_studio_pack or not ResourceLoader.exists(path):
-		_ambience_map_id = ""
-		return
-	var stream := load(path) as AudioStream
-	if stream == null:
-		return
-	if stream is AudioStreamOggVorbis:
-		(stream as AudioStreamOggVorbis).loop = true
-	_ambience_map_id = map_id
-	_kill_ambience_tween()
-	_ambience_player.stream = stream
-	_ambience_player.volume_db = AMBIENCE_SILENT_DB
-	_ambience_player.play()
-	_ambience_tween = create_tween()
-	_ambience_tween.tween_property(_ambience_player, "volume_db", AMBIENCE_VOLUME_DB, AMBIENCE_FADE_IN_SEC) \
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-
-
-func _kill_ambience_tween() -> void:
-	if _ambience_tween != null and _ambience_tween.is_valid():
-		_ambience_tween.kill()
-	_ambience_tween = null
+	_soundscape.fade_out()
 
 
 func _build_ambience_player() -> void:
 	_ambience_player = AudioStreamPlayer.new()
 	_ambience_player.name = "AmbienceBed"
 	_ambience_player.bus = &"Ambience" if AudioServer.get_bus_index(&"Ambience") != -1 else _bus
-	_ambience_player.volume_db = AMBIENCE_SILENT_DB
+	_ambience_player.volume_db = Soundscape.SILENCE
 	add_child(_ambience_player)
 
 
@@ -588,15 +598,29 @@ func play_armor_hit_3d(world_pos: Vector3, broke: bool = false) -> void:
 
 ## First-person footstep on `surface` ("concrete", "metal", "rubble").
 ## Sprinting steps are a bit louder and snappier.
-func play_footstep(sprinting: bool = false, surface: String = DEFAULT_SURFACE) -> void:
+func play_footstep(sprinting: bool = false, surface: String = DEFAULT_SURFACE, crouched := false) -> void:
 	var clip_name: String = _surface_clip(surface)
-	var vol: float = -8.0 if sprinting else -12.0
+	var vol: float = -8.0 if sprinting else (-17.0 if crouched else -12.0)
 	if clip_name == "footstep_metal":
 		vol += 0.5
 	if sprinting:
 		_play_2d(clip_name, vol, 1.08 + _play_rng.randf_range(-0.05, 0.05))
 	else:
 		_play_2d(clip_name, vol, _jitter(0.06))
+	# Clothing brushes the harness just after contact. Its onset is baked into
+	# each variation so it cannot fire late on a pause or scene change.
+	if not crouched:
+		_play_2d("strap", -16.0 if sprinting else -23.0, _jitter(0.08))
+
+
+func play_landing(surface: String, fall_speed: float) -> void:
+	var weight := smoothstep(3.0, 11.0, fall_speed)
+	_play_2d(_surface_clip(surface), lerpf(-13.0, -6.0, weight), 0.88)
+	_play_2d("settle", lerpf(-16.0, -6.0, weight), lerpf(1.12, 0.87, weight))
+
+
+func play_menu_cue(deploy := false) -> void:
+	_play_2d("engage" if deploy else "select", -14.0 if deploy else -19.0, 1.0)
 
 
 ## Human footstep clip for a surface name (aliases like "grate"/"gravel" accepted).
@@ -801,6 +825,8 @@ func _pick_clip(clip_name: String) -> AudioStream:
 		return null  # Dedicated/headless: synthesis was skipped on purpose; stay silent.
 	var variants: Array = _clips.get(clip_name, [])
 	if variants.is_empty():
+		if DETAIL_BUS.has(clip_name):
+			return null
 		push_warning("AudioManager: unknown clip '%s'" % clip_name)
 		return null
 	var idx: int = pick_variant_index(variants.size(), int(_last_variant.get(clip_name, -1)), _play_rng)

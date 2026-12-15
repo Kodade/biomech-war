@@ -33,6 +33,12 @@ Open **Settings → Graphics**, or press **Esc** in a match to see the current c
 
 Turn on **Show FPS in match** and move through a busy area to compare. Fine-tune the scale from 40% to 100% in one-point steps or change anti-aliasing separately. At 50%, each dimension is halved, so the 3D view renders one quarter of the pixels. Choices save locally.
 
+### Sound
+
+Try stereo headphones in Bio-Vault. Walk past a server rack, turn around and follow the change in fan noise. On Deadlock Bridge, compare the burning convoy on the roadway with the sound of the river below. The active camera controls the mix, even at reduced render scale.
+
+The game includes the finished audio files. To learn how the nine positional loops and six short cues are made, see [the offline generator](assets/audio/tools/generate_detail.py) and [the arena placements](scripts/arena_soundscape.gd). Dedicated servers skip playback.
+
 ## Controls (Milestone 1 Starter)
 
 | Action | Input |
