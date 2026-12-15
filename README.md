@@ -6,15 +6,15 @@
 
 A gritty, Terminator-inspired biomechanical first-person shooter built in **Godot 4** as a hands-on project to learn game development and AI-assisted coding.
 
-## Quick Start
+## Play the desktop game
+
+[Download the latest release](https://github.com/Kodade/biomech-war/releases/latest) and follow the [installation guide](docs/DESKTOP_APPS.md). Choose the signed DMG on macOS, the ZIP on Windows or the tar.gz on Linux. Players do not need Godot.
+
+## Run from source
 
 ### 1. Install Godot 4.7.2
 
-CI tests and desktop exports use **Godot 4.7.2**. The project remains compatible with Godot 4.3+.
-
-- **Arch / Omarchy Linux:** `sudo pacman -S godot` (or download the official binary from [godotengine.org](https://godotengine.org/download))
-- **macOS:** `brew install --cask godot`
-- **Windows:** `winget install GodotEngine.GodotEngine` or download from [godotengine.org](https://godotengine.org/download)
+Use the [standard Godot 4.7.2 editor](https://github.com/godotengine/godot/releases/tag/4.7.2-stable) to match CI and desktop exports. Package managers may supply a different version.
 
 ### 2. Open and Play
 1. Launch **Godot 4**.
@@ -39,7 +39,7 @@ Try stereo headphones in Bio-Vault. Walk past a server rack, turn around and fol
 
 The game includes the finished audio files. To learn how the nine positional loops and six short cues are made, see [the offline generator](assets/audio/tools/generate_detail.py) and [the arena placements](scripts/arena_soundscape.gd). Dedicated servers skip playback.
 
-## Controls (Milestone 1 Starter)
+## Controls
 
 | Action | Input |
 | :--- | :--- |

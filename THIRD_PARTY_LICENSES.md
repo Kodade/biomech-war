@@ -1,4 +1,12 @@
-# Third-party assets
+# Third-party notices
+
+## Godot Engine
+
+Desktop builds use [Godot 4.7.2](https://github.com/godotengine/godot/tree/4.7.2-stable).
+`Godot-LICENSE.txt` contains the MIT license and `Godot-COPYRIGHT.txt` contains
+the engine's third-party notices. Both are copied from the matching engine
+tag into `licenses/` in [the game source](https://github.com/Kodade/biomech-war)
+and shipped in `LICENSES/` alongside `SOURCE.txt`, which links to the build commit.
 
 ## Arena materials
 

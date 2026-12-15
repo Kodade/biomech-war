@@ -1,30 +1,39 @@
 #!/usr/bin/env bash
-# Signs BioMech War.app with your Apple Developer ID, packages a signed .dmg,
-# optionally notarizes + staples it, and uploads it to the GitHub Release.
-#
-# Usage (run on your MacBook where your Developer ID keychain is unlocked):
-#   ./scripts/sign_macos_dmg.sh v0.1.6
-#   NOTARY_PROFILE=other-profile ./scripts/sign_macos_dmg.sh v0.1.6
-#   NOTARY_PROFILE="" ./scripts/sign_macos_dmg.sh v0.1.6   # skip notarization
+# CI and manual recovery both sign the same verified Actions artifact.
 set -euo pipefail
 
-TAG="${1:-v0.1.6}"
-REPO="${GITHUB_REPO:-Kodade/biomech-war}"
+TAG="${1:?Usage: sign_macos_dmg.sh TAG ARTIFACT_DIRECTORY MANIFEST_SHA256}"
+DIST="${2:?Missing artifact directory}"
+MANIFEST_SHA="${3:?Missing checksum manifest digest from the export job}"
+[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ && "$MANIFEST_SHA" =~ ^[0-9a-f]{64}$ ]] || exit 1
+REPO="${GITHUB_REPOSITORY:-${GITHUB_REPO:-Kodade/biomech-war}}"
 IDENTITY="${APPLE_SIGN_IDENTITY:-Developer ID Application: Keith Bloemendaal (7J7BA9AK78)}"
-NOTARY_PROFILE="${NOTARY_PROFILE-kodade-notarize}"
 WORK_DIR="$(mktemp -d /tmp/biomech-sign.XXXXXX)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-echo "==> Downloading BioMechWar-macOS.zip from $REPO ($TAG)..."
+(
+  cd "$DIST"
+  echo "$MANIFEST_SHA  checksums.sha256" | shasum -a 256 --check
+  shasum -a 256 --check checksums.sha256
+)
 mkdir -p "$WORK_DIR/unzipped" "$WORK_DIR/dmg_root"
-gh release download "$TAG" -R "$REPO" -p "BioMechWar-macOS.zip" -D "$WORK_DIR"
-unzip -q "$WORK_DIR/BioMechWar-macOS.zip" -d "$WORK_DIR/unzipped"
+unzip -q "$DIST/BioMechWar-macOS.zip" -d "$WORK_DIR/unzipped"
+apps=("$WORK_DIR/unzipped"/*.app)
+[[ ${#apps[@]} == 1 ]] || exit 1
+APP_PATH="${apps[0]}"
+sha="$(gh api "repos/$REPO/commits/refs/tags/$TAG" --jq .sha)"
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+grep -Fx "BioMech War source: https://github.com/Kodade/biomech-war/tree/$sha" "$APP_PATH/Contents/Resources/LICENSES/SOURCE.txt"
 
-APP_PATH="$(find "$WORK_DIR/unzipped" -maxdepth 2 -name "*.app" | head -n 1)"
-if [ -z "$APP_PATH" ]; then
-  echo "ERROR: Could not find .app bundle inside BioMechWar-macOS.zip" >&2
-  exit 1
-fi
+notarize() {
+  local auth=(--keychain-profile "${NOTARY_PROFILE:-kodade-notarize}")
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    auth=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_NOTARY_PASSWORD")
+  fi
+  xcrun notarytool submit "$1" "${auth[@]}" --wait
+  xcrun stapler staple "$2"
+  xcrun stapler validate "$2"
+}
 
 cat > "$WORK_DIR/entitlements.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -47,6 +56,10 @@ codesign --deep --force --options runtime --timestamp \
   --sign "$IDENTITY" "$APP_PATH"
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 
+ditto -c -k --keepParent "$APP_PATH" "$WORK_DIR/app.zip"
+notarize "$WORK_DIR/app.zip" "$APP_PATH"
+spctl -a -vv -t execute "$APP_PATH"
+
 echo "==> Creating DMG..."
 cp -R "$APP_PATH" "$WORK_DIR/dmg_root/BioMech War.app"
 ln -s /Applications "$WORK_DIR/dmg_root/Applications"
@@ -58,16 +71,15 @@ echo "==> Signing DMG..."
 codesign --force --timestamp --sign "$IDENTITY" "$OUT_DMG"
 codesign --verify --verbose=2 "$OUT_DMG"
 
-if [ -n "$NOTARY_PROFILE" ]; then
-  echo "==> Submitting to Apple Notary Service (profile: $NOTARY_PROFILE)..."
-  xcrun notarytool submit "$OUT_DMG" --keychain-profile "$NOTARY_PROFILE" --wait
-  xcrun stapler staple "$OUT_DMG"
-  spctl -a -vv -t open --context context:primary-signature "$OUT_DMG"
-else
-  echo "Note: Signed with Developer ID (skipping Apple notarization because NOTARY_PROFILE is empty)."
-  echo "      Default Kodade profile is 'kodade-notarize' (stored via xcrun notarytool store-credentials)."
-fi
+notarize "$OUT_DMG" "$OUT_DMG"
+spctl -a -vv -t open --context context:primary-signature "$OUT_DMG"
 
-echo "==> Uploading signed DMG to GitHub Release $TAG..."
+if [[ "$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft)" != true ]]; then
+  echo "Refusing to update a published release." >&2
+  exit 1
+fi
 gh release upload "$TAG" "$OUT_DMG" -R "$REPO" --clobber
-echo "Done! Uploaded $(basename "$OUT_DMG") to https://github.com/$REPO/releases/tag/$TAG"
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  echo "asset_sha=$(shasum -a 256 "$OUT_DMG" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+fi
+shasum -a 256 "$OUT_DMG"

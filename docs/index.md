@@ -2,29 +2,20 @@
 
 **BioMech War** is a gritty, *Terminator*-inspired biomechanical first-person shooter set in **Sector 7 Ruins (2029 Future-War Night)**. Built in **Godot 4** as a hands-on project to learn game development and AI-assisted coding together.
 
-[Download v0.4.2 from GitHub Releases](https://github.com/Kodade/biomech-war/releases) · [Read the changelog](CHANGELOG.md)
+[Install the latest desktop release](DESKTOP_APPS.md) · [Read the changelog](CHANGELOG.md)
 
-## Features in v0.4.2
+## Features
 
 - Play free-for-all or team deathmatch across four arenas, or team up for ten waves of co-op survival with bosses.
 - Host or join a match over LAN, Tailscale or the internet. Share an `S7-XXXX` room code or browse public servers.
 - Choose a bot difficulty, save your operator profile and use a controller or keyboard and mouse. Character choices are cosmetic.
 - Explore arenas with textured surfaces, spatial audio and optional bodycam effects. Multiplayer hosts validate movement and combat results.
 
-## Quick Start (macOS / Linux / Windows)
+## Run from source
 
-1. **Install Godot 4.7.2 (tested, 4.3+ compatible):**
-   - **macOS:** `brew install --cask godot` (or [godotengine.org/download/macos](https://godotengine.org/download/macos))
-   - **Arch / Omarchy Linux:** `sudo pacman -S godot`
-   - **Windows:** `winget install GodotEngine.GodotEngine`
-2. **Clone the repository:**
-   ```bash
-   git clone https://github.com/Kodade/biomech-war.git
-   cd biomech-war
-   ```
-3. **Launch the game:**
-   - **macOS:** `/Applications/Godot.app/Contents/MacOS/Godot --path ~/projects/biomech-war`
-   - **Linux:** `./play.sh`
+1. Install the [standard Godot 4.7.2 editor](https://github.com/godotengine/godot/releases/tag/4.7.2-stable) to match the tested desktop builds.
+2. Run `git clone https://github.com/Kodade/biomech-war.git`.
+3. Import `biomech-war/project.godot` in Godot and press **F5**.
 
 ## Controls
 
