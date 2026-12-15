@@ -1149,7 +1149,7 @@ func _update_footsteps(delta: float, moving: bool, sprinting: bool, crouching: b
 				if spatial:
 					am.play_footstep_3d(global_position, "", surface, sprinting)
 				else:
-					am.play_footstep(sprinting, surface)
+					am.play_footstep(sprinting, surface, crouching)
 			_footstep_timer = 0.32 if sprinting else (0.58 if crouching else 0.45)
 	else:
 		_footstep_timer = min(_footstep_timer, 0.1)
@@ -1187,6 +1187,11 @@ func _update_camera_motion(delta: float, fall_speed: float, sprint_moving: bool)
 
 	# Landing compression: a quick dip proportional to how hard we hit the ground.
 	if on_floor and not _was_on_floor and fall_speed > LAND_MIN_FALL_SPEED:
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio != null:
+			audio.play_landing(audio.resolve_footstep_surface(self), fall_speed)
+		# The first floor contact already supplied this step.
+		_footstep_timer = 0.24
 		var dip: float = minf((fall_speed - LAND_MIN_FALL_SPEED) * LAND_DIP_PER_MPS, LAND_DIP_MAX)
 		_land_offset = minf(_land_offset, -dip * shake)
 		if shake > 0.0 and fall_speed > 8.0:
@@ -1694,6 +1699,7 @@ func _reset_stance_and_camera() -> void:
 	_apply_capsule_stance(false)
 	_eye_height = STAND_EYE_HEIGHT
 	_land_offset = 0.0
+	_footstep_timer = 0.0
 	_sprint_weight = 0.0
 	_hit_kick = Vector2.ZERO
 	_was_on_floor = true

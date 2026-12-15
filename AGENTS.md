@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.4.6** — Arena deployment menu and compact match HUD. See [the changelog](CHANGELOG.md) for release details.
+Status: **v0.4.7** — Spatial arena ambience, movement and menu sounds. See [the changelog](CHANGELOG.md) for release details.
 
 ## Key documents
 

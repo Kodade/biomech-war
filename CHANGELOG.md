@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-14
+
+### Audio and immersion
+
+- Follow the fans and coolant hiss through Bio-Vault, hear the conveyor and hot pours in Foundry 09, and pass crackling wrecks in Sector 7 Ruins. Turn or move away and the sound moves with its source.
+- Drop below Deadlock Bridge to hear the river rise and the burning convoy recede. Echoes also change under the Sector 7 overpass, in Bio-Vault service corridors and on the Foundry catwalks.
+- Hear a light harness rustle as you move, quieter steps when crouching and a heavier landing after a longer fall.
+- Menu selections and deployment now have distinct sounds. Fixed an audio cleanup error when quitting during a match.
+
 ## [0.4.6] - 2026-12-14
 
 ### HUD and menus
