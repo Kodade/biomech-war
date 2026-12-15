@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as home, ThreadingHTTPServer(("127.0.0.1", 0)
     run = subprocess.run(
         [os.environ.get("GODOT", "godot"), "--headless", "--path", str(Path(__file__).resolve().parents[1]),
          "res://tests/admission_test.tscn", "--", str(server.server_port), str(port), str(other_port)],
-        env=dict(os.environ, HOME=home, CFFIXED_USER_HOME=home), timeout=30,
+        env=dict(os.environ, HOME=home, CFFIXED_USER_HOME=home, XDG_DATA_HOME=home), timeout=30,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     print(run.stdout)
     server.shutdown()

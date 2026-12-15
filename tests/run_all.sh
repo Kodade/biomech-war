@@ -5,7 +5,8 @@
 #   - relay server self-test + JS / shell syntax checks
 #   - Godot asset import (also catches scripts that fail to parse)
 #   - headless GDScript regression tests (tests/test_*.gd)
-#   - the 2-peer ENet Co-op network test (tests/run_coop_net_test.sh)
+#   - local ENet matches, room admission, rematches, dedicated servers and packet loss
+# Requires Node.js, Python 3 and Godot 4.7.2.
 #
 # Usage (from anywhere):
 #   bash tests/run_all.sh
@@ -17,6 +18,10 @@ cd "$(dirname "$0")/.."
 GODOT="${GODOT:-godot}"
 NODE="${NODE:-node}"
 LOG_DIR="$(mktemp -d)"
+# Keep tests out of a player's profile, including the macOS application support directory.
+export HOME="$LOG_DIR/home" CFFIXED_USER_HOME="$LOG_DIR/home"
+export XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config" XDG_CACHE_HOME="$HOME/cache"
+mkdir -p "$HOME"
 PASSED=()
 FAILED=()
 
@@ -82,6 +87,10 @@ for t in test_assets_and_audio test_soundscape test_character_motion test_combat
 done
 
 run_step "run_coop_net_test.sh" env GODOT="$GODOT" timeout 300 bash tests/run_coop_net_test.sh
+
+run_step "Room admission and directory retries" env GODOT="$GODOT" timeout 60 python3 tests/run_admission_test.py
+run_step "Lobby and dedicated rematches" env GODOT="$GODOT" timeout 150 "$NODE" tests/playtest_lobby.js
+run_step "Network impairment matrix" env GODOT="$GODOT" timeout 160 python3 tests/run_network_matrix.py
 
 # --- Summary -----------------------------------------------------------------------------
 echo

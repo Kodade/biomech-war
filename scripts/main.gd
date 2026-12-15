@@ -1337,23 +1337,13 @@ func _on_join_pressed() -> void:
 
 
 func _joining() -> bool:
-	if _room_lookup_active:
-		return true
-	if NetworkManager.has_method("is_join_pending"):
-		return NetworkManager.call("is_join_pending")
-	return NetworkManager.is_multiplayer_active() and not NetworkManager.is_host() and NetworkManager.players.is_empty()
-
-
-func _start_block_reason() -> String:
-	if NetworkManager.has_method("start_block_reason"):
-		return NetworkManager.call("start_block_reason")
-	return "Waiting for players." if NetworkManager.players.is_empty() else ""
+	return _room_lookup_active or NetworkManager.is_join_pending()
 
 
 func _on_start_pressed() -> void:
 	if not NetworkManager.is_multiplayer_active() or not NetworkManager.is_host():
 		return
-	if not _start_block_reason().is_empty():
+	if not NetworkManager.start_block_reason().is_empty():
 		_refresh_lobby()
 		return
 	_apply_selections_to_config()
@@ -1455,7 +1445,7 @@ func _refresh_lobby() -> void:
 	_edit_lobby_btn.visible = in_lobby and (is_host or GameConfig.is_tdm())
 	_edit_lobby_btn.text = "MAP & MATCH SETTINGS" if is_host else "CHOOSE TEAM"
 	_start_btn.visible = is_host
-	_start_warning.text = _start_block_reason() if is_host else ""
+	_start_warning.text = NetworkManager.start_block_reason() if is_host else ""
 	_start_warning.visible = not _start_warning.text.is_empty()
 	_start_btn.disabled = _start_warning.visible
 	if _online.visible and (changed_view or (_start_btn.disabled and _start_btn.has_focus())):

@@ -2610,9 +2610,7 @@ func _on_scoreboard_updated() -> void:
 
 func _on_play_again_pressed() -> void:
 	if _is_multiplayer():
-		var network := get_node("/root/NetworkManager")
-		if network.is_host() and network.has_method("return_to_lobby"):
-			network.call("return_to_lobby")
+		NetworkManager.return_to_lobby()
 		return
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("stop_match"):

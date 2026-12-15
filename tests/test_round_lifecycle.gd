@@ -39,6 +39,7 @@ func _run() -> void:
 	nm.is_dedicated_server = args[0] == "dedicated"
 	nm.dedicated_post_match_delay = 0.4
 	_check(nm.host_game(port) == OK, "host listens")
+	print("PORT ", get_multiplayer().multiplayer_peer.host.get_local_port())
 	# Keep a sentinel code in memory with all room-service calls disabled.
 	nm.room_client = null
 	root.get_node("GameConfig").active_room_code = "S7-TEST"
