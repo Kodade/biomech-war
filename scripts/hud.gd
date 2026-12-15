@@ -2609,6 +2609,11 @@ func _on_scoreboard_updated() -> void:
 
 
 func _on_play_again_pressed() -> void:
+	if _is_multiplayer():
+		var network := get_node("/root/NetworkManager")
+		if network.is_host() and network.has_method("return_to_lobby"):
+			network.call("return_to_lobby")
+		return
 	var mm := get_node_or_null("/root/MatchManager")
 	if mm != null and mm.has_method("stop_match"):
 		mm.stop_match()
@@ -2699,7 +2704,7 @@ func _get_ffa_tie_leaders(rows: Array[Dictionary]) -> Array[String]:
 
 
 func _configure_end_screen_focus() -> void:
-	var has_rematch: bool = _play_again_btn != null and _play_again_btn.visible
+	var has_rematch: bool = _play_again_btn != null and not _play_again_btn.disabled
 	if _play_again_btn != null:
 		_play_again_btn.focus_mode = Control.FOCUS_ALL
 	if _end_main_menu_btn != null:
@@ -2806,7 +2811,11 @@ func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[
 	if _end_scroll != null:
 		_end_scroll.scroll_vertical = 0
 	if _play_again_btn != null:
-		_play_again_btn.visible = not _is_multiplayer()
+		var online := _is_multiplayer()
+		var waiting := online and not multiplayer.is_server()
+		_play_again_btn.disabled = waiting
+		_play_again_btn.text = "WAITING FOR HOST" if waiting else ("RETURN TO LOBBY" if online else "PLAY AGAIN")
+		_end_main_menu_btn.text = "LEAVE MATCH" if online else "MAIN MENU"
 
 	_end_backdrop.visible = true
 	_end_panel.visible = true
