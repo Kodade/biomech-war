@@ -151,15 +151,9 @@ func load_profile() -> void:
 func save_profile() -> void:
 	var cfg := ConfigFile.new()
 
-	cfg.set_value("operator", "callsign", GameConfig.player_name)
-	cfg.set_value("operator", "gender", GameConfig.character_gender)
-	cfg.set_value("operator", "skin", GameConfig.character_skin)
-	cfg.set_value("operator", "starting_primary", GameConfig.starting_primary)
-	cfg.set_value("operator", "selected_map", GameConfig.selected_map_id)
-	cfg.set_value("operator", "matchmaker_url", GameConfig.room_server_url)
-	cfg.set_value("operator", "game_mode", GameConfig.game_mode)
-	cfg.set_value("operator", "player_team", GameConfig.player_team)
-	cfg.set_value("operator", "bot_difficulty", GameConfig.bot_difficulty)
+	var operator: Dictionary = GameConfig.operator_for_profile()
+	for key in operator:
+		cfg.set_value("operator", key, operator[key])
 
 	GameConfig.graphics.write_config(cfg)
 	cfg.set_value("settings", "mouse_sensitivity", GameConfig.mouse_sensitivity)
@@ -209,6 +203,8 @@ func apply_settings() -> void:
 
 ## Adds one finished match to the lifetime career totals and saves immediately.
 func record_match_result(kills: int, deaths: int, won: bool, map_id: String) -> void:
+	if GameConfig.is_practice() or GameConfig.is_skirmish():
+		return
 	total_kills += maxi(0, kills)
 	total_deaths += maxi(0, deaths)
 	matches_played += 1

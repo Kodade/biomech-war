@@ -630,7 +630,7 @@ func _connect_match_manager() -> void:
 
 
 func _on_hud_match_ended(_winner_name: String, player_won: bool) -> void:
-	if _career_recorded:
+	if _career_recorded or GameConfig.is_practice() or GameConfig.is_skirmish():
 		return
 	_career_recorded = true
 	var profile_mgr: Node = get_node_or_null("/root/ProfileManager")
@@ -1604,12 +1604,15 @@ func _build_match_bar() -> void:
 	var show_solo_diff: bool = not _is_multiplayer() or bool(GameConfig.get("include_bots_in_mp"))
 	_ffa_match_bar = PanelContainer.new()
 	_ffa_match_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_ffa_match_bar.offset_left = -192 if show_solo_diff else -165
-	_ffa_match_bar.offset_right = 192 if show_solo_diff else 165
+	var half_width := 192 if show_solo_diff else 165
+	if GameConfig.is_skirmish():
+		half_width += 40  # Room for the mode name beside the difficulty.
+	_ffa_match_bar.offset_left = -half_width
+	_ffa_match_bar.offset_right = half_width
 	_ffa_match_bar.offset_top = 10
 	_ffa_match_bar.offset_bottom = 52
 	_ffa_match_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ffa_match_bar.visible = not tdm_active and not coop_active
+	_ffa_match_bar.visible = not tdm_active and not coop_active and not GameConfig.is_practice()
 	_ffa_match_bar.add_theme_stylebox_override("panel", _match_style())
 	add_child(_ffa_match_bar)
 
@@ -1649,7 +1652,7 @@ func _build_match_bar() -> void:
 		diff_div.add_theme_color_override("font_color", Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.55))
 		diff_div.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(diff_div)
-		row.add_child(_make_difficulty_pill("", 11))
+		row.add_child(_make_difficulty_pill("SKIRMISH · " if GameConfig.is_skirmish() else "", 11))
 
 	# v0.1.7 TDM Score Banner: RESISTANCE <score> | <time> | <score> BIOMECH + FIRST TO 35
 	_tdm_match_bar = PanelContainer.new()
@@ -2629,6 +2632,7 @@ func _on_main_menu_pressed() -> void:
 			nm.disconnect_game()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	GameConfig.clear_solo_session()
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 

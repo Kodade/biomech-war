@@ -36,7 +36,7 @@ var kills: int = 0
 var deaths: int = 0
 
 # v0.1.7 game modes + teams.
-#   Free-For-All ("ffa"): everyone for themselves, first to MatchManager.KILL_LIMIT wins.
+#   Free-For-All ("ffa"): everyone for themselves, first to MatchManager.get_kill_limit() wins.
 #   Team Deathmatch ("tdm"): Resistance vs. Biomech, first team to TDM_KILL_LIMIT wins.
 #   Co-op Wave Survival ("coop", v0.1.8): all humans on Resistance vs. 10 Biomech waves.
 # Fair PvP reminder: a team is only a side + a colour. Hitbox, HP and speed are identical
@@ -75,6 +75,71 @@ var invert_y: bool = false                    # Invert vertical look (mouse + ri
 const CAMERA_SHAKE_MIN: float = 0.0
 const CAMERA_SHAKE_MAX: float = 1.0
 var camera_shake_scale: float = 1.0           # 0.0 (off) .. 1.0 (full camera motion)
+
+
+# These sessions reuse FFA physics. Keep the menu choices across retries and
+# Practice -> Skirmish, including when the pause menu saves graphics settings.
+enum SoloSession { NONE, PRACTICE, SKIRMISH }
+var _solo_session := SoloSession.NONE
+var _previous_operator: Dictionary = {}
+
+
+func operator_for_profile() -> Dictionary:
+	if not _previous_operator.is_empty():
+		return _previous_operator.duplicate()
+	return {
+		"callsign": player_name,
+		"gender": character_gender,
+		"skin": character_skin,
+		"starting_primary": starting_primary,
+		"selected_map": selected_map_id,
+		"matchmaker_url": room_server_url,
+		"game_mode": game_mode,
+		"player_team": player_team,
+		"bot_difficulty": bot_difficulty,
+	}
+
+
+func begin_practice() -> void:
+	_begin_solo_session(SoloSession.PRACTICE)
+
+
+func begin_skirmish() -> void:
+	_begin_solo_session(SoloSession.SKIRMISH)
+
+
+func _begin_solo_session(session: SoloSession) -> void:
+	clear_solo_session()
+	_previous_operator = operator_for_profile()
+	_solo_session = session
+	selected_map_id = "sector7_ruins"
+	game_mode = MODE_FFA
+	if is_practice():
+		bot_difficulty = DIFF_RECRUIT
+
+
+func is_practice() -> bool:
+	return _solo_session == SoloSession.PRACTICE and not NetworkManager.is_multiplayer_active()
+
+
+func is_skirmish() -> bool:
+	return _solo_session == SoloSession.SKIRMISH and not NetworkManager.is_multiplayer_active()
+
+
+func clear_solo_session() -> void:
+	if _solo_session == SoloSession.NONE:
+		return
+	player_name = _previous_operator.callsign
+	character_gender = _previous_operator.gender
+	character_skin = _previous_operator.skin
+	starting_primary = _previous_operator.starting_primary
+	selected_map_id = _previous_operator.selected_map
+	room_server_url = _previous_operator.matchmaker_url
+	game_mode = _previous_operator.game_mode
+	player_team = _previous_operator.player_team
+	bot_difficulty = _previous_operator.bot_difficulty
+	_previous_operator.clear()
+	_solo_session = SoloSession.NONE
 
 
 func _ready() -> void:
