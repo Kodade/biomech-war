@@ -1,6 +1,6 @@
 # Play with friends
 
-Use the **same build** on every machine. The rematch and loading changes described here are in the v0.5.0-rc.1 playtest build. The public v0.4.7 download predates them.
+Use **v0.5.0 on every machine** for same-lobby rematches, map changes and synchronized loading.
 
 ## Host and join
 
@@ -60,7 +60,9 @@ Run `bash tests/run_all.sh` from the repository with Godot 4.7.2, Node.js, Pytho
 
 After Godot import, run `python3 tests/run_trial_peers.py round_presets` for two-peer Short, Classic and sampler checks. Run `python3 tests/run_trial_peers.py signal_theft` for three-peer scoring, ping visibility and a second round with swapped sides. Both use local ENet and isolated profiles.
 
-For the live test, have two friends in separate households join by code with matching callsigns. Finish Team Deathmatch, compare scores and winners, return to the same lobby, change maps and finish Free for All. Record each player's platform, connection status, any disconnect and both result screens. Keep the room code and addresses private.
+## Cross-household feedback
+
+The automated checks run locally. We haven’t tested two consecutive matches across households for v0.5.0. To [share feedback](https://github.com/Kodade/biomech-war/issues), have two friends in separate households join by code with matching callsigns. Finish Team Deathmatch, compare scores and winners, return to the same lobby, change maps and finish Free for All. Record each player's platform, connection status, any disconnect and both result screens. Keep the room code and addresses private.
 
 ## For Self-Hosters (Optional)
 

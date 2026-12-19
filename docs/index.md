@@ -2,7 +2,7 @@
 
 **BioMech War** is a gritty, *Terminator*-inspired biomechanical first-person shooter set in **Sector 7 Ruins (2029 Future-War Night)**. Built in **Godot 4** as a hands-on project to learn game development and AI-assisted coding together.
 
-[Install the latest desktop release](DESKTOP_APPS.md) · [Read the changelog](CHANGELOG.md)
+[Install the latest desktop release](DESKTOP_APPS.md) · [What’s new in v0.5.0](CHANGELOG.md)
 
 ## Features
 
@@ -17,9 +17,9 @@
 2. Run `git clone https://github.com/Kodade/biomech-war.git`.
 3. Import `biomech-war/project.godot` in Godot and press **F5**.
 
-In the development build, select **Practice / Sector 7** offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. At the finish, retry or take the same route under fire in a solo **Skirmish** lasting four minutes or until someone reaches ten kills. Both preserve career totals and your last normal deployment. See the [roadmap](ROADMAP.md) for playtest goals.
+Select **Practice / Sector 7** offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. At the finish, retry or take the same route under fire in a solo **Skirmish** lasting four minutes or until someone reaches ten kills. Both preserve career totals and your last normal deployment. See the [roadmap](ROADMAP.md) for playtest goals.
 
-### Deployment options · development build
+### Deployment options
 
 - **Practice → Options** hides the timer and target or starts an unguided run from the opposite courtyard. Find the power crate without markers, radar blips or combat. Options shows your latest local time even when the timer is hidden.
 - **Customize → Saved Kits** previews Breach, Overwatch and Warm-up. Apply one or rename and overwrite a slot with the current setup, including preset and bot count. Field Trials stay separate. Starting Primary picks the gun in hand. You still carry all four primaries and the 1911. Lobby clients apply only the opening gun. Hosts keep the lobby’s team assignments when applying team rules.
@@ -27,7 +27,7 @@ In the development build, select **Practice / Sector 7** offline. Follow the dis
 - **Settings → Audio & Comfort** lets you sample ambience, feedback and UI sounds separately. Preview reticle color and weight, enlarge HUD prompts or choose a dark flashbang effect with the same duration and obscuration.
 - **Graphics → Bodycam, shadows & performance** adjusts grain, color fringing, vignette and Foundry bath shadows. The experimental offline test compares floor and bridge views with shadows on and off. Choose **Apply recommendation** to accept a change. Results describe those views only.
 
-## Round presets and Field Trials · development build
+## Round presets and Field Trials
 
 Open **Customize** or the host’s **Map & Match Settings**. Select the preset beside Mode and the bot count beside Bot Difficulty. Use left and right on the keyboard or D-pad to reach both selectors.
 
@@ -52,7 +52,7 @@ A listen host can also [save a three-match rotation](PLAYING_MULTIPLAYER.md#aren
 
 ## Controls
 
-Default bindings in the development build follow. Pause for your current bindings.
+These are the default bindings. Pause to see your current bindings.
 
 | Action | Key / Mouse |
 | :--- | :--- |
