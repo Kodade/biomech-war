@@ -28,7 +28,6 @@ var escort: Bot
 var _dead := false
 var _guard_sent := false
 var _next_point: Vector3
-var _repair_tag: Label3D
 var _dropped := false
 # Keep the actual bends through the doors for the trip back after a death.
 var _trail: Array[Vector3] = [Vector3.ZERO]
@@ -199,13 +198,7 @@ func _start_defense() -> void:
 	player.head_pivot.rotation.x = 0
 	boss = _spawn("Juggernaut", "juggernaut", Vector3(0, 0.2, -11))
 	if shortcut:
-		escort = _spawn("Splicer", "standard", Vector3(7, 0.2, -12))
-		_repair_tag = Label3D.new()
-		_repair_tag.text = "+  SPLICER"
-		_repair_tag.modulate = Station.GOLD
-		_repair_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_repair_tag.position.y = 2.2
-		escort.add_child(_repair_tag)
+		escort = _spawn("Splicer", "splicer", Vector3(7, 0.2, -12))
 	else:
 		escort = _spawn("Enforcer", "enforcer", Vector3(-7, 0.2, -12))
 
@@ -241,10 +234,6 @@ func _process(delta: float) -> void:
 		if not _alive(boss) and not _alive(escort):
 			_finish(true, "Cryo relay secured")
 			return
-		if is_instance_valid(_repair_tag):
-			_repair_tag.visible = _alive(boss) and _alive(escort)
-		if shortcut and _alive(boss) and _alive(escort):
-			boss.hp = minf(boss._max_hp, boss.hp + 9 * delta)
 		away = away + delta if player.position.distance_to(RELAY) > HOLD_RADIUS else 0.0
 		if away >= 10:
 			_finish(false, "Relay abandoned")

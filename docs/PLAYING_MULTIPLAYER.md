@@ -11,6 +11,29 @@ Use the **same build** on every machine. The rematch and loading changes describ
 5. Select **Start Match**. The clock waits for all admitted players to load. If deployment takes over 30 seconds, the host returns the group to the lobby. A player leaving during deployment can also cancel the start if a team becomes empty.
 6. After the results appear, the host selects **Return to Lobby**. Guests stay connected. Change the map or mode and start again with the same group. **Leave Lobby** disconnects you. If the host leaves, the room closes.
 
+## Round settings
+
+In **Map & Match Settings**, move right from Mode to choose Short. FFA ends at 10 kills and Team Deathmatch at 15, each with a four-minute limit. Short co-op ends after the first Enforcer wave. Classic uses ten minutes, 25 or 35 kills, or ten survival waves. Move right from Bot Difficulty to set up to five bots. Survival supplies its own enemies.
+
+A guest on the earlier development build can still join Classic with competitive bots off or set to five. If the host sees an update warning, have the named guest update or restore those Classic settings. The host can change rules between rounds without disconnecting the group.
+
+## Arena rotation
+
+In a hosted lobby, choose **Set Up Rotation**, select three different arenas and choose **Save & Enable Rotation**. Picking a duplicate swaps the two slots. The order is saved on the host’s machine. Rotations start off in each new lobby. They work in FFA, Team Deathmatch and co-op. Selecting Signal Theft stops the rotation.
+
+After the first two matches, vote once for the scheduled arena on the left or the alternate on the right. Wait for votes before the host selects **Return to Lobby**. Ties and empty ballots keep the scheduled arena. A departing guest’s vote is removed. Older compatible guests follow the chosen arena without a ballot. The saved order survives a vote. To choose a map manually, select **Stop Rotation** or finish the third match.
+
+## Signal Theft
+
+Leave public listing off. The host opens **Field Trials → Signal Theft**, checks the team and bot settings, then selects **Back to Lobby → Start Match**. Guests can use **Choose Team**. Everyone needs the updated build.
+
+Follow the live marker on Deadlock Bridge. The site moves every 45 seconds from the outer deck to the west lower platform, east lower platform and east road. Lamps, sound and a next-site marker give ten seconds of warning. Use the end ramps to change levels.
+
+- Hold the site alone or with teammates for one point per second. Extra teammates do not speed up scoring. Kills, empty sites and contested sites score nothing.
+- Tap **T / R3** to place a four-second team marker. Hold to cycle through Move, Cover and Need Ammo, then release on the order you want.
+- Reach 90 points or lead at five minutes. A tie starts a 30-second overtime on the outer deck. Hold for five uninterrupted seconds to win, or the match ends in a draw.
+- Compare hold and contest seconds on the scoreboard. **Return to Lobby** swaps human teams after a completed round.
+
 ## When a friend cannot join
 
 - **Same Wi-Fi** — Enter the host's LAN address (for example `192.168.1.42`) and port under **Direct IP**, then select **Join by IP**. Use `127.0.0.1` only when both instances run on the same machine.
@@ -20,6 +43,8 @@ Use the **same build** on every machine. The rematch and loading changes describ
 ## Rehearse locally
 
 Run `bash tests/run_all.sh` from the repository with Godot 4.7.2, Node.js, Python 3 and GNU `timeout` available. Set `GODOT` to an absolute executable path if needed. The suite uses isolated profiles, a local directory, a host and separate client processes. It checks rematches, slow loads, disconnects and replicated results across all four arenas and three modes with one delayed, lossy connection. The scripts accelerate scoring and match endings.
+
+After Godot import, run `python3 tests/run_trial_peers.py round_presets` for two-peer Short, Classic and sampler checks. Run `python3 tests/run_trial_peers.py signal_theft` for three-peer scoring, ping visibility and a second round with swapped sides. Both use local ENet and isolated profiles.
 
 For the live test, have two friends in separate households join by code with matching callsigns. Finish Team Deathmatch, compare scores and winners, return to the same lobby, change maps and finish Free for All. Record each player's platform, connection status, any disconnect and both result screens. Keep the room code and addresses private.
 

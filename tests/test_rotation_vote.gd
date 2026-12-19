@@ -36,7 +36,7 @@ func _run() -> void:
 	peer_id = root.multiplayer.get_unique_id()
 	var editor = current_scene._rotation_editor
 	_check(editor.is_visible_in_tree() == host and series.itinerary.is_empty(), "opt-in host only")
-	_check(not current_scene._trials_btn.visible, "offline trials hidden in the lobby")
+	_check(current_scene._trials_btn.visible == host, "only the host can open online trials")
 	await _sync("ready")
 	if host:
 		network.set_game_mode("tdm")
@@ -55,6 +55,12 @@ func _run() -> void:
 		_check(current_scene._mp_scroll.get_global_rect().encloses(editor.save.get_global_rect()), "save clipped")
 		editor.save.pressed.emit()
 		_check(profile.load_rotation() == ORDER, "save failed")
+		network.set_selected_map(ORDER[1])
+		current_scene._select_map_dropdown_by_id(ORDER[1])
+		current_scene._apply_selections_to_config()
+		_check(config.selected_map_id == ORDER[0], "kit and selector cannot override rotation")
+	else:
+		_check(series.host_supports_votes, "host advertises rotation support")
 	for i in 3:
 		await _round(i)
 	_check(series.itinerary.is_empty() and profile.matches_played == 3, "rotation did not finish")
@@ -74,6 +80,7 @@ func _round(i: int) -> void:
 	await scene_changed
 	while network.get_match_state_name() != "playing":
 		await process_frame
+	_check(current_scene.has_node("Player_%d" % peer_id), "local spawn after loading")
 	_check(current_scene.scene_file_path == MAPS.get_scene_path(PLAYED[i]), "wrong arena")
 	_check(config.game_mode == "tdm" and config.friendly_fire and config.bot_difficulty == "recruit"
 			and not config.include_bots_in_mp, "host settings lost")
@@ -105,6 +112,8 @@ func _round(i: int) -> void:
 		await _navigate(KEY_DOWN)
 		_check(hud._end_main_menu_btn.has_focus(), "leave unreachable")
 		if host:
+			series._accept(1, id - 1, 1)
+			_check(series.votes.is_empty(), "host accepted a stale vote")
 			series._accept(999, id, 1)
 			_check(series.votes.is_empty(), "unregistered voter")
 		await _sync("vote%d" % i)
@@ -149,9 +158,11 @@ func _disconnect_round() -> void:
 			await process_frame
 		network.leave_game()
 		return
+	var voting_peer: int = teams.keys().max()
 	while network.players.size() != 1:
 		await process_frame
-	_check(series.votes.is_empty(), "disconnected vote retained")
+	series._accept(voting_peer, network._round_id, 1)
+	_check(series.votes.is_empty(), "disconnected vote retained or accepted late")
 	network.return_to_lobby()
 	await scene_changed
 	_check(config.selected_map_id == ORDER[1], "empty vote changed order")

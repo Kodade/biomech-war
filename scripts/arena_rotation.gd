@@ -3,6 +3,8 @@ extends Node
 ## on the same reliable channel as arena loading and return to lobby.
 signal tally_changed
 
+const PROTOCOL := 1
+var host_supports_votes := false
 const CORE := ["sector7_ruins", "foundry_09", "bio_vault", "deadlock_bridge"]
 var itinerary: Array = []
 var index := 0
@@ -31,6 +33,7 @@ func start(order: Array) -> void:
 
 
 func reset() -> void:
+	host_supports_votes = false
 	itinerary = []
 	index = 0
 	clear_ballot()
@@ -51,12 +54,22 @@ func deployed(id: int) -> void:
 		spare.erase(arena)
 	round_id = id
 	choices = [itinerary[index + 1], spare.front()]
-	_rpc_ballot.rpc(id, choices)
+	for peer in _voters():
+		_rpc_ballot.rpc_id(peer, id, choices)
+
+
+# Older builds understand the six-field roster but have no ArenaRotation node.
+func _voters() -> Array[int]:
+	var peers: Array[int] = []
+	for peer in network.players:
+		if peer != 1 and network.players[peer].get("rotation_protocol", 0) == PROTOCOL:
+			peers.append(peer)
+	return peers
 
 
 @rpc("authority", "reliable")
 func _rpc_ballot(id: int, options: Array) -> void:
-	if id == network._round_id and network.get_match_state_name() == "loading" and round_id == 0:
+	if host_supports_votes and id == network._round_id and network.get_match_state_name() == "loading" and round_id == 0:
 		round_id = id
 		choices = options
 
@@ -64,7 +77,7 @@ func _rpc_ballot(id: int, options: Array) -> void:
 func cast(id: int, choice: int) -> void:
 	if multiplayer.is_server():
 		_accept(1, id, choice)
-	else:
+	elif host_supports_votes and id == round_id and not choices.is_empty():
 		_rpc_vote.rpc_id(1, id, choice)
 
 
@@ -79,6 +92,8 @@ func _accept(peer: int, id: int, choice: int) -> void:
 		return
 	if not network.players.has(peer) or votes.has(peer) or choice < 0 or choice >= choices.size():
 		return
+	if peer != 1 and peer not in _voters():
+		return
 	votes[peer] = choice
 	_publish()
 
@@ -89,7 +104,8 @@ func departed(peer: int) -> void:
 
 
 func _publish() -> void:
-	_rpc_tally.rpc(round_id, votes)
+	for peer in _voters():
+		_rpc_tally.rpc_id(peer, round_id, votes)
 	tally_changed.emit()
 
 

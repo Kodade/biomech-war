@@ -24,9 +24,18 @@ func _tap(button: JoyButton) -> void:
 	root.push_input(event)
 
 
+func _interact() -> void:
+	if current_scene.overlay.use_pad != JOY_BUTTON_INVALID:
+		_tap(current_scene.overlay.use_pad)
+		return
+	_tap(JOY_BUTTON_START)
+	_tap(JOY_BUTTON_DPAD_DOWN)
+	_tap(JOY_BUTTON_A)
+
+
 func _at(point: Vector3) -> void:
 	current_scene.player.position = point + Vector3.UP * 0.1
-	_tap(current_scene.overlay.use_pad)
+	_interact()
 
 
 func _kill_player() -> void:
@@ -67,7 +76,7 @@ func _walk_route(stop_in_hall := false) -> void:
 func _route(shortcut: bool) -> void:
 	var pilot = current_scene
 	var guns = pilot.player.weapon_manager
-	_tap(current_scene.overlay.use_pad)
+	_interact()
 	_check(pilot.stage == pilot.Stage.COPY, "cannot copy from spawn")
 	_at(pilot.iris.position)
 	_at(pilot.press.position if shortcut else pilot.repairs.position)
@@ -98,21 +107,38 @@ func _route(shortcut: bool) -> void:
 			if goal.distance_to(pilot.player.position) > 0.01:
 				pilot.player.look_at(goal)
 		Input.action_release("move_forward")
-		_tap(pilot.overlay.use_pad)
+		_interact()
 		_check(pilot.stage == pilot.Stage.CARRY, "recover core")
 	await _walk_route()
-	_tap(current_scene.overlay.use_pad)
+	_interact()
 	if pilot.stage != pilot.Stage.DEFEND:
 		_check(false, "dock from actual position")
 		quit(1)
 		return
 	_check(pilot.stage == pilot.Stage.DEFEND and guns.weapons[5].mag > 0, "relay restores kit")
-	_check(pilot.escort.bot_tier == ("standard" if shortcut else "enforcer"), "remaining escort")
+	_check(pilot.escort.bot_tier == ("splicer" if shortcut else "enforcer"), "remaining escort")
 	pilot.boss.hp = 100
 	await process_frame
 	await process_frame
-	_check((pilot.boss.hp > 100) == shortcut, "only live repair escort heals")
+	_check(pilot.boss.hp == 100, "no passive health regeneration")
 	if shortcut:
+		var link = pilot.escort.repair
+		pilot.escort.set_physics_process(false)
+		pilot.boss.set_physics_process(false)
+		pilot.escort.position = Vector3(2, 0, -12)
+		pilot.boss.position = Vector3(0, 0, -12)
+		pilot.boss.armor = 0
+		pilot.escort._windup_timer = 0
+		pilot.escort._burst_shots_left = 0
+		await physics_frame
+		await physics_frame
+		_check(link.tick(1) and link.cable.visible, "pilot uses shared repair link")
+		link.tick(1.9)
+		pilot.escort.apply_damage(1, false, false, null)
+		_check(not link.cable.visible and pilot.boss.armor == 0, "damage interrupts pilot repair")
+		link.tick(3.1)
+		link.tick(2.1)
+		_check(pilot.boss.armor == 35 and pilot.boss.hp == 100, "completed repair only restores armor")
 		pilot.escort.apply_damage(10000, true, false, null)
 		pilot.escort.queue_free()
 		var hp = pilot.boss.hp
@@ -159,16 +185,16 @@ func _run() -> void:
 	if added_y:
 		InputMap.action_add_event("last_firearm", y)
 	InputMap.action_add_event("quick_frag", e)
-	current_scene._open_field_trials()
+	current_scene.open_field_trials()
 	await process_frame
-	for i in 3:
+	for i in 5:
 		_tap(JOY_BUTTON_DPAD_DOWN)
 	_check(root.gui_get_focus_owner().text.contains("LAST SIGNAL"), "pilot in Field Trials")
 	_tap(JOY_BUTTON_A)
 	await scene_changed
 	await process_frame
 	var overlay = current_scene.overlay
-	_check(overlay.use_key != KEY_E and overlay.use_pad == JOY_BUTTON_RIGHT_STICK, "avoid quick grenade and Last Firearm")
+	_check(overlay.use_key not in [KEY_E, KEY_T] and overlay.use_pad not in [JOY_BUTTON_Y, JOY_BUTTON_RIGHT_STICK], "avoid quick grenade and Last Firearm")
 	_check(InputMap.action_has_event("quick_frag", e) and InputMap.action_has_event("last_firearm", y), "bindings untouched")
 	_check(overlay.objective.size.x == 700, "objective spans centered strip")
 	profile.record_match_result(1, 2, true, "bio_vault")

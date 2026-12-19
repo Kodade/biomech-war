@@ -6,7 +6,7 @@
 
 **In development.** Groups can return to the same lobby and change maps between rounds. The [v0.5.0 release gate](#release-plan-through-v050) still requires two consecutive matches across households with two friends using identical callsigns. Check scores and lobby membership after each match. Solo tests cannot satisfy that gate.
 
-**First deployment** is the only feature work in this slice. It pairs a guided Sector 7 run with a short solo fight on the same map. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
+**Also in development** are Sector 7 Practice, round presets and Field Trials. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
 
 ### Short term · next 1–2 iterations
 
@@ -14,23 +14,28 @@
 
 Choose **Practice / Sector 7** while offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. The route aims for about 90 seconds and has no match timeout. Retry, return to the menu or launch **Skirmish** from the finish. Skirmish uses the selected bot difficulty for solo Sector 7 FFA, up to four minutes or ten kills. Practice uses Recruit. Neither run changes career totals or Continue. Return to the menu to recover the previous setup.
 
-Quick Play still goes straight to Sector 7. Deploy still uses the selected arena and rules. The first slice adds no online rules, saved presets or new settings. See the [session design](DESIGN.md#sector-7-first-deployment).
+Quick Play still goes straight to Sector 7. Deploy still uses the selected arena and rules. See the [session design](DESIGN.md#sector-7-first-deployment).
 
 **First playtest.** Give five newcomers fresh profiles. Observe who repeats the route under fire and who chooses a second round without prompting. Then remove guidance and change the spawn. Expand practice only if at least four reach the elevated crate within 60 seconds and can name another approach.
+
+#### Round presets · in development
+
+Classic keeps 10 minutes and 25 FFA or 35 team kills. Short uses four minutes and 10 or 15 kills. Choose 0–5 competitive bots where teams permit. Short survival ends at the first Enforcer. Check that sampler results stay separate from full survival after a rematch.
 
 #### Follow-up proposals, in order
 
 1. **Refine the lesson.** Test an option to hide the elapsed time and target. Expand to other maps only after the Sector 7 route passes its playtest. On Foundry 09, compare exposure with and without smoke. In Bio-Vault, follow a captioned pump or transformer cue, flash the iris and clear it with the M870. On Deadlock Bridge, mark a truck and race a previous deck time via the lower armor route.
 2. **Save three local setups in Customize.** Start with Breach (Bio-Vault, M870), Overwatch (Deadlock, M24) and Warm-up (Sector 7, AR-15, Recruit). Allow renaming and overwriting. Preview rules, difficulty, round length, opening gun and grenade bindings. Starting Primary only selects the gun in hand. Keep all four primaries and the 1911 available. In lobbies the host controls rules and map, and character choices stay cosmetic.
 3. **Adapt controls and feedback.** Offer keyboard and pad rebinding with conflict prompts, separate aim and scope sensitivity, hold or toggle aim and crouch, a last-firearm button and optional firearm-only bumper cycling. Preserve default cycling and D-pad throws. Add reticle preview, text sizing, a dark flash effect with equal obscuration and duration, and separate ambience, feedback and UI levels with sample sounds.
-4. **Extend short rounds.** Try host presets, 0–5 bots where teams permit, and four-minute limits with 10 FFA or 15 team kills. Preserve classic ten-minute matches with 25/35 kills. Track a three-wave sampler ending at the first Enforcer separately from full survival.
-5. **Measure Foundry first.** Compare bath lights with and without local shadows from the floor and bridge. Check silhouettes and bath edges before offering a separate setting. Try independent grain, color fringing and vignette controls while keeping sights, smoke, enemy cues and HUD readable. Prioritize gloves, sight wear and distinct pickup silhouettes. Let players accept a graphics test recommendation. Measure cold and repeat deployments and frame intervals during first fire, switches and explosions. Try warming the selected kit during loading.
+4. **Measure Foundry first.** Compare bath lights with and without local shadows from the floor and bridge. Check silhouettes and bath edges before offering a separate setting. Try independent grain, color fringing and vignette controls while keeping sights, smoke, enemy cues and HUD readable. Prioritize gloves, sight wear and distinct pickup silhouettes. Let players accept a graphics test recommendation. Measure cold and repeat deployments and frame intervals during first fire, switches and explosions. Try warming the selected kit during loading.
 
 **Gates.** At least four of five newcomers should find Practice unaided, switch firearms and restore a saved setup. Repeat on a physical controller at 720p. Target repeat solo deployment under three seconds. On a physical M2 Mac and an integrated Radeon, aim for 60 FPS with 95% of frame intervals under 20 ms across ten minutes including smoke and an eight-bot wave.
 
-### Medium term · following 3–6 iterations · proposals
+### Field Trials · in development and proposed follow-ups
 
-#### 1. Signal Theft on Deadlock Bridge
+#### 1. Signal Theft on Deadlock Bridge · in development
+
+Use **Field Trials → Signal Theft** solo or as a private host. See the [match rules](PLAYING_MULTIPLAYER.md#signal-theft).
 
 Move a broadcast every 45 seconds from the outer midspan deck to the west service platform, east platform and road. Give ten seconds of radio, symbol and lamp warning. The host awards one point per second to the sole occupying team regardless of numbers. Kills, empty sites and contested sites score zero. First to 90 or the leader at five minutes wins. Break ties with five uninterrupted seconds at a neutral deck site, then declare a draw after 30 seconds.
 
@@ -38,15 +43,15 @@ Tap for a static team ping or hold for Move, Cover or Need ammo. Show landmark, 
 
 **Gate.** Mirror 2v2 and 4v4 starts. In six of eight rounds both teams should score at two sites. Watch rotations and retakes. Move sites with a recurring spawn advantage over two seconds. Adjust warnings and access before expanding.
 
-#### 2. Switchyard 12, then Split Power
+#### 2. Switchyard 12 and Split Power · in development
 
-Block out a 36 × 32 m yard for 2–4 players, with staggered entrances and sheltered ends. Give the loud mail car two exits, put a blind turn and combined power crate at Dispatch, and screen a longer flank in the service trench. Aim for first contact in 4–8 seconds in duels.
+The offline trial supports duels against one bot and 2v2 with three bots in a 36 × 32 m yard, with staggered entrances and sheltered ends. Give the loud mail car two exits, put a blind turn and combined power crate at Dispatch, and screen a longer flank in the service trench. Aim for first contact in 4–8 seconds in duels.
 
-Then test private **Split Power** with the RPG in the mail car, Phase-40 in the trench and ammo at Dispatch. Announce both caches every 60 seconds and retain classic pickups. Mirror ten paired 2v2 openings. Each cache should draw at least three first pushes. Adjust cover before damage.
+Test **Split Power** with the RPG in the mail car, Phase-40 in the trench and ammo at Dispatch. Announce both caches every 60 seconds and retain classic pickups. Mirror ten paired 2v2 openings. Each cache should draw at least three first pushes. Adjust cover before damage.
 
 #### 3. Equipment and a support enemy
 
-Test one replacement at a time in private games or co-op with classic pickups and the original kit available.
+The offline **Co-op Support** trial runs ten waves on any standard arena. Try Splicer and Arc clamp separately or together. Echo and R-6 each have a separate solo Sector 7 trial with the Skirmish clock and kill limit.
 
 - **Echo puck** replaces flash. Play three seconds of surface-specific footsteps and a reload. A blink and final click reveal it. Bots investigate once. Players can shoot it or wait.
 - **R-6 carbine** replaces the AR-15. Try a modest optic, 12 rounds, 42 damage and 0.25 seconds between semi-auto shots. Even an 84-damage headshot needs a follow-up.
@@ -55,11 +60,17 @@ Test one replacement at a time in private games or co-op with classic pickups an
 
 **Gate.** Players should explain when to trade for each item and how to counter it. Check puck deception and disclosure on headphones, speakers and captions with matching cue timing.
 
+#### 4. Last Signal, Weekly Route and rotations · in development
+
+The solo Last Signal pilot covers two Bio-Vault rooms, a choice of escort and route, dropped-core recovery, two revives and a relay defense. Press leaves the same interruptible armor repair used in Co-op Support.
+
+Weekly Route uses versioned Sector 7 codes with difficulty and seed, fixed starts, timed gates, local bests, a route recap and the Night Runner plate. Listen hosts can save [three-match rotations](PLAYING_MULTIPLAYER.md#arena-rotation) with two-choice votes.
+
 ### Long term · after playtests · proposals
 
-1. **Last Signal.** Prototype two Bio-Vault rooms before linking a 15–20 minute co-op operation alongside survival. Copy iris data and risk a detour for a Foundry shortcut. Disable repairs to remove a Splicer or the press to remove an armored escort. Carry the core to Deadlock and defend a truck against the Juggernaut. Report which escort was removed. The host carries stage, choices and lives. Support solo switches, a carrier sidearm, dropped-core recovery, stage revivals and retries without accounts. Scale groups before health. Test solo, duo and full squads. Four of five groups should explain the effect of their factory choice.
+1. **Last Signal.** Expand the two-room solo pilot by linking a 15–20 minute co-op operation alongside survival. Copy iris data and risk a detour for a Foundry shortcut. Disable repairs to remove a Splicer or the press to remove an armored escort. Carry the core to Deadlock and defend a truck against the Juggernaut. Report which escort was removed. The host carries stage, choices and lives. Support solo switches, a carrier sidearm, dropped-core recovery, stage revivals and retries without accounts. Scale groups before health. Test solo, duo and full squads. Four of five groups should explain the effect of their factory choice.
 2. **Choose one arena after Switchyard.** If Signal Theft earns rematches, test **Floodgate 6** for 4–8 players with an exposed power bridge, sheltered armor culvert and side stairs. Later preview alternating sluices in the lobby and keep water below foot level. If Last Signal draws repeat groups, test **Listening Post** for solo or co-op with a gallery, receiver, trench and two approaches per objective. Pair radio warnings with lit sector numbers. Keep the dish sweep decorative until readable at all presets.
-3. **Local challenges.** Generate weekly codes containing map, rules version, difficulty and seed. Compare matching runs and award cosmetic plates, decals and patches without affecting team recognition. Try saved three-match rotations and two-choice votes. Start recaps with a local event map of routes, holds and the last stand. Consider bodycam replay only if players revisit recaps.
+3. **Local challenges.** Try more routes, cosmetic decals and patches. Extend event maps to holds and the last stand. Consider bodycam replay only if players revisit recaps.
 
 **Investment gate.** Invite the same five groups back after two weeks. Build another route if at least three try a different plan. Defer ranked queues, a full editor and mobile until returning groups ask.
 

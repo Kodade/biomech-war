@@ -43,7 +43,7 @@ func _run() -> void:
 	var menu := current_scene
 	menu._trials_btn.pressed.emit()
 	await process_frame
-	var echo: Button = root.gui_get_focus_owner()
+	var echo: Button = menu.get_node("FieldTrials").find_child("Echo", true, false)
 	var rifle: Button = echo.get_node(echo.focus_neighbor_bottom)
 	check(echo.text.contains("ECHO") and rifle.text.contains("R-6"), "Keyboard and pad choices")
 	check(Rect2(0, 0, 1280, 720).encloses(echo.get_parent().get_global_rect()), "Chooser fits 720p")
@@ -53,15 +53,14 @@ func _run() -> void:
 	check(root.gui_get_focus_owner().text.contains("Run this code"), "Weekly code entry from Field Trials")
 	_tap(JOY_BUTTON_B)
 	await process_frame
-	echo = root.gui_get_focus_owner()
-	check(echo.text.contains("ECHO"), "Back restores Field Trials")
-	echo.get_node(echo.focus_neighbor_top).pressed.emit()
+	check(root.gui_get_focus_owner().name == "Weekly", "Back restores Weekly in Field Trials")
+	_tap(JOY_BUTTON_B)
 	await process_frame
 	check(menu._trials_btn.has_focus() and not config.is_skirmish(), "Back cancels")
 	check(network.host_game(0) == OK, "Local lobby")
 	menu._refresh_lobby()
 	menu.launch_field_trial(trials.R6)
-	check(not menu._trials_btn.visible and not config.begin_field_trial(trials.ECHO), "Lobby blocks both launches")
+	check(not config.is_skirmish() and not config.begin_field_trial(trials.ECHO), "Lobby blocks both launches")
 	menu._on_leave_pressed()
 	menu._room_lookup_active = true
 	menu.launch_field_trial(trials.ECHO)
@@ -69,7 +68,8 @@ func _run() -> void:
 	menu._room_lookup_active = false
 	menu._trials_btn.pressed.emit()
 	await process_frame
-	_tap(JOY_BUTTON_DPAD_DOWN)
+	for i in 3:
+		_tap(JOY_BUTTON_DPAD_DOWN)
 	await process_frame
 	check(root.gui_get_focus_owner().text.contains("R-6"), "D-pad reaches carbine")
 	_tap(JOY_BUTTON_A)
@@ -128,8 +128,10 @@ func _run() -> void:
 	await scene_changed
 	await process_frame
 	check(config.field_trial() == trials.NONE and config.starting_primary == "MP5", "Menu restores loadout")
-	current_scene._open_field_trials()
+	current_scene.open_field_trials()
 	await process_frame
+	for i in 2:
+		_tap(JOY_BUTTON_DPAD_DOWN)
 	_tap(JOY_BUTTON_A)
 	await scene_changed
 	await process_frame

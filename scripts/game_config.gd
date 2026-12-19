@@ -19,7 +19,19 @@ var selected_map_id: String = "sector7_ruins" # Arena map ID from scripts/map_re
 
 # Milestone 5 multiplayer lobby settings (used by NetworkManager + main menu).
 var player_name: String = "OPERATOR"          # Callsign shown in the lobby roster / scoreboard
-var include_bots_in_mp: bool = true           # Host choice: fill multiplayer matches with Biomech AI bots
+# Session choices. A remote host temporarily overrides these until disconnect.
+const ROUND_CLASSIC := "classic"
+const ROUND_SHORT := "short"
+const MAX_BOTS := 5
+var round_preset := ROUND_CLASSIC
+var bot_count := MAX_BOTS
+# Compatibility for existing server scripts and the multiplayer toggle.
+var include_bots_in_mp: bool:
+	get:
+		return bot_count > 0
+	set(enabled):
+		if enabled != (bot_count > 0):
+			bot_count = MAX_BOTS if enabled else 0
 
 # Milestone 6 internet room codes (used by NetworkManager + RoomCodeClient + main menu).
 var room_server_url: String = "https://biomechwar.kodade.com"  # Default public room-code server URL
@@ -42,6 +54,7 @@ var deaths: int = 0
 #   Co-op Wave Survival ("coop", v0.1.8): all humans on Resistance vs. 10 Biomech waves.
 # Fair PvP reminder: a team is only a side + a colour. Hitbox, HP and speed are identical
 # for both teams (exactly like Man/Woman and the two skins).
+const MODE_SIGNAL := "signal_theft"
 const MODE_FFA: String = "ffa"
 const MODE_TDM: String = "tdm"
 ## v0.1.8 Co-op Wave Survival: every human operator fights together on the Resistance side
@@ -52,6 +65,10 @@ const TEAM_RESISTANCE: String = "resistance"
 const TEAM_BIOMECH: String = "biomech"
 
 var game_mode: String = MODE_FFA              # MODE_FFA, MODE_TDM or MODE_COOP (synced from the host in multiplayer)
+
+# Session only. Never serialize trial flags into profiles or lobby rules.
+enum SupportTrial { CLASSIC = 0, SPLICER = 1, ARC = 2, BOTH = 3 }
+var support_trial := SupportTrial.CLASSIC
 var player_team: String = TEAM_RESISTANCE     # Our side in Team Deathmatch (ignored in FFA)
 var friendly_fire: bool = false               # TDM: may teammates damage each other?
 
@@ -82,13 +99,38 @@ const CAMERA_SHAKE_MAX: float = 1.0
 var camera_shake_scale: float = 1.0           # 0.0 (off) .. 1.0 (full camera motion)
 
 
-# These sessions reuse FFA physics. Keep the menu choices across retries and
-# Practice -> Skirmish, including when the pause menu saves graphics settings.
-enum SoloSession { NONE, PRACTICE, SKIRMISH, ECHO, R6, LAST_SIGNAL }
-# A coded route is a quiet Practice variant, never part of the saved profile.
+# Keep temporary offline rules out of profile saves, including pause-menu saves.
+enum SoloSession { NONE, PRACTICE, SKIRMISH, SWITCHYARD, SUPPORT, ECHO, R6, LAST_SIGNAL }
+const SWITCHYARD_PATH := "res://scenes/switchyard_12.tscn"
+var split_power := false
+var reverse_yard := false
 var route_code := ""
 var _solo_session := SoloSession.NONE
 var _previous_operator: Dictionary = {}
+
+
+func is_short_round() -> bool:
+	return round_preset == ROUND_SHORT and not is_practice() and not is_skirmish() \
+		and not is_signal_theft() and not support_enabled()
+
+
+func wave_limit() -> int:
+	return 3 if is_short_round() else 10
+
+
+func competitive_bot_count() -> int:
+	if is_switchyard():
+		return 3 if is_tdm() else 1
+	if is_skirmish():
+		return MAX_BOTS
+	# A host may wait for a human opponent. Solo TDM needs an opposing bot.
+	var minimum := 1 if is_tdm() and not NetworkManager.is_multiplayer_active() else 0
+	return clampi(bot_count, minimum, MAX_BOTS)
+
+
+## Empty solo FFA is useful for learning routes, but has no opponent to beat.
+func is_solo_warmup() -> bool:
+	return game_mode == MODE_FFA and not NetworkManager.is_multiplayer_active() and competitive_bot_count() == 0
 
 
 func operator_for_profile() -> Dictionary:
@@ -121,6 +163,28 @@ func field_trial() -> SoloSession:
 	if _solo_session in [SoloSession.ECHO, SoloSession.R6] and _solo_rules_allowed() and not NetworkManager.is_join_pending():
 		return _solo_session
 	return SoloSession.NONE
+
+
+## Support uses a full co-op run without replacing the saved mode or arena.
+func begin_support_setup(map_id: String) -> void:
+	_begin_solo_session(SoloSession.SUPPORT)
+	selected_map_id = map_id
+	game_mode = MODE_COOP
+	player_team = TEAM_RESISTANCE
+
+
+func begin_switchyard(teams: bool, split: bool, reverse: bool) -> bool:
+	if NetworkManager.is_multiplayer_active() or NetworkManager.is_join_pending():
+		return false
+	_begin_solo_session(SoloSession.SWITCHYARD)
+	game_mode = MODE_TDM if teams else MODE_FFA
+	split_power = split
+	reverse_yard = reverse
+	return true
+
+
+func is_switchyard() -> bool:
+	return _solo_session == SoloSession.SWITCHYARD and not NetworkManager.is_multiplayer_active()
 
 
 func begin_practice() -> void:
@@ -163,8 +227,15 @@ func _begin_solo_session(session: SoloSession) -> void:
 func validate_solo_session(arena_path: String) -> void:
 	if _solo_session == SoloSession.NONE:
 		return
-	if arena_path == MapRegistryScript.get_scene_path("sector7_ruins") and _solo_rules_allowed():
+	if _solo_session == SoloSession.SUPPORT and support_enabled() and arena_path == MapRegistryScript.get_scene_path(selected_map_id):
 		return
+	if is_switchyard() and arena_path == SWITCHYARD_PATH:
+		return
+	if (is_practice() or is_skirmish()) and arena_path == MapRegistryScript.get_scene_path("sector7_ruins"):
+		return
+	support_trial = SupportTrial.CLASSIC
+	split_power = false
+	reverse_yard = false
 	route_code = ""
 	_solo_session = SoloSession.NONE
 	_previous_operator.clear()
@@ -204,6 +275,9 @@ func clear_solo_session() -> void:
 	player_team = _previous_operator.player_team
 	bot_difficulty = _previous_operator.bot_difficulty
 	_previous_operator.clear()
+	support_trial = SupportTrial.CLASSIC
+	split_power = false
+	reverse_yard = false
 	route_code = ""
 	_solo_session = SoloSession.NONE
 
@@ -218,14 +292,27 @@ func get_camera_shake_scale() -> float:
 	return clampf(camera_shake_scale, CAMERA_SHAKE_MIN, CAMERA_SHAKE_MAX)
 
 
-## True while the current / upcoming match is Team Deathmatch.
+func is_signal_theft() -> bool:
+	return game_mode == MODE_SIGNAL and selected_map_id == "deadlock_bridge"
+
+
+## Signal Theft shares TDM combat, team identity, spawns and result presentation.
 func is_tdm() -> bool:
-	return game_mode == MODE_TDM
+	return game_mode == MODE_TDM or is_signal_theft()
 
 
 ## v0.1.8: True while the current / upcoming match is Co-op Wave Survival.
 func is_coop() -> bool:
 	return game_mode == MODE_COOP
+
+
+func splicer_enabled() -> bool:
+	return is_last_signal() or support_enabled(SupportTrial.SPLICER)
+
+
+func support_enabled(feature: int = SupportTrial.BOTH) -> bool:
+	return (support_trial & feature) != 0 and is_coop() \
+		and not NetworkManager.is_multiplayer_active() and not NetworkManager.is_join_pending()
 
 
 ## "RESISTANCE" / "BIOMECH" for HUD banners and the winner screen; "SOLO" for no team.
@@ -323,6 +410,8 @@ func _ensure_input_actions() -> void:
 	_add_key_action("slot_9", [KEY_9])
 	_add_key_action("slot_0", [KEY_0])
 	_add_key_action("quick_smoke", [KEY_F])
+	_add_key_action("team_ping", [KEY_T])
+	_add_joy_button_action("team_ping", JOY_BUTTON_RIGHT_STICK)
 	_add_key_action("scoreboard", [KEY_TAB])
 	# v0.1.6: weapon-mounted flashlight toggle.
 	_add_key_action("toggle_flashlight", [KEY_L])
