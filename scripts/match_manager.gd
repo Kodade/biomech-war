@@ -20,6 +20,8 @@ extends Node
 ## duplicates are shown as "OPERATOR #2". Only the host judges kills, squad lives and match
 ## outcomes; the RPCs that replicate them are "authority" mode so clients cannot spoof them.
 
+const SKIRMISH_DURATION: float = 240.0
+const SKIRMISH_KILL_LIMIT: int = 10
 const MATCH_DURATION: float = 600.0  # 10 minutes
 const KILL_LIMIT: int = 25      # Free-For-All: first operator to 25 kills
 const TDM_KILL_LIMIT: int = 35  # Team Deathmatch: first team to 35 kills
@@ -106,8 +108,12 @@ func start_match() -> void:
 	if get_tree() != null:
 		get_tree().paused = false
 
-	# v0.1.8: Co-op counts survival time UP from 0; other modes count down from 10 minutes.
-	time_left = 0.0 if GameConfig.is_coop() else MATCH_DURATION
+	# Co-op counts upward. Practice owns its own training clock.
+	time_left = MATCH_DURATION
+	if GameConfig.is_coop() or GameConfig.is_practice():
+		time_left = 0.0
+	elif GameConfig.is_skirmish():
+		time_left = SKIRMISH_DURATION
 	_scores.clear()
 	team_scores = { GameConfig.TEAM_RESISTANCE: 0, GameConfig.TEAM_BIOMECH: 0 }
 	_winner_name = ""
@@ -369,8 +375,10 @@ func get_team_score(team_id: String) -> int:
 	return 0
 
 
-## Kills needed to win the current mode (35 per team in TDM, 25 per operator in FFA).
+## Kills needed to win a scored round.
 func get_kill_limit() -> int:
+	if GameConfig.is_skirmish():
+		return SKIRMISH_KILL_LIMIT
 	return TDM_KILL_LIMIT if GameConfig.is_tdm() else KILL_LIMIT
 
 
@@ -486,8 +494,8 @@ func _apply_kill_record(
 	if _is_multiplayer() and not _is_host():
 		return
 
-	# v0.1.8 Co-op: no kill-limit victory. WaveDirector decides win/loss via end_coop_match().
-	if GameConfig.is_coop():
+	# WaveDirector and the training session decide their own completion.
+	if GameConfig.is_coop() or GameConfig.is_practice():
 		return
 
 	# TDM victory: first team to TDM_KILL_LIMIT.
@@ -496,8 +504,8 @@ func _apply_kill_record(
 			_declare_winner(GameConfig.get_team_display_name(killer_team), "")
 		return
 
-	# FFA: first operator to KILL_LIMIT.
-	if not is_suicide and int(_scores[killer_id]["kills"]) >= KILL_LIMIT:
+	# Classic FFA and Skirmish share the same scoring rules.
+	if not is_suicide and int(_scores[killer_id]["kills"]) >= get_kill_limit():
 		_declare_winner(get_entity_display_name(killer_id), killer_id)
 
 
@@ -553,7 +561,9 @@ func _process(delta: float) -> void:
 		timer_updated.emit(time_left)
 		return
 
-	# Solo mode: unchanged v0.1.0 behavior
+	if GameConfig.is_practice():
+		return
+
 	time_left = maxf(0.0, time_left - delta)
 	timer_updated.emit(time_left)
 

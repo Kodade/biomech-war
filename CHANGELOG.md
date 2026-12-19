@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Learn the Sector 7 power crate route in offline Practice, then try a four-minute solo Skirmish. Both preserve career totals and Continue.
 - Join by code, cancel a pending connection and see the roster once the host confirms your place. Team Deathmatch checks for an opponent before starting.
 - Wait for the group to load, then return to the same lobby after a match. The host can change arenas and modes between rounds.
 - Keep scores, results and career stats separate for players with identical callsigns.

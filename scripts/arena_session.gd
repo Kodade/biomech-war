@@ -69,6 +69,8 @@ func configure(arena: Node3D, player_spawn_points: Array[Vector3]) -> void:
 ## Listen for disconnects immediately. Solo starts now, multiplayer waits for
 ## every admitted peer (including the server) to finish building the arena.
 func start_session(pickup_defs: Array, bot_spawns: Array) -> void:
+	# Validate before the match clock, scoring, HUD and spawns read the rules.
+	GameConfig.validate_solo_session(_arena.scene_file_path)
 	connect_network_signals()
 	if is_multiplayer():
 		# Only the host releases this barrier. A timeout returns us to the lobby.
@@ -103,9 +105,16 @@ func _begin_match(pickup_defs: Array, bot_spawns: Array) -> void:
 	if mm != null and mm.has_method("start_match"):
 		mm.start_match()
 
-	spawn_pickups(pickup_defs)
-	spawn_bots(bot_spawns)
-	spawn_players()
+	if GameConfig.is_practice():
+		spawn_players()
+		var practice := preload("res://scripts/sector7_practice.gd").new()
+		practice.name = "Sector7Practice"
+		_arena.add_child(practice)
+		practice.start(self, _arena.get_node("Player"), pickup_defs)
+	else:
+		spawn_pickups(pickup_defs)
+		spawn_bots(bot_spawns)
+		spawn_players()
 	apply_arena_acoustics()
 	Deployment.finish()
 
@@ -268,10 +277,10 @@ func spawn_pickups(pickup_defs: Array) -> void:
 		return
 	for idx: int in range(pickup_defs.size()):
 		var entry: Array = pickup_defs[idx]
-		_add_pickup(entry[0] as Vector3, int(entry[1]), idx)
+		add_pickup(entry[0] as Vector3, int(entry[1]), idx)
 
 
-func _add_pickup(pos: Vector3, p_type: int, idx: int) -> void:
+func add_pickup(pos: Vector3, p_type: int, idx: int) -> Area3D:
 	var p := Area3D.new()
 	p.name = "Pickup_%d" % idx
 	p.set_script(PickupScript)
@@ -279,6 +288,7 @@ func _add_pickup(pos: Vector3, p_type: int, idx: int) -> void:
 	p.position = pos
 	p.add_to_group("pickup")
 	_arena.add_child(p)
+	return p
 
 
 ## Spawns either the Co-op WaveDirector or deterministic arena bots ("Bot_0" .. "Bot_N")

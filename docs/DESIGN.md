@@ -65,6 +65,12 @@ A compact, symmetrical-ish 2–8 player arena (~60m × 60m) with three distinct 
 2. **The Scorched Courtyard (Mid Ground):** Ruined concrete pillars, burned-out barricades, red glowing machine wreckage, and sweeping searchlights cutting through blue night fog. Holds **Bulletproof Vest** and **Ammo** spawns.
 3. **Underground Bunker Tunnels (Low Ground):** Concrete storm-drain/bunker network running beneath the overpass with red emergency lighting. Tight corners tailor-made for the **MP5** and **Flashbangs**.
 
+### Sector 7 first deployment
+
+In the development build, Practice and Skirmish are temporary offline sessions on the real arena. Practice uses normal FFA movement, weapons and pickups. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. Route progress controls completion, so players can take their time below the overpass and find the ramp. The finish offers retry, main menu and a solo Skirmish using the player's chosen difficulty.
+
+Keep these sessions out of career totals and Continue. Restore the previous operator, map, mode and difficulty before populating the menu. Hide Practice during joins and live lobbies. Classic deployment and network rules stay independent. See the [roadmap](ROADMAP.md) for expansion criteria.
+
 ---
 
 ## 6. Character & Asset Pipeline

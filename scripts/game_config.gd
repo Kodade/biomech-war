@@ -10,6 +10,7 @@ extends Node
 ## Game version shown in the menu badge and compared against GitHub releases by
 ## scripts/update_checker.gd. Keep in sync with export_presets.cfg.
 const APP_VERSION: String = "0.4.7"
+const MapRegistryScript := preload("res://scripts/map_registry.gd")
 
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
@@ -36,7 +37,7 @@ var kills: int = 0
 var deaths: int = 0
 
 # v0.1.7 game modes + teams.
-#   Free-For-All ("ffa"): everyone for themselves, first to MatchManager.KILL_LIMIT wins.
+#   Free-For-All ("ffa"): everyone for themselves, first to MatchManager.get_kill_limit() wins.
 #   Team Deathmatch ("tdm"): Resistance vs. Biomech, first team to TDM_KILL_LIMIT wins.
 #   Co-op Wave Survival ("coop", v0.1.8): all humans on Resistance vs. 10 Biomech waves.
 # Fair PvP reminder: a team is only a side + a colour. Hitbox, HP and speed are identical
@@ -61,7 +62,11 @@ var friendly_fire: bool = false               # TDM: may teammates damage each o
 const DIFF_RECRUIT: String = "recruit"        # Easy: slower, softer, less accurate bots
 const DIFF_VETERAN: String = "veteran"        # Standard: the original v0.1.8 tuning
 const DIFF_TERMINATOR: String = "terminator"  # Brutal: tougher, faster, sharper bots
-var bot_difficulty: String = DIFF_VETERAN     # One of the DIFF_* IDs above
+# Practice reads Recruit without assigning it to the player's choice. In a
+# GDScript getter, the property name itself reads the stored value.
+var bot_difficulty: String = DIFF_VETERAN:
+	get:
+		return DIFF_RECRUIT if is_practice() else bot_difficulty
 
 # v0.1.9 gamepad settings (edited in the Start Menu SETTINGS panel, saved by ProfileManager).
 var gamepad_sensitivity: float = 2.6          # Right-stick look speed multiplier (1.0 .. 5.0)
@@ -75,6 +80,89 @@ var invert_y: bool = false                    # Invert vertical look (mouse + ri
 const CAMERA_SHAKE_MIN: float = 0.0
 const CAMERA_SHAKE_MAX: float = 1.0
 var camera_shake_scale: float = 1.0           # 0.0 (off) .. 1.0 (full camera motion)
+
+
+# These sessions reuse FFA physics. Keep the menu choices across retries and
+# Practice -> Skirmish, including when the pause menu saves graphics settings.
+enum SoloSession { NONE, PRACTICE, SKIRMISH }
+var _solo_session := SoloSession.NONE
+var _previous_operator: Dictionary = {}
+
+
+func operator_for_profile() -> Dictionary:
+	if not _previous_operator.is_empty():
+		return _previous_operator.duplicate()
+	return {
+		"callsign": player_name,
+		"gender": character_gender,
+		"skin": character_skin,
+		"starting_primary": starting_primary,
+		"selected_map": selected_map_id,
+		"matchmaker_url": room_server_url,
+		"game_mode": game_mode,
+		"player_team": player_team,
+		"bot_difficulty": bot_difficulty,
+	}
+
+
+func begin_practice() -> void:
+	_begin_solo_session(SoloSession.PRACTICE)
+
+
+func begin_skirmish() -> void:
+	_begin_solo_session(SoloSession.SKIRMISH)
+
+
+func _begin_solo_session(session: SoloSession) -> void:
+	clear_solo_session()
+	_previous_operator = operator_for_profile()
+	_solo_session = session
+	selected_map_id = "sector7_ruins"
+	game_mode = MODE_FFA
+
+
+## A direct scene change can bypass menu cleanup. Discard the old snapshot
+## without restoring it over the new arena's mode, difficulty or operator.
+func validate_solo_session(arena_path: String) -> void:
+	if _solo_session == SoloSession.NONE:
+		return
+	if arena_path == MapRegistryScript.get_scene_path("sector7_ruins") and _solo_rules_allowed():
+		return
+	_solo_session = SoloSession.NONE
+	_previous_operator.clear()
+	# Continue and career results need the actual map when the selection is stale.
+	if selected_map_id == "sector7_ruins" and not NetworkManager.is_multiplayer_active():
+		var map_id := arena_path.get_file().get_basename()
+		if MapRegistryScript.is_valid_map(map_id):
+			selected_map_id = map_id
+
+
+func _solo_rules_allowed() -> bool:
+	return game_mode == MODE_FFA and selected_map_id == "sector7_ruins" and not NetworkManager.is_multiplayer_active()
+
+
+func is_practice() -> bool:
+	return _solo_session == SoloSession.PRACTICE and _solo_rules_allowed()
+
+
+func is_skirmish() -> bool:
+	return _solo_session == SoloSession.SKIRMISH and _solo_rules_allowed()
+
+
+func clear_solo_session() -> void:
+	if _solo_session == SoloSession.NONE:
+		return
+	player_name = _previous_operator.callsign
+	character_gender = _previous_operator.gender
+	character_skin = _previous_operator.skin
+	starting_primary = _previous_operator.starting_primary
+	selected_map_id = _previous_operator.selected_map
+	room_server_url = _previous_operator.matchmaker_url
+	game_mode = _previous_operator.game_mode
+	player_team = _previous_operator.player_team
+	bot_difficulty = _previous_operator.bot_difficulty
+	_previous_operator.clear()
+	_solo_session = SoloSession.NONE
 
 
 func _ready() -> void:
@@ -207,6 +295,8 @@ func _ensure_input_actions() -> void:
 	_add_joy_axis_action("move_left", JOY_AXIS_LEFT_X, -1.0)
 	_add_joy_axis_action("move_right", JOY_AXIS_LEFT_X, 1.0)
 
+	# Some desktop input maps only provide keyboard events for UI confirmation.
+	_add_joy_button_action("ui_accept", JOY_BUTTON_A)
 	_add_joy_button_action("jump", JOY_BUTTON_A)
 	_add_joy_button_action("crouch", JOY_BUTTON_B)
 	_add_joy_button_action("sprint", JOY_BUTTON_LEFT_STICK)

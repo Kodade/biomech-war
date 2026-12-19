@@ -17,6 +17,8 @@
 2. Run `git clone https://github.com/Kodade/biomech-war.git`.
 3. Import `biomech-war/project.godot` in Godot and press **F5**.
 
+In the development build, select **Practice / Sector 7** offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. At the finish, retry or take the same route under fire in a solo **Skirmish** lasting four minutes or until someone reaches ten kills. Both preserve career totals and your last normal deployment. See the [roadmap](ROADMAP.md) for playtest goals.
+
 ## Controls
 
 | Action | Key / Mouse |
