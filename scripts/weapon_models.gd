@@ -42,6 +42,14 @@ static func build_weapon_model(weapon_id: String) -> Node3D:
 			return loaded
 
 	match weapon_id:
+		"echo":
+			var disc := preload("res://scripts/echo_puck.gd").model(0.65)
+			for piece in disc.get_children():
+				piece.layers = PBR.VIEWMODEL_LAYER
+				piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			return disc
+		"r6":
+			return preload("res://scripts/r6_carbine.gd").model(_build_ar15())
 		"ar15":
 			return _build_ar15()
 		"mp5":

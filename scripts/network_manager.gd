@@ -113,6 +113,7 @@ var match_state: MatchState = MatchState.LOBBY
 # A round number belongs to one ENet connection. Peer 1 must load the map even
 # on dedicated servers, where it has no player entry.
 var _round_id: int = 0
+var rotation := preload("res://scripts/arena_rotation.gd").new()
 var _waiting_for_arena: Dictionary = {}
 var _load_timer := Timer.new()
 
@@ -141,6 +142,8 @@ var _join_timer := Timer.new()
 
 
 func _ready() -> void:
+	rotation.name = "ArenaRotation"
+	add_child(rotation)
 	# Start in a clean offline state so is_multiplayer_active() is false for Solo play.
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	# v0.1.9: ProfileManager (an earlier autoload) has already restored the saved difficulty.
@@ -522,6 +525,7 @@ func start_multiplayer_match() -> void:
 	# Make sure everyone has the final roster + bot + map + mode settings before the scene loads.
 	_broadcast_roster()
 	_rpc_load_arena.rpc(_round_id + 1, target_scene)
+	rotation.deployed(_round_id)
 
 
 ## A listen host can keep the same room, players and connection for a rematch.
@@ -529,6 +533,7 @@ func return_to_lobby() -> void:
 	if is_dedicated_server or match_state != MatchState.POST_MATCH:
 		return
 	if is_multiplayer_active() and multiplayer.is_server():
+		rotation.advance()
 		_reopen_lobby()
 
 
@@ -615,6 +620,8 @@ func set_game_mode(mode_id: String) -> void:
 		return
 	if is_multiplayer_active() and not multiplayer.is_server():
 		return
+	if not rotation.supports(mode_id):
+		rotation.reset()
 	var previous_mode: String = game_mode
 	GameConfig.game_mode = mode_id
 	game_mode = mode_id
@@ -861,6 +868,7 @@ func _cancel_loading() -> void:
 func _rpc_return_to_lobby(round_id: int) -> void:
 	if not _sent_by_server() or round_id != _round_id or match_state == MatchState.LOBBY:
 		return
+	rotation.clear_ballot()
 	if match_state == MatchState.LOADING:
 		Deployment.hide()
 		lobby_notice = "Deployment cancelled. A player left or took too long to load. Check teams and try again."
@@ -906,6 +914,7 @@ func _on_peer_disconnected(id: int) -> void:
 		return
 	var removed: bool = players.erase(id)
 	if removed:
+		rotation.departed(id)
 		_broadcast_roster()
 	if removed and match_state == MatchState.LOADING:
 		# Re-check the remaining roster before releasing the barrier.
@@ -1239,6 +1248,7 @@ func _ensure_dedicated_autostart_poll() -> void:
 
 ## Close any existing ENet peer and fall back to offline mode.
 func _reset_peer() -> void:
+	rotation.reset()
 	# Milestone 6: a host leaving takes its room code down with it (fire-and-forget; the
 	# server would expire it anyway). Cancel any pending "host with code" request too.
 	_join_timer.stop()

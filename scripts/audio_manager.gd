@@ -77,7 +77,7 @@ const DETAIL_BUS := {"strap": &"Foley", "settle": &"Foley", "select": &"UI", "en
 ## Which mixer bus each clip plays on (from default_bus_layout.tres). Clips not
 ## listed use "SFX". Missing buses fall back to SFX, then Master.
 const CLIP_BUS: Dictionary = {
-	"gun_ar15": &"Weapons", "gun_mp5": &"Weapons", "gun_1911": &"Weapons",
+	"gun_r6": &"Weapons", "gun_ar15": &"Weapons", "gun_mp5": &"Weapons", "gun_1911": &"Weapons",
 	"gun_rpg": &"Weapons", "gun_shotgun": &"Weapons", "gun_sniper": &"Weapons",
 	"gun_plasma": &"Weapons",
 	"reload": &"Foley", "empty_click": &"Foley", "smoke_hiss": &"Foley",
@@ -750,6 +750,8 @@ func _is_host() -> bool:
 
 func _gunshot_spec(weapon_name: String) -> Dictionary:
 	match weapon_name:
+		"R-6":
+			return {"clip": "gun_r6", "vol_2d": -2.0, "vol_3d": 2.0, "jitter": 0.02, "max_dist": 95.0}
 		"AR-15":
 			return {"clip": "gun_ar15", "vol_2d": -2.0, "vol_3d": 2.0, "jitter": 0.04, "max_dist": 95.0}
 		"MP5":
@@ -905,6 +907,7 @@ func _build_all_clips() -> void:
 	_synth_clip("pickup_ammo", _make_chime.bind([880.0, 1318.5], 0.07, false), 1)
 	_synth_clip("pickup_vest", _make_chime.bind([659.3, 987.8, 1318.5], 0.06, false), 1)
 	_synth_clip("pickup_rpg", _make_chime.bind([523.3, 784.0], 0.09, true), 1)
+	_synth_clip("gun_r6", preload("res://scripts/r6_carbine.gd").shot.bind(self), 1)
 
 
 ## AR-15 (5.56): very sharp supersonic crack + punchy low thump + short room echo.

@@ -94,6 +94,7 @@ var _lobby_actions: HBoxContainer
 var _lobby_box: VBoxContainer   # roster + start / leave (shown when hosting or connected)
 var _lobby_header: Label
 var _edit_lobby_btn: Button
+var _rotation_editor := preload("res://scripts/rotation_editor.gd").new()
 var _back_to_lobby_btn: Button
 var _start_warning: Label
 var _join_target: Control
@@ -137,8 +138,8 @@ var _heading_font: Font
 var _mono_font: Font
 
 # v0.1.6 profile / update / settings widgets
+var _trials_btn: Button
 var _practice_btn: Button
-var _route_btn: Button
 var _continue_btn: Button
 var _career_label: Label
 var _update_banner: Button
@@ -298,13 +299,13 @@ func _build_menu() -> void:
 	_career_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_quick_play_btn = _nav_button("QUICK PLAY     /     SECTOR 7", 108, _on_quick_play_pressed)
 	_quick_play_btn.tooltip_text = "Play Sector 7 Ruins with your saved loadout"
-	_quick_customize_btn = _nav_button("CUSTOMIZE", 156, _on_quick_customize_pressed)
-	_quick_mp_btn = _nav_button("MULTIPLAYER", 204, _on_quick_multiplayer_pressed)
-	_settings_btn = _nav_button("SETTINGS", 252, _open_settings)
-	_practice_btn = _nav_button("PRACTICE     /     SECTOR 7", 300, _on_practice_pressed)
+	_quick_customize_btn = _nav_button("CUSTOMIZE", 154, _on_quick_customize_pressed)
+	_quick_mp_btn = _nav_button("MULTIPLAYER", 200, _on_quick_multiplayer_pressed)
+	_trials_btn = _nav_button("FIELD TRIALS     /     SOLO", 246, _open_field_trials)
+	_settings_btn = _nav_button("SETTINGS", 292, _open_settings)
+	_practice_btn = _nav_button("PRACTICE     /     SECTOR 7", 338, _on_practice_pressed)
 	_practice_btn.tooltip_text = "Learn the power crate route, then try a four-minute solo Skirmish"
-	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 348, _on_continue_pressed)
-	_route_btn = _nav_button("WEEKLY ROUTE", 396, open_local_challenge)
+	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 384, _on_continue_pressed)
 	_subtitle_label = _label_at("", Vector2(46, 462), 39, COLOR_TEXT)
 	_map_summary_label = _label_at("", Vector2(48, 517), 15, Color("bdcddd"))
 	_map_summary_label.size.x = 378
@@ -382,7 +383,7 @@ func _nav_button(title: String, y: float, action: Callable) -> Button:
 	button.text = "    " + title
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.position = Vector2(48, y)
-	button.size = Vector2(346, 43)
+	button.size = Vector2(346, 42)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_heading_font(button, 20)
 	for state in ["normal", "hover", "focus", "pressed"]:
@@ -818,7 +819,7 @@ func _on_loadout_changed() -> void:
 func open_local_challenge(on_back := Callable()) -> void:
 	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
 		return
-	var previous := get_viewport().gui_get_focus_owner()
+	var previous := get_viewport().gui_get_focus_owner() if not on_back.is_valid() else null
 	var panel := preload("res://scripts/route_panel.gd").new()
 	add_child(panel)
 	panel.setup(_launch_route, func():
@@ -838,6 +839,25 @@ func _launch_route(code: String) -> void:
 	_apply_selections_to_config()
 	if GameConfig.begin_local_challenge(code):
 		_load_solo_arena(GameConfig.selected_map_id)
+
+
+func _open_field_trials() -> void:
+	if not Deployment.visible and not _joining() and not NetworkManager.is_multiplayer_active():
+		preload("res://scripts/ui/kit_trials.gd").new().open(self, _trials_btn)
+
+
+func launch_field_trial(session: GameConfig.SoloSession) -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	_apply_selections_to_config()
+	if GameConfig.begin_field_trial(session):
+		_load_solo_arena(GameConfig.selected_map_id)
+
+
+func launch_last_signal() -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	get_tree().change_scene_to_file("res://scenes/last_signal.tscn")
 
 
 ## Practice is offline only. Recheck on activation in case a join just started.
@@ -1149,6 +1169,8 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_edit_lobby_btn = Button.new()
 	_edit_lobby_btn.pressed.connect(_edit_lobby)
 	_lobby_box.add_child(_edit_lobby_btn)
+	_lobby_box.add_child(_rotation_editor)
+	_rotation_editor.edited.connect(_refresh_lobby)
 
 	_back_to_lobby_btn = Button.new()
 	_back_to_lobby_btn.text = "BACK TO LOBBY"
@@ -1489,7 +1511,7 @@ func _refresh_lobby() -> void:
 	var is_host := in_lobby and NetworkManager.is_host()
 	var setup := not in_lobby and not joining
 	_practice_btn.visible = setup
-	_route_btn.visible = setup
+	_trials_btn.visible = setup
 	var changed_view := _lobby_box.visible != in_lobby or _setup_box.visible != setup
 	_setup_box.visible = setup
 	_lobby_box.visible = in_lobby
@@ -1497,6 +1519,7 @@ func _refresh_lobby() -> void:
 	_leave_btn.text = "CANCEL JOIN" if joining else "LEAVE LOBBY"
 	_waiting_label.visible = joining or (in_lobby and not is_host)
 	_waiting_label.text = "Joining…" if joining else "Waiting for host"
+	_rotation_editor.refresh(is_host)
 	_edit_lobby_btn.visible = in_lobby and (is_host or GameConfig.is_tdm())
 	_edit_lobby_btn.text = "MAP & MATCH SETTINGS" if is_host else "CHOOSE TEAM"
 	_start_btn.visible = is_host
@@ -1517,7 +1540,7 @@ func _refresh_lobby() -> void:
 	_public_room_check.disabled = in_lobby and not is_host
 	_public_room_check.set_pressed_no_signal(NetworkManager.is_public_room)
 	if _map_btn != null:
-		_map_btn.disabled = joining or (in_lobby and not is_host)
+		_map_btn.disabled = joining or (in_lobby and not is_host) or not NetworkManager.rotation.itinerary.is_empty()
 		_select_map_dropdown_by_id(GameConfig.selected_map_id)
 	_refresh_map_info()
 	_refresh_mode_widgets()
@@ -1597,7 +1620,7 @@ func _wire_menu_focus_neighbors() -> void:
 		return
 
 	var left_rows: Array = []
-	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _practice_btn, _continue_btn, _route_btn]:
+	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _trials_btn, _settings_btn, _practice_btn, _continue_btn]:
 		if _is_control_navigable(button):
 			left_rows.append([button])
 	var right_rows: Array = []
@@ -1634,7 +1657,7 @@ func _wire_menu_focus_neighbors() -> void:
 			if _is_control_navigable(ctrl):
 				right_rows.append([ctrl])
 	else:
-		for ctrl in [_bots_check, _public_room_check, _edit_lobby_btn, _copy_code_btn]:
+		for ctrl in [_bots_check, _public_room_check, _edit_lobby_btn] + _rotation_editor.get_children() + [_copy_code_btn]:
 			if _is_control_navigable(ctrl):
 				right_rows.append([ctrl])
 
@@ -1892,7 +1915,6 @@ func _refresh_career() -> void:
 		var last_map: String = str(stats.get("last_map_id", ""))
 		var has_last: bool = last_map != "" and MapRegistryScript.is_valid_map(last_map)
 		_continue_btn.visible = has_last
-		_route_btn.position.y = 396 if has_last else 348
 		if has_last:
 			_continue_btn.tooltip_text = "Solo vs bots on %s" % MapRegistryScript.get_display_name(last_map)
 		_wire_menu_focus_neighbors()

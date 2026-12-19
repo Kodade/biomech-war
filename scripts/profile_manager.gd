@@ -203,7 +203,7 @@ func apply_settings() -> void:
 
 ## Adds one finished match to the lifetime career totals and saves immediately.
 func record_match_result(kills: int, deaths: int, won: bool, map_id: String) -> void:
-	if GameConfig.is_practice() or GameConfig.is_skirmish():
+	if GameConfig.is_practice() or GameConfig.is_skirmish() or GameConfig.is_last_signal():
 		return
 	total_kills += maxi(0, kills)
 	total_deaths += maxi(0, deaths)
@@ -234,3 +234,21 @@ func get_career_stats() -> Dictionary:
 		"last_map_id": last_map_id,
 		"highest_wave": highest_wave,
 	}
+
+
+## Keep the explicit host save independent of automatic operator profile saves.
+func load_rotation() -> Array:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://rotation.cfg") == OK:
+		var order = cfg.get_value("host", "maps", [])
+		if order is Array and preload("res://scripts/arena_rotation.gd").valid(order):
+			return order
+	return preload("res://scripts/arena_rotation.gd").CORE.slice(0, 3)
+
+
+func save_rotation(order: Array) -> Error:
+	if not preload("res://scripts/arena_rotation.gd").valid(order):
+		return ERR_INVALID_PARAMETER
+	var cfg := ConfigFile.new()
+	cfg.set_value("host", "maps", order)
+	return cfg.save("user://rotation.cfg")

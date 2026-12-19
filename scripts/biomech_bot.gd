@@ -180,6 +180,7 @@ var _memory_timer: float = 0.0     # > 0 while the bot still "remembers" the pla
 var _sight_timer: float = 0.0
 var _has_los: bool = false         # cached result of the last line-of-sight check
 var _player: Node3D = null
+var _echo: Node3D
 
 var _burst_shots_left: int = 0
 var _shot_timer: float = 0.0
@@ -556,7 +557,12 @@ func _physics_process(delta: float) -> void:
 	_update_state(delta)
 
 	var desired := Vector3.ZERO  # horizontal velocity this frame
+	# A real sighting or stun ends the investigation, even if the puck keeps playing.
+	if is_instance_valid(_echo) and (_has_los or state == State.STUNNED or _echo.is_queued_for_deletion()):
+		_echo = null
 	match state:
+		State.PATROL, State.CHASE when is_instance_valid(_echo):
+			desired = _tick_echo(delta)
 		State.PATROL:
 			desired = _tick_patrol(delta)
 		State.CHASE:
@@ -926,6 +932,21 @@ func _set_state(new_state: State) -> void:
 
 
 # --- PATROL -----------------------------------------------------------------
+
+func investigate_echo(puck: Node3D) -> void:
+	if not _dead and not _has_los and state != State.STUNNED:
+		_echo = puck
+
+
+func _tick_echo(delta: float) -> Vector3:
+	var flat := _flat(_echo.global_position - global_position)
+	if flat.length() <= WAYPOINT_REACHED:
+		_echo = null
+		return Vector3.ZERO
+	var dir := _steer_chase(flat.normalized(), flat.length(), delta)
+	_face_direction(dir, delta)
+	return dir * _chase_speed
+
 
 func _tick_patrol(delta: float) -> Vector3:
 	if _route.is_empty():
@@ -1490,6 +1511,7 @@ func _die(
 	weapon_name: String = "",
 	was_headshot: bool = false
 ) -> void:
+	_echo = null
 	_dead = true
 	_stun_timer = 0.0
 	_burst_shots_left = 0

@@ -76,6 +76,8 @@ var weapon_label: Label
 var ammo_label: Label
 var score_label: Label
 var toast_label: Label
+var _echo_caption: Label
+var _echo_time := 0.0
 var hitmarker_label: Label
 var flash_overlay: ColorRect
 var damage_overlay: ColorRect
@@ -150,6 +152,7 @@ var _end_panel: PanelContainer
 var _end_title_label: Label
 var _end_winner_label: Label
 var _end_scroll: ScrollContainer
+var _ballot: VBoxContainer
 var _end_rows_box: VBoxContainer
 var _play_again_btn: Button
 var _end_main_menu_btn: Button
@@ -517,6 +520,9 @@ func _process(delta: float) -> void:
 		_last_second = second
 		_rec_clock.text = "REC  ●  %s" % Time.get_time_string_from_system()
 
+	if _echo_time > 0.0:
+		_echo_time -= delta
+		_echo_caption.visible = _echo_time > 0.0
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
@@ -630,7 +636,7 @@ func _connect_match_manager() -> void:
 
 
 func _on_hud_match_ended(_winner_name: String, player_won: bool) -> void:
-	if _career_recorded or GameConfig.is_practice() or GameConfig.is_skirmish():
+	if _career_recorded or GameConfig.is_practice() or GameConfig.is_skirmish() or GameConfig.is_last_signal():
 		return
 	_career_recorded = true
 	var profile_mgr: Node = get_node_or_null("/root/ProfileManager")
@@ -1577,7 +1583,16 @@ func _update_status_badges(player: Node3D, hud_visible: bool) -> void:
 
 	if _controls_hint_label != null and gamepad_active != _last_using_gamepad:
 		_last_using_gamepad = gamepad_active
-		_controls_hint_label.text = HINT_TEXT_GAMEPAD if gamepad_active else HINT_TEXT_KBM
+		_controls_hint_label.text = HINT_TEXT_GAMEPAD if gamepad_active else _kit_hint()
+
+
+func _kit_hint() -> String:
+	match GameConfig.field_trial():
+		GameConfig.SoloSession.ECHO:
+			return HINT_TEXT_KBM.replace("FLASH", "ECHO")
+		GameConfig.SoloSession.R6:
+			return HINT_TEXT_KBM.replace("AR15", "R-6")
+	return HINT_TEXT_KBM
 
 
 func _make_bar_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
@@ -1652,7 +1667,13 @@ func _build_match_bar() -> void:
 		diff_div.add_theme_color_override("font_color", Color(BRAND_BLUE.r, BRAND_BLUE.g, BRAND_BLUE.b, 0.55))
 		diff_div.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(diff_div)
-		row.add_child(_make_difficulty_pill("SKIRMISH · " if GameConfig.is_skirmish() else "", 11))
+		var mode := "SKIRMISH · " if GameConfig.is_skirmish() else ""
+		match GameConfig.field_trial():
+			GameConfig.SoloSession.ECHO:
+				mode = "ECHO · "
+			GameConfig.SoloSession.R6:
+				mode = "R-6 · "
+		row.add_child(_make_difficulty_pill(mode, 11))
 
 	# v0.1.7 TDM Score Banner: RESISTANCE <score> | <time> | <score> BIOMECH + FIRST TO 35
 	_tdm_match_bar = PanelContainer.new()
@@ -2247,7 +2268,7 @@ func _build_pause_menu() -> void:
 	var heading := _readout_label(legend, 17, BRAND_CYAN)
 	heading.text = "CONTROLS"
 	_controls_hint_label = _readout_label(legend, 15, Color("deebfa"), true)
-	_controls_hint_label.text = HINT_TEXT_KBM
+	_controls_hint_label.text = _kit_hint()
 	_controls_hint_label.add_theme_constant_override("line_spacing", 5)
 
 	_pause_panel = PanelContainer.new()
@@ -2822,6 +2843,13 @@ func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[
 	_end_backdrop.visible = true
 	_end_panel.visible = true
 	_configure_end_screen_focus()
+	if _ballot == null and _is_multiplayer() and not NetworkManager.rotation.choices.is_empty():
+		_end_scroll.custom_minimum_size.y = 148
+		_ballot = preload("res://scripts/rotation_ballot.gd").new()
+		var box := _end_scroll.get_parent()
+		box.add_child(_ballot)
+		box.move_child(_ballot, _end_scroll.get_index() + 1)
+		_ballot.open(_play_again_btn, _end_main_menu_btn)
 
 
 func update_vitals(hp: float, armor: float) -> void:
@@ -2860,6 +2888,21 @@ func update_weapon(weapon_name: String, mag: int, reserve: int, is_reloading: bo
 func update_score() -> void:
 	var map_title: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
 	score_label.text = map_title
+
+
+func show_echo_caption(caption: String) -> void:
+	if _echo_caption == null:
+		_echo_caption = Label.new()
+		add_child(_echo_caption)
+		_echo_caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		_echo_caption.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_echo_caption.position.y = 104
+		_echo_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_echo_caption.add_theme_font_size_override("font_size", 18)
+		_echo_caption.add_theme_constant_override("outline_size", 6)
+	_echo_caption.text = caption
+	_echo_caption.show()
+	_echo_time = 0.75
 
 
 func show_toast(msg: String, duration: float = 2.5) -> void:

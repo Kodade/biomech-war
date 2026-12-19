@@ -52,6 +52,12 @@ async function run() {
       assert.match(log, expected);
     }
 
+    if (process.argv.includes('--rotation')) {
+      await Promise.all(['host', 'guest'].map(role =>
+        play(role, 'test_rotation_vote', [temp, url, port], /PASS rotation vote/)));
+      return;
+    }
+
     await Promise.all(['host', 'guest'].map(role =>
       play(role, 'playtest_lobby', [temp, url, port], /PASS two rounds on one connection/)));
 

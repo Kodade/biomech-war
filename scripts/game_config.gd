@@ -84,7 +84,7 @@ var camera_shake_scale: float = 1.0           # 0.0 (off) .. 1.0 (full camera mo
 
 # These sessions reuse FFA physics. Keep the menu choices across retries and
 # Practice -> Skirmish, including when the pause menu saves graphics settings.
-enum SoloSession { NONE, PRACTICE, SKIRMISH }
+enum SoloSession { NONE, PRACTICE, SKIRMISH, ECHO, R6, LAST_SIGNAL }
 # A coded route is a quiet Practice variant, never part of the saved profile.
 var route_code := ""
 var _solo_session := SoloSession.NONE
@@ -107,6 +107,22 @@ func operator_for_profile() -> Dictionary:
 	}
 
 
+## Trial variants share the short round, replay and profile safeguards.
+func begin_field_trial(session: SoloSession) -> bool:
+	if session not in [SoloSession.ECHO, SoloSession.R6]:
+		return false
+	if NetworkManager.is_multiplayer_active() or NetworkManager.is_join_pending():
+		return false
+	_begin_solo_session(session)
+	return true
+
+
+func field_trial() -> SoloSession:
+	if _solo_session in [SoloSession.ECHO, SoloSession.R6] and _solo_rules_allowed() and not NetworkManager.is_join_pending():
+		return _solo_session
+	return SoloSession.NONE
+
+
 func begin_practice() -> void:
 	_begin_solo_session(SoloSession.PRACTICE)
 
@@ -124,6 +140,14 @@ func begin_local_challenge(code: String) -> bool:
 
 func begin_skirmish() -> void:
 	_begin_solo_session(SoloSession.SKIRMISH)
+
+
+func begin_last_signal() -> bool:
+	if NetworkManager.is_multiplayer_active() or NetworkManager.is_join_pending():
+		return false
+	_begin_solo_session(SoloSession.LAST_SIGNAL)
+	selected_map_id = "bio_vault"
+	return true
 
 
 func _begin_solo_session(session: SoloSession) -> void:
@@ -159,8 +183,12 @@ func is_practice() -> bool:
 	return _solo_session == SoloSession.PRACTICE and _solo_rules_allowed()
 
 
+func is_last_signal() -> bool:
+	return _solo_session == SoloSession.LAST_SIGNAL and not NetworkManager.is_multiplayer_active()
+
+
 func is_skirmish() -> bool:
-	return _solo_session == SoloSession.SKIRMISH and _solo_rules_allowed()
+	return _solo_session in [SoloSession.SKIRMISH, SoloSession.ECHO, SoloSession.R6] and _solo_rules_allowed()
 
 
 func clear_solo_session() -> void:
