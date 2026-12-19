@@ -168,6 +168,7 @@ func _run() -> void:
 		var expected := "[R3] LIGHT: ON" if pad_active else "[K] LIGHT: ON"
 		check(badge.is_visible_in_tree() and badge.text == expected, "live flashlight badge " + expected)
 	operator.free()
+	await _check_ammo_bounds(controls)
 	var player = load("res://scripts/player.gd").new()
 	Input.action_press("ads")
 	Input.action_press("crouch")
@@ -208,3 +209,27 @@ func _run() -> void:
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	quit(int(failures > 0))
+
+
+func _check_ammo_bounds(controls) -> void:
+	var prefs = root.get_node("ProfileManager").comfort
+	var previous: bool = prefs.large_text
+	controls.assign("toggle_flashlight", 0, "k%d" % KEY_PAGEDOWN)
+	for large in [false, true]:
+		prefs.large_text = large
+		var operator = load("res://scenes/player.tscn").instantiate()
+		root.add_child(operator)
+		var hud = operator.hud
+		hud.update_weapon("PHASE-40 PLASMA", 100, 0, true)
+		await process_frame
+		await process_frame
+		if DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			await process_frame
+		var panel: Rect2 = hud._ammo_panel.get_global_rect()
+		check(hud._flashlight_badge.text.begins_with("[PageDown]") and hud.weapon_label.text == "PHASE-40 PLASMA"
+			and panel.end.x == 1260 and panel.encloses(hud.weapon_label.get_global_rect())
+			and panel.encloses(hud._flashlight_badge.get_global_rect()),
+			"Phase-40 bounds at 720p, large=%s %s" % [large, panel])
+		operator.free()
+	prefs.large_text = previous
