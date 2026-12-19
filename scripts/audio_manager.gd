@@ -619,6 +619,46 @@ func play_landing(surface: String, fall_speed: float) -> void:
 	_play_2d("settle", lerpf(-16.0, -6.0, weight), lerpf(1.12, 0.87, weight))
 
 
+## Audition the same mix as live play without changing the active map or
+## stealing a gameplay voice. Stop the looping bed even if Settings closes.
+var _sample: AudioStreamPlayer
+var _sample_timer: Timer
+
+
+func play_sample(bus: String) -> void:
+	if _sample == null:
+		_sample = AudioStreamPlayer.new()
+		add_child(_sample)
+		_sample_timer = Timer.new()
+		_sample_timer.one_shot = true
+		_sample_timer.timeout.connect(stop_sample)
+		add_child(_sample_timer)
+	stop_sample()
+	match bus:
+		"Ambience":
+			_sample.stream = load(AMBIENCE_PATH % DEFAULT_ARENA_ID)
+			_sample.volume_db = -10.0
+		"Feedback":
+			_sample.stream = _pick_clip("hit_head")
+			_sample.volume_db = -5.0 + sfx_volume_db
+		"UI":
+			_sample.stream = _pick_clip("select")
+			_sample.volume_db = -19.0 + sfx_volume_db
+		_:
+			return
+	if _sample.stream != null:
+		_sample.bus = bus
+		_sample.play()
+		_sample_timer.start(3.0)
+
+
+func stop_sample() -> void:
+	if _sample != null:
+		_sample_timer.stop()
+		_sample.stop()
+		_sample.stream = null
+
+
 func play_menu_cue(deploy := false) -> void:
 	_play_2d("engage" if deploy else "select", -14.0 if deploy else -19.0, 1.0)
 

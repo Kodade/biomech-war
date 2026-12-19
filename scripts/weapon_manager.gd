@@ -256,6 +256,8 @@ const SLOT_ACTIONS: Dictionary = {
 const STARTING_PRIMARY_SLOTS: Dictionary = {"AR-15": 1, "MP5": 2, "M870": 7, "M24": 8}
 
 var current_slot: int = 1
+var _last_firearm := 0
+var _before_throw := 0
 var _cooldown: float = 0.0
 var _reloading: bool = false
 var _reload_remaining: float = 0.0
@@ -300,7 +302,7 @@ func setup_host(player: CharacterBody3D) -> void:
 
 func _send_input(action: String, slot: int) -> void:
 	if not _host_proxy and is_instance_valid(owner_player) and owner_player.has_method("send_weapon_input"):
-		owner_player.send_weapon_input(action, slot, -camera.global_basis.z, Input.is_action_pressed("ads"))
+		owner_player.send_weapon_input(action, slot, -camera.global_basis.z, _aiming())
 
 
 ## One reliable message per trigger event, including misses. Limit cadence
@@ -423,6 +425,10 @@ func _install_detonation_effects() -> void:
 		GrenadeScript.effects_for(arena)
 
 
+func _aiming() -> bool:
+	return is_instance_valid(owner_player) and owner_player.has_method("is_aiming") and owner_player.is_aiming()
+
+
 func _process(delta: float) -> void:
 	if _reloading:
 		_reload_remaining -= delta
@@ -442,7 +448,7 @@ func _process(delta: float) -> void:
 			_muzzle_light.visible = false
 
 	# Smooth ADS interpolation, recoil recovery, and reload animation
-	var is_ads := Input.is_action_pressed("ads") and not _reloading
+	var is_ads := _aiming() and not _reloading
 	var target_pos := _ads_pos if is_ads else _hip_pos
 	_base_pos = _base_pos.lerp(target_pos, 1.0 - exp(-delta * 14.0))
 
@@ -526,6 +532,12 @@ func switch_slot(slot: int) -> void:
 	if slot == current_slot:
 		return
 	_cancel_reload()
+	# Grenades temporarily hide the most recent gun without displacing
+	# the previous one. Returning to that gun keeps the swap pair intact.
+	if _is_firearm(current_slot):
+		_before_throw = current_slot
+	if _is_firearm(slot) and slot != _before_throw:
+		_last_firearm = _before_throw
 	current_slot = slot
 	_send_input("equip", slot)
 	_set_scoped(false)
@@ -533,9 +545,17 @@ func switch_slot(slot: int) -> void:
 	_emit_state()
 
 
+func _is_firearm(slot: int) -> bool:
+	return weapons[slot].type not in ["frag", "flash", "smoke"]
+
+
+func select_last_firearm() -> void:
+	switch_slot(_last_firearm if _is_firearm(current_slot) else _before_throw)
+
+
 ## Cycles through all currently unlocked weapon slots (+1 next, -1 previous),
 ## wrapping around cleanly for controller shoulder buttons (LB/RB) and mouse wheel.
-func cycle_weapon(direction: int) -> void:
+func cycle_weapon(direction: int, guns_only := false) -> void:
 	if direction == 0:
 		return
 	var step: int = 1 if direction > 0 else -1
@@ -547,8 +567,7 @@ func cycle_weapon(direction: int) -> void:
 		var w: Dictionary = weapons[slot] as Dictionary
 		if not bool(w.get("unlocked", false)):
 			continue
-		var w_type: String = String(w.get("type", ""))
-		if (w_type == "frag" or w_type == "flash" or w_type == "smoke") and int(w.get("mag", 0)) <= 0 and slot != current_slot:
+		if not _is_firearm(slot) and slot != current_slot and (guns_only or int(w.get("mag", 0)) <= 0):
 			continue
 		unlocked_slots.append(slot)
 	if unlocked_slots.size() <= 1:
@@ -664,11 +683,11 @@ func _fire_once(w: Dictionary) -> void:
 	w["mag"] -= 1
 	_cooldown += float(w["fire_rate"])
 
-	var ads_mult := 0.55 if Input.is_action_pressed("ads") else 1.0
+	var ads_mult := 0.55 if _aiming() else 1.0
 	var recoil_amount: float = w["recoil"] * ads_mult
 
 	# Smooth viewmodel recoil kickback (position + upward pitch kick)
-	_recoil_offset.z += 0.055 * (0.7 if Input.is_action_pressed("ads") else 1.0)
+	_recoil_offset.z += 0.055 * (0.7 if _aiming() else 1.0)
 	_recoil_offset.y += 0.012
 	_recoil_rot.x += clamp(recoil_amount * 7.5, 0.06, 0.28)
 	_recoil_rot.z += randf_range(-0.025, 0.025)
@@ -695,7 +714,7 @@ func _fire_once(w: Dictionary) -> void:
 				am.play_gunshot(w["name"])
 				if am.has_method("broadcast_gunshot_3d"):
 					am.broadcast_gunshot_3d(w["name"], muzzle_pos)
-			_fire_shotgun(w, Input.is_action_pressed("ads"))
+			_fire_shotgun(w, _aiming())
 		"rocket":
 			_trigger_muzzle_flash()
 			if am != null:
@@ -731,7 +750,7 @@ func _fire_plasma(w: Dictionary) -> void:
 	_send_input("fire", current_slot)
 	_add_heat(w)
 
-	var ads_held: bool = Input.is_action_pressed("ads")
+	var ads_held: bool = _aiming()
 	var recoil_amount: float = float(w["recoil"]) * (0.55 if ads_held else 1.0)
 	_recoil_offset.z += 0.04
 	_recoil_offset.y += 0.008

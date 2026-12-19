@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Preview, rename and overwrite three local kits in Customize. See current weapon and grenade bindings before applying a setup.
+- Hide the Practice timer or try an unguided Sector 7 run from a new start. Check your latest power crate time in Options.
+- Rebind gameplay inputs, tune aim and scope speeds, toggle aim or crouch, and switch to the previous firearm with V or Y.
+- Sample three audio channels, preview the reticle, enlarge HUD prompts and choose a dark flashbang effect.
+- Tune bodycam effects and Foundry bath shadows. Try an experimental offline graphics test and decide whether to apply its recommendation.
+- Distinguish power, armor and ammo crates by shape. Updated gloves and sights reuse weapon geometry across equips.
+
 - Choose Classic or Short in solo play and hosted matches. Set up to five competitive bots. Short rounds have separate records, including a three-wave co-op sampler.
 - Open Field Trials for solo Switchyard 12 duels and 2v2, Split Power pickups, and ten-wave solo co-op with the Splicer, Arc clamp or both.
 - Play Signal Theft solo or in a private lobby on Deadlock Bridge. Mark positions, send team orders and compare hold and contest times. Teams swap sides on return to the lobby.

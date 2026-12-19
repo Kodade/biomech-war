@@ -46,7 +46,7 @@ func _catalog() -> void:
 	if online and NetworkManager.is_public_room:
 		_label("Turn off public listing in the lobby to play Signal Theft.", 17, Color("b8d8ff"))
 	else:
-		_trial("Signal", "SIGNAL THEFT    /    SOLO OR PRIVATE LOBBY", "Hold the moving signal on Deadlock Bridge. First to 90 in five minutes. T / R3 to ping.", _select_signal)
+		_trial("Signal", "SIGNAL THEFT    /    SOLO OR PRIVATE LOBBY", "Hold the moving signal on Deadlock Bridge. First to 90 in five minutes. Tap to ping, hold for orders.", _select_signal)
 	_finish_page()
 
 

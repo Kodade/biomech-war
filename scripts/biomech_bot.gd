@@ -1532,7 +1532,7 @@ func apply_flashbang(_origin: Vector3, _intensity: float) -> void:
 	disrupted.emit()
 	_stun_timer = STUN_TIME
 	_set_state(State.STUNNED)
-	rig.flash_color(Color(0.6, 0.85, 1.0), 0.4)
+	rig.flash_stun()
 
 
 func _die(

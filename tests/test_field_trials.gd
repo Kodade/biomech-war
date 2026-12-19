@@ -51,7 +51,16 @@ func _run() -> void:
 	await scene_changed
 	await process_frame
 	var menu := current_scene
-	menu._trials_btn.grab_focus()
+	menu._practice_btn.grab_focus()
+	await _tap(JOY_BUTTON_DPAD_RIGHT)
+	_check(menu._practice_options_btn.has_focus(), "D-pad reaches Practice Options")
+	await _tap(JOY_BUTTON_A)
+	await _tap(KEY_ESCAPE, false)
+	_check(menu._practice_options_btn.has_focus(), "Practice Options restores focus")
+	await _tap(KEY_DOWN, false)
+	if menu._continue_btn.has_focus():
+		await _tap(KEY_DOWN, false)
+	_check(menu._trials_btn.has_focus(), "Keyboard reaches Field Trials after Practice")
 	await _tap(KEY_ENTER, false)
 	var picker := menu.get_node("FieldTrials")
 	_check(_fits(picker) and root.gui_get_focus_owner().name == "Switchyard", "Catalog fits 720p")
@@ -98,7 +107,35 @@ func _run() -> void:
 	menu = current_scene
 	_check(config.operator_for_profile() == original and not config.support_enabled() and config.wave_limit() == 3, "Restored original setup")
 	_check(profile.get_career_stats() == stats and profile.short_results == short, "No trial records")
+	var options = profile.deployment_options
+	options.overwrite(0)
+	var local := ConfigFile.new()
+	options.write_config(local)
+	options.read_config(local)
+	_check("Unscored warm-up" in options.preview(0) and "4 min • 0 bots" in options.preview(0), "Short zero-bot kit")
+	options.kits[1].game_mode = "tdm"
+	options.kits[1].bot_count = 0
+	options.kits[1].round_preset = "short"
+	_check("15 kills" in options.preview(1) and "1 bot" in options.preview(1), "Solo minimum preview")
+	options.kits[2].game_mode = "coop"
+	options.kits[2].round_preset = "short"
+	_check("3 waves" in options.preview(2) and "bots" not in options.preview(2), "Sampler preview")
+	network.set_game_mode("tdm")
+	menu._refresh_lobby()
+	menu._preset_btn.select(0)
+	menu._preset_btn.item_selected.emit(0)
+	_check(config.bot_count == 0 and config.competitive_bot_count() == 1, "Solo minimum preserves opt-out")
+	network.set_game_mode("signal_theft")
+	options.overwrite(0)
+	options.apply(0)
+	_check(config.is_solo_warmup() and config.selected_map_id == "foundry_09" and config.is_short_round(), "Kit exits Signal and restores saved rules")
+	config.begin_support_setup("foundry_09")
+	config.support_trial = config.SupportTrial.BOTH
+	_check(" Arc " in config.controls.legend(true) and config.wave_limit() == 10, "Arc hint and full Splicer roster")
+	config.clear_solo_session()
+	_check(" Frag " in config.controls.legend(false), "Regular frag restored")
 	_check(network.host_game(0) == OK, "Private lobby")
+	_check("0 bots" in options.preview(1), "Lobby preview keeps opt-out")
 	menu._refresh_lobby()
 	menu.open_field_trials()
 	await process_frame

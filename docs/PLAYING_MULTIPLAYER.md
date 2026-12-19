@@ -24,7 +24,7 @@ Leave public listing off. The host opens **Field Trials → Signal Theft**, chec
 Follow the live marker on Deadlock Bridge. The site moves every 45 seconds from the outer deck to the west lower platform, east lower platform and east road. Lamps, sound and a next-site marker give ten seconds of warning. Use the end ramps to change levels.
 
 - Hold the site alone or with teammates for one point per second. Extra teammates do not speed up scoring. Kills, empty sites and contested sites score nothing.
-- Tap **T / R3** to place a four-second team marker. Hold to cycle through Move, Cover and Need Ammo, then release on the order you want.
+- Tap **T / R3** to place a four-second team marker. Hold to cycle through Move, Cover and Need Ammo, then release on the order you want. Change Team Ping in Settings → Controls → Equipment. Older profiles retain custom T or R3 bindings, so you may need to assign a free input.
 - Reach 90 points or lead at five minutes. A tie starts a 30-second overtime on the outer deck. Hold for five uninterrupted seconds to win, or the match ends in a draw.
 - Compare hold and contest seconds on the scoreboard. **Return to Lobby** swaps human teams after a completed round.
 

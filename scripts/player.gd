@@ -17,8 +17,6 @@ const MOUSE_SENSITIVITY: float = 0.0022
 const HIP_FOV: float = 78.0
 const ADS_FOV: float = 56.0
 const SCOPED_FOV: float = 22.0
-const SCOPED_SENSITIVITY_MULT: float = 0.35
-const ADS_SENSITIVITY_MULT: float = 0.60
 const GAMEPAD_SENSITIVITY_DEFAULT: float = 2.6
 const GAMEPAD_DEADZONE_DEFAULT: float = 0.16
 const RESPAWN_DELAY: float = 3.0
@@ -129,6 +127,8 @@ var _coop_can_respawn: bool = true
 var _last_killer_name: String = "BIOMECH"
 var _paused: bool = false
 var _match_ended: bool = false
+var _aim_latched := false
+var _crouch_latched := false
 var _is_scoped: bool = false  # true while ADS through the M24 Sniper scope
 var _flashlight: SpotLight3D = null
 var _flashlight_on: bool = true
@@ -1030,7 +1030,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not _dead and not _paused and not _match_ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			var mouse_ev: InputEventMouseMotion = event as InputEventMouseMotion
 			var base_sens: float = _get_mouse_sensitivity()
-			var sens: float = base_sens * (SCOPED_SENSITIVITY_MULT if _is_scoped else 1.0)
+			var sens: float = base_sens * _look_multiplier(false)
 			var y_sign: float = 1.0 if _is_invert_y() else -1.0
 			rotate_y(-mouse_ev.relative.x * sens)
 			head_pivot.rotate_x(mouse_ev.relative.y * y_sign * sens)
@@ -1042,28 +1042,45 @@ func _unhandled_input(event: InputEvent) -> void:
 	):
 		_set_paused(not _paused)
 		get_viewport().set_input_as_handled()
-	elif not _dead and not _paused and not _match_ended and (
-		(InputMap.has_action("toggle_flashlight") and event.is_action_pressed("toggle_flashlight"))
-		or (event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_L)
-		or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_DPAD_UP)
-	):
+	elif not _dead and not _paused and not _match_ended and weapon_manager != null:
+		# Use the source event so a mouse wheel notch always cycles the full kit,
+		# even when a controller is connected or the stick is still moving.
+		for action in ["weapon_prev", "weapon_next"]:
+			if event.is_action_pressed(action):
+				if event is InputEventJoypadMotion and not Input.is_action_just_pressed_by_event(action, event):
+					return
+				var pad := event is InputEventJoypadButton or event is InputEventJoypadMotion
+				weapon_manager.cycle_weapon(1 if action == "weapon_next" else -1,
+					pad and GameConfig.controls.options.guns_only)
+				get_viewport().set_input_as_handled()
+				return
+
+
+func is_aiming() -> bool:
+	return _aim_latched if GameConfig.controls.options.toggle_ads else Input.is_action_pressed("ads")
+
+
+func _look_multiplier(stick: bool) -> float:
+	var options: Dictionary = GameConfig.controls.options
+	if _is_scoped:
+		return options.stick_scope if stick else options.mouse_scope
+	if is_aiming():
+		return options.stick_ads if stick else options.mouse_ads
+	return 1.0
+
+
+func _update_actions() -> void:
+	# Sample edges once per physics tick, including analog trigger crossings.
+	if GameConfig.controls.options.toggle_ads and Input.is_action_just_pressed("ads"):
+		_aim_latched = not _aim_latched
+	if GameConfig.controls.options.toggle_crouch and Input.is_action_just_pressed("crouch"):
+		_crouch_latched = not _crouch_latched
+	if Input.is_action_just_pressed("toggle_flashlight"):
 		_toggle_flashlight()
-		get_viewport().set_input_as_handled()
-	elif not _dead and not _paused and not _match_ended and weapon_manager != null and weapon_manager.has_method("cycle_weapon"):
-		if (
-			(InputMap.has_action("weapon_next") and event.is_action_pressed("weapon_next"))
-			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_RIGHT_SHOULDER)
-			or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_WHEEL_DOWN)
-		):
-			weapon_manager.call("cycle_weapon", 1)
-			get_viewport().set_input_as_handled()
-		elif (
-			(InputMap.has_action("weapon_prev") and event.is_action_pressed("weapon_prev"))
-			or (event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_LEFT_SHOULDER)
-			or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_WHEEL_UP)
-		):
-			weapon_manager.call("cycle_weapon", -1)
-			get_viewport().set_input_as_handled()
+	if weapon_manager == null:
+		return
+	if Input.is_action_just_pressed("last_firearm"):
+		weapon_manager.select_last_firearm()
 
 
 func _physics_process(delta: float) -> void:
@@ -1081,13 +1098,14 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 
+	_update_actions()
 	if Input.is_action_just_pressed("jump") and is_on_floor():
 		velocity.y = JUMP_VELOCITY
 
 	# v0.2.2: crouch really changes the capsule; releasing crouch under low cover keeps
 	# you crouched until there is head room (see _set_local_crouch / _can_stand_up).
-	var crouching: bool = _set_local_crouch(Input.is_action_pressed("crouch"))
-	var is_ads := Input.is_action_pressed("ads")
+	var crouching: bool = _set_local_crouch(_crouch_latched if GameConfig.controls.options.toggle_crouch else Input.is_action_pressed("crouch"))
+	var is_ads := is_aiming()
 	var sprinting := Input.is_action_pressed("sprint") and not crouching and not is_ads
 	var speed := CROUCH_SPEED if crouching else (SPRINT_SPEED if sprinting else WALK_SPEED)
 
@@ -1105,7 +1123,7 @@ func _physics_process(delta: float) -> void:
 			var norm_mag: float = clampf((mag - deadzone) / maxf(1.0 - deadzone, 0.01), 0.0, 1.0)
 			var curved: float = pow(norm_mag, 1.5)
 			var dir: Vector2 = stick / mag
-			var aim_mult: float = SCOPED_SENSITIVITY_MULT if _is_scoped else (ADS_SENSITIVITY_MULT if is_ads else 1.0)
+			var aim_mult: float = _look_multiplier(true)
 			var look_speed: float = _get_gamepad_sensitivity() * aim_mult
 			var y_sign: float = 1.0 if _is_invert_y() else -1.0
 			rotate_y(-dir.x * curved * look_speed * delta)
@@ -1219,7 +1237,7 @@ func _update_camera_motion(delta: float, fall_speed: float, sprint_moving: bool)
 	if head_pivot != null:
 		head_pivot.position.y = _eye_height + _land_offset
 	if camera != null:
-		var motion := shake * (0.18 if Input.is_action_pressed("ads") else 1.0)
+		var motion := shake * (0.18 if is_aiming() else 1.0)
 		var stride := _walk_weight * motion * (1.0 - _sprint_weight)
 		camera.position.x = 0.012 * stride * sin(_sprint_phase)
 		camera.position.y = bob_y + 0.008 * stride * cos(2.0 * _sprint_phase) + 0.004 * motion * sin(_breath)
@@ -1413,6 +1431,8 @@ func _rpc_owner_hit(
 func _server_process_death(killer_id: String, killer_name: String, weapon_name: String, is_headshot: bool) -> void:
 	if _dead:
 		return
+	_aim_latched = false
+	_crouch_latched = false
 	_dead = true
 	if _host_weapons != null:
 		_host_weapons.clear_scope()
@@ -1454,6 +1474,8 @@ func _rpc_owner_die(killer_name: String, is_headshot: bool, weapon_name: String,
 
 ## Owner-side death presentation (the outcome was already decided by the host / solo game).
 func _die(killer_name: String, is_headshot: bool = false, weapon_name: String = "ELIMINATION", can_respawn: bool = true) -> void:
+	_aim_latched = false
+	_crouch_latched = false
 	_dead = true
 	_remote_head_shape.set_deferred("disabled", true)
 	hp = 0.0
@@ -1752,6 +1774,7 @@ func _set_paused(paused: bool) -> void:
 	if _match_ended:
 		return
 	_paused = paused
+	_aim_latched = false
 	if hud != null:
 		hud.show_pause_menu(_paused)
 	if weapon_manager != null:
@@ -1795,7 +1818,7 @@ func apply_flashbang(origin: Vector3, intensity: float) -> void:
 		return
 	if _is_multiplayer() and not is_local_authority():
 		if _remote_rig != null:
-			_remote_rig.flash_color(Color(0.6, 0.85, 1.0), 0.4)
+			_remote_rig.flash_stun()
 		_rpc_apply_flashbang.rpc_id(peer_id, origin, intensity)
 		return
 	_apply_local_flashbang(origin, intensity)

@@ -22,6 +22,7 @@ var _header := Label.new()
 var _marker := Label.new()
 var _burst_heat := 0.0
 var _leaving := false
+var _options := ProfileManager.deployment_options
 
 
 func start(session: Node, player: CharacterBody3D, definitions: Array) -> void:
@@ -29,9 +30,17 @@ func start(session: Node, player: CharacterBody3D, definitions: Array) -> void:
 	_player = player
 	_weapons = player.weapon_manager
 	_defs = definitions
-	_weapons.weapon_fired.connect(_on_shot)
-	_build_grid()
 	_build_guide()
+	if _options.unguided:
+		# Opposite courtyard, facing into the arena. Only the power crate is live.
+		step = Step.POWER
+		player.global_position = session.get_player_spawn_points()[-1]
+		player.spawn_position = player.global_position
+		player.rotation.y = PI
+		_marker.hide()
+	else:
+		_weapons.weapon_fired.connect(_on_shot)
+		_build_grid()
 	_spawn_objective()
 
 
@@ -41,13 +50,23 @@ func _spawn_objective() -> void:
 	_crate = _session.add_pickup(_defs[id][0], _defs[id][1], id)
 	# Pickup's own body_entered handler runs first. Only a successful grant consumes it.
 	_crate.body_entered.connect(_on_contact)
-	_route()
+	if _options.unguided:
+		# HUD scans this group for radar blips. Collision still grants the pickup.
+		_crate.remove_from_group("pickup")
+		set_physics_process(false)
+	else:
+		_route()
 
 
 func _on_contact(body: Node3D) -> void:
 	if body != _player or _crate._active:
 		return
 	_crate.queue_free()
+	if _options.unguided:
+		_options.last_crate_seconds = elapsed
+		ProfileManager.save_profile()
+		_finish()
+		return
 	step += 1
 	# Wait until physics has finished flushing contacts before adding new bodies.
 	if step <= Step.POWER:
@@ -69,6 +88,11 @@ func _process(delta: float) -> void:
 	if step == Step.DONE:
 		return
 	elapsed += delta
+	if _options.unguided:
+		_header.text = "UNGUIDED   /   Find the power crate"
+		if _options.show_timer:
+			_header.text += "   /   %s   •   Target 1:00" % _clock()
+		return
 	if _player.is_dead():
 		_marker.hide()
 		_header.text = "PRACTICE   /   Respawning • Keep your progress"
@@ -80,8 +104,10 @@ func _process(delta: float) -> void:
 			return
 	if step <= Step.POWER:
 		_show_marker()
-	_header.text = "PRACTICE   /   %d of 5   •   %s   /   %s   •   Target 1:30\n%s" % [
-		step + 1, TITLES[step], _clock(), _hint()]
+	_header.text = "PRACTICE   /   %d of 5   •   %s" % [step + 1, TITLES[step]]
+	if _options.show_timer:
+		_header.text += "   /   %s   •   Target 1:30" % _clock()
+	_header.text += "\n" + _hint()
 
 
 func _clock() -> String:
@@ -92,17 +118,25 @@ func _hint() -> String:
 	var pad: bool = _player.using_gamepad
 	match step:
 		Step.VEST:
-			return "Move with %s • Walk into the blue-striped crate for 100 armor" % ("left stick" if pad else "WASD")
+			return "Move with %s • Walk into the blue-striped crate for 100 armor" % GameConfig.controls.movement(pad)
 		Step.AMMO:
 			return "Under the overpass • Amber-striped crate refills ammo and throwables"
 		Step.POWER:
 			return _direction
 		Step.ROCKET:
-			return "Recruit on deck • Fire from range to avoid splash • %s" % ("LB/RB to RPG, RT to fire" if pad else "4 or wheel, left click to fire")
+			return "Recruit on deck • Fire from range to avoid splash • %s" % _weapon_hint("slot_4", pad)
 		_:
 			if _burst_heat >= BURST_HEAT:
 				return "Release fire to cool • 100% heat locks the rifle"
-			return "%s • Fire a short burst, then release to cool" % ("LB/RB to Phase-40, RT" if pad else "9 or wheel, left click")
+			return "%s • Fire a short burst, then release to cool" % _weapon_hint("slot_9", pad)
+
+
+func _weapon_hint(action: String, pad: bool) -> String:
+	var controls := GameConfig.controls
+	var equip := controls.label(action, pad)
+	if equip == "—":
+		equip = "%s/%s" % [controls.label("weapon_prev", pad), controls.label("weapon_next", pad)]
+	return "%s to equip, %s to fire" % [equip, controls.label("fire", pad)]
 
 
 ## Build the ground route from Sector 7's solid boxes. Include the sloping ramps as
@@ -141,7 +175,7 @@ func _route() -> void:
 			_next_point = goal
 			return
 		if absf(pos.z) < 2.7 and absf(pos.x) >= 17 and (absf(pos.x) >= 25 or pos.y > 0.4):
-			_direction = "Climb to the upper deck • Jump at the lips with %s" % ("A" if _player.using_gamepad else "Space")
+			_direction = "Climb to the upper deck • Jump at the lips with %s" % GameConfig.controls.label("jump", _player.using_gamepad)
 			_next_point = Vector3(signf(pos.x) * 16, 4.4, 0)
 			return
 		_direction = "Leave the tunnel • Go around to the foot of the west ramp"
@@ -179,13 +213,15 @@ func _build_guide() -> void:
 		add_child(label)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		label.add_theme_font_size_override("font_size", 17)
+		label.add_theme_font_size_override("font_size", ProfileManager.comfort.text_size(17))
 		label.add_theme_constant_override("outline_size", 6)
 		label.add_theme_color_override("font_outline_color", Color("#0A0F1A"))
 	_header.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_header.offset_left = -360
-	_header.offset_right = 360
+	var half_width := 460 if ProfileManager.comfort.large_text else 360
+	_header.offset_left = -half_width
+	_header.offset_right = half_width
 	_header.offset_top = 8
+	_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_marker.add_theme_color_override("font_color", Color("#FFC759"))
 
 
@@ -206,7 +242,8 @@ func _show_marker() -> void:
 		pixel.y = view.y / 2 + 65
 	_marker.text = caption
 	_marker.reset_size()
-	_marker.position = pixel.clamp(Vector2(60, 120), view - Vector2(60, 135)) - _marker.size / 2
+	var edge := maxf(60, _marker.size.x / 2 + 8)
+	_marker.position = pixel.clamp(Vector2(edge, 120), view - Vector2(edge, 135)) - _marker.size / 2
 	_marker.show()
 
 
@@ -242,7 +279,9 @@ func _finish() -> void:
 	choices.add_theme_constant_override("separation", 14)
 	panel.add_child(choices)
 	var result := Label.new()
-	result.text = "SECTOR 7   /   PRACTICE COMPLETE\n%s   •   Target 1:30" % _clock()
+	result.text = "SECTOR 7   /   CRATE FOUND" if _options.unguided else "SECTOR 7   /   PRACTICE COMPLETE"
+	if _options.show_timer:
+		result.text += "\n%.2f s   •   Target 60 s" % elapsed if _options.unguided else "\n%s   •   Target 1:30" % _clock()
 	result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud._apply_display_font(result)
 	result.add_theme_font_size_override("font_size", 28)

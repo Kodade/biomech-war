@@ -706,7 +706,16 @@ func flash_damage(is_headshot: bool) -> void:
 			_mixamo_pivot.rotation.x -= 0.14
 
 
-## Generic tint flash (used for flashbang blue-white pulse).
+## Keep the blue stun cue on bots and remote characters, with less emission
+## in dark mode. Damage and attack telegraphs have their own colors.
+func flash_stun() -> void:
+	var tint := Color(0.6, 0.85, 1.0)
+	if get_node("/root/ProfileManager").comfort.dark_flash:
+		tint = tint.darkened(0.8)
+	flash_color(tint, 0.4)
+
+
+## Generic tint flash.
 func flash_color(color: Color, duration: float) -> void:
 	_flash_color = color
 	_flash_duration = maxf(duration, 0.01)

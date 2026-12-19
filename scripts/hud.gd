@@ -10,9 +10,7 @@ const WorldMarkerProjector := preload("res://scripts/world_marker_projector.gd")
 const ProjectileSmoke := preload("res://scripts/projectile_smoke.gd")
 const MapRegistryScript := preload("res://scripts/map_registry.gd")
 
-const CROSSHAIR_THICKNESS: float = 2.0
-const CROSSHAIR_LENGTH: float = 10.0
-const CROSSHAIR_HIP_GAP: float = 8.0
+const CROSSHAIR_HIP_GAP := preload("res://scripts/comfort_settings.gd").HIP_GAP
 const CROSSHAIR_ADS_GAP: float = 3.0
 const CROSSHAIR_MAX_BLOOM: float = 36.0
 const KILL_FEED_MAX_ENTRIES: int = 4
@@ -42,9 +40,6 @@ const WORLD_MARKER_ENEMY_LOS_RANGE: float = 48.0
 const DIFF_RECRUIT_COLOR: Color = Color(0.28, 0.88, 0.56, 1.0)
 const DIFF_VETERAN_COLOR: Color = BRAND_CYAN
 const DIFF_TERMINATOR_COLOR: Color = BRAND_CRIMSON
-## Pause reference follows the last active input device.
-const HINT_TEXT_KBM: String = "[WASD] MOVE  [SHIFT] SPRINT  [SPACE] JUMP  [CTRL/C] CROUCH\n[1] AR15 [2] MP5 [3] 1911 [4] RPG [7] M870 [8] M24 [9] PLASMA\n[G] FRAG [Q] FLASH [F] SMOKE [R] RELOAD [L] LIGHT [Tab] SCORES"
-const HINT_TEXT_GAMEPAD: String = "[LEFT STICK] MOVE  [L3] SPRINT  [RIGHT STICK] LOOK\n[LB/RB] SWAP  [X] RELOAD  [D-UP] LIGHT\n[RT] FIRE  [LT] ADS  [A] JUMP  [B] CROUCH  [START] PAUSE"
 ## Directional damage indicator, tactical radar, and reload bar tuning.
 const DAMAGE_INDICATOR_DURATION: float = 0.85
 const DAMAGE_INDICATOR_RADIUS: float = 78.0
@@ -188,6 +183,8 @@ func _build_bodycam() -> void:
 	var effect := ShaderMaterial.new()
 	effect.shader = preload("res://shaders/bodycam_post.gdshader")
 	_filter.material = effect
+	_update_bodycam_strength()
+	GameConfig.graphics.visuals_changed.connect(_update_bodycam_strength)
 	add_child(_filter)
 
 	_rec_clock = Label.new()
@@ -198,6 +195,10 @@ func _build_bodycam() -> void:
 	_rec_clock.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_rec_clock)
 	_set_bodycam(GameConfig.bodycam_filter)
+
+
+func _update_bodycam_strength() -> void:
+	GameConfig.graphics.apply_bodycam(_filter.material)
 
 
 func _set_bodycam(enabled: bool) -> void:
@@ -548,7 +549,7 @@ func _process(delta: float) -> void:
 
 	if _flash_alpha > 0.0:
 		_flash_alpha = max(0.0, _flash_alpha - delta * 0.45)
-		flash_overlay.color = Color(0.95, 0.98, 1.0, _flash_alpha)
+		flash_overlay.color = ProfileManager.comfort.flash_color(_flash_alpha)
 
 	if _damage_alpha > 0.0:
 		_damage_alpha = max(0.0, _damage_alpha - delta * 1.6)
@@ -709,7 +710,7 @@ func _build_ui() -> void:
 	_crosshair_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_crosshair_root)
 
-	var ch_color := Color(0.85, 0.95, 1.0, 0.88)
+	var ch_color: Color = ProfileManager.comfort.COLORS[ProfileManager.comfort.reticle]
 	_ch_top = _make_crosshair_bar(ch_color)
 	_ch_bottom = _make_crosshair_bar(ch_color)
 	_ch_left = _make_crosshair_bar(ch_color)
@@ -792,7 +793,7 @@ func _build_ui() -> void:
 	toast_label.offset_bottom = 108 if (_is_tdm() or _is_coop()) else 96
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_display_font(toast_label)
-	toast_label.add_theme_font_size_override("font_size", 18)
+	toast_label.add_theme_font_size_override("font_size", ProfileManager.comfort.text_size(18))
 	toast_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.38))
 	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(toast_label)
@@ -811,9 +812,11 @@ func _build_ui() -> void:
 func _readout_panel(right: bool, width: int) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT if right else Control.PRESET_BOTTOM_LEFT)
+	if ProfileManager.comfort.large_text:
+		width += 72
 	panel.offset_left = -20 - width if right else 20
 	panel.offset_right = -20 if right else 20 + width
-	panel.offset_top = -94
+	panel.offset_top = -112 if ProfileManager.comfort.large_text else -94
 	panel.offset_bottom = -20
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var surface := _make_panel_style(Color("081322de"), BRAND_CYAN, 2, 14, 7)
@@ -854,10 +857,10 @@ func _build_readouts() -> void:
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		column.add_child(row)
-		var caption := _readout_label(row, 13, Color("c3d6e9"))
+		var caption := _readout_label(row, ProfileManager.comfort.text_size(13), Color("c3d6e9"))
 		caption.text = "HP" if health else "ARMOR"
 		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var value := _readout_label(row, 26, Color.WHITE, true)
+		var value := _readout_label(row, ProfileManager.comfort.text_size(26), Color.WHITE, true)
 		var bar := ProgressBar.new()
 		bar.show_percentage = false
 		bar.custom_minimum_size.y = 6
@@ -879,15 +882,15 @@ func _build_readouts() -> void:
 	_ammo_panel.add_child(ammo)
 	var header := HBoxContainer.new()
 	ammo.add_child(header)
-	_flashlight_badge = _readout_label(header, 12, BRAND_CYAN, true)
+	_flashlight_badge = _readout_label(header, ProfileManager.comfort.text_size(12), BRAND_CYAN, true)
 	_flashlight_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	weapon_label = _readout_label(header, 16, Color.WHITE)
+	weapon_label = _readout_label(header, ProfileManager.comfort.text_size(16), Color.WHITE)
 	var counter := HBoxContainer.new()
 	counter.alignment = BoxContainer.ALIGNMENT_END
 	counter.add_theme_constant_override("separation", 10)
 	ammo.add_child(counter)
-	ammo_label = _readout_label(counter, 26, AMMO_COLOR, true)
-	_reserve_label = _readout_label(counter, 18, Color("c3d6e9"), true)
+	ammo_label = _readout_label(counter, ProfileManager.comfort.text_size(26), AMMO_COLOR, true)
+	_reserve_label = _readout_label(counter, ProfileManager.comfort.text_size(18), Color("c3d6e9"), true)
 
 
 ## Full-screen M24 optic: dark outer frame around a clear circular lens, thin black duplex
@@ -1542,7 +1545,7 @@ func _build_spawn_shield_badge() -> void:
 	_spawn_shield_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_spawn_shield_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_apply_display_font(_spawn_shield_label)
-	_spawn_shield_label.add_theme_font_size_override("font_size", 13)
+	_spawn_shield_label.add_theme_font_size_override("font_size", ProfileManager.comfort.text_size(13))
 	_spawn_shield_label.add_theme_color_override("font_color", BRAND_CYAN)
 	_spawn_shield_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_spawn_shield_panel.add_child(_spawn_shield_label)
@@ -1567,8 +1570,8 @@ func _update_status_badges(player: Node3D, hud_visible: bool) -> void:
 
 	if _flashlight_badge != null and player != null and player.has_method("is_flashlight_on"):
 		var light_on: bool = bool(player.call("is_flashlight_on"))
-		var light_key: String = "[D-UP]" if gamepad_active else "[L]"
-		_flashlight_badge.text = "%s LIGHT: %s" % [light_key, "ON" if light_on else "OFF"]
+		var light_key := GameConfig.controls.label("toggle_flashlight", gamepad_active)
+		_flashlight_badge.text = "[%s] LIGHT: %s" % [light_key, "ON" if light_on else "OFF"]
 		_flashlight_badge.add_theme_color_override(
 			"font_color",
 			BRAND_CYAN if light_on else Color(0.45, 0.53, 0.64)
@@ -1576,16 +1579,7 @@ func _update_status_badges(player: Node3D, hud_visible: bool) -> void:
 
 	if _controls_hint_label != null and gamepad_active != _last_using_gamepad:
 		_last_using_gamepad = gamepad_active
-		_controls_hint_label.text = _controls_hint(gamepad_active)
-
-
-func _controls_hint(pad: bool) -> String:
-	var hint := HINT_TEXT_GAMEPAD if pad else HINT_TEXT_KBM
-	if GameConfig.support_enabled(GameConfig.SupportTrial.ARC):
-		if pad:
-			return hint.replace("[D-UP] LIGHT", "[D-UP] LIGHT  [D-RIGHT] ARC")
-		return hint.replace("[G] FRAG", "[G] ARC")
-	return hint
+		_controls_hint_label.text = GameConfig.controls.legend(gamepad_active)
 
 
 func _make_bar_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
@@ -1882,7 +1876,7 @@ func _build_coop_wave_hud(coop_active: bool) -> void:
 	_wave_banner_subtitle.text = ""
 	_wave_banner_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_mono_font(_wave_banner_subtitle)
-	_wave_banner_subtitle.add_theme_font_size_override("font_size", 14)
+	_wave_banner_subtitle.add_theme_font_size_override("font_size", ProfileManager.comfort.text_size(14))
 	_wave_banner_subtitle.add_theme_color_override("font_color", Color(0.86, 0.92, 1.0))
 	_wave_banner_subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner_vbox.add_child(_wave_banner_subtitle)
@@ -2031,7 +2025,7 @@ func _build_respawn_banner() -> void:
 	_respawn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_respawn_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_apply_display_font(_respawn_label)
-	_respawn_label.add_theme_font_size_override("font_size", 22)
+	_respawn_label.add_theme_font_size_override("font_size", ProfileManager.comfort.text_size(22))
 	_respawn_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.85))
 	_respawn_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_respawn_panel.add_child(_respawn_label)
@@ -2105,7 +2099,7 @@ func _build_disconnect_banner() -> void:
 	_disconnect_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_disconnect_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_apply_display_font(_disconnect_label)
-	_disconnect_label.add_theme_font_size_override("font_size", 20)
+	_disconnect_label.add_theme_font_size_override("font_size", ProfileManager.comfort.text_size(20))
 	_disconnect_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.88))
 	_disconnect_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_disconnect_banner.add_child(_disconnect_label)
@@ -2243,7 +2237,7 @@ func _build_pause_menu() -> void:
 	var reference := PanelContainer.new()
 	reference.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	reference.offset_left = 28
-	reference.offset_top = -168
+	reference.offset_top = -215
 	reference.offset_right = 728
 	reference.offset_bottom = -32
 	reference.add_theme_stylebox_override("panel", _make_panel_style(BRAND_VOID, Color("445c73"), 5, 22, 12))
@@ -2255,8 +2249,9 @@ func _build_pause_menu() -> void:
 	var heading := _readout_label(legend, 17, BRAND_CYAN)
 	heading.text = "CONTROLS"
 	_controls_hint_label = _readout_label(legend, 15, Color("deebfa"), true)
-	_controls_hint_label.text = _controls_hint(false)
-	_controls_hint_label.add_theme_constant_override("line_spacing", 5)
+	_controls_hint_label.text = GameConfig.controls.legend(false)
+	_controls_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_controls_hint_label.add_theme_constant_override("line_spacing", 3)
 
 	_pause_panel = PanelContainer.new()
 	_pause_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
@@ -2318,7 +2313,7 @@ func _build_pause_menu() -> void:
 	box.add_child(menu_btn)
 
 	var controls: Array[Control] = [graphics.preset, graphics.scale_slider, graphics.samples,
-			graphics.shake, graphics.fps, filter_toggle, _resume_btn, menu_btn]
+			graphics.shake, graphics.fps, graphics.more, filter_toggle, _resume_btn, menu_btn]
 	for i in range(controls.size()):
 		var control := controls[i]
 		control.focus_mode = Control.FOCUS_ALL
@@ -2898,21 +2893,17 @@ func _make_crosshair_bar(bar_color: Color) -> ColorRect:
 func _update_crosshair_bars() -> void:
 	if _ch_top == null:
 		return
-	var half_t := CROSSHAIR_THICKNESS * 0.5
+	var bar := ProfileManager.comfort.bar_size()
+	var half_t := bar.x * 0.5
 	var g := _crosshair_gap
-
-	# Top bar
-	_ch_top.position = Vector2(-half_t, -(g + CROSSHAIR_LENGTH))
-	_ch_top.size = Vector2(CROSSHAIR_THICKNESS, CROSSHAIR_LENGTH)
-	# Bottom bar
+	_ch_top.position = Vector2(-half_t, -(g + bar.y))
 	_ch_bottom.position = Vector2(-half_t, g)
-	_ch_bottom.size = Vector2(CROSSHAIR_THICKNESS, CROSSHAIR_LENGTH)
-	# Left bar
-	_ch_left.position = Vector2(-(g + CROSSHAIR_LENGTH), -half_t)
-	_ch_left.size = Vector2(CROSSHAIR_LENGTH, CROSSHAIR_THICKNESS)
-	# Right bar
+	_ch_top.size = bar
+	_ch_bottom.size = bar
+	_ch_left.position = Vector2(-(g + bar.y), -half_t)
 	_ch_right.position = Vector2(g, -half_t)
-	_ch_right.size = Vector2(CROSSHAIR_LENGTH, CROSSHAIR_THICKNESS)
+	_ch_left.size = Vector2(bar.y, bar.x)
+	_ch_right.size = _ch_left.size
 
 
 ## Expands the dynamic crosshair outward when firing.
@@ -2941,7 +2932,7 @@ func add_kill_feed_entry(killer: String, weapon: String, victim: String, is_head
 	entry.text = "%s [%s] %s%s" % [killer, weapon, victim, hs_tag]
 	entry.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	entry.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	entry.add_theme_font_size_override("font_size", 14)
+	entry.add_theme_font_size_override("font_size", ProfileManager.comfort.text_size(14))
 	entry.add_theme_color_override(
 		"font_color",
 		Color(1.0, 0.45, 0.35) if is_headshot else Color(0.88, 0.94, 1.0)
