@@ -9,7 +9,8 @@ extends Node
 ##   Windows: %APPDATA%\Godot\app_userdata\BioMech War\
 ##   Linux:   ~/.local/share/godot/app_userdata/BioMech War/
 ##
-## The file has four sections:
+## Profile sections:
+##   [kits], [practice]  local setups, timer preference and latest unguided time
 ##   [operator]  callsign, gender, skin, starting_primary, selected_map, matchmaker_url,
 ##               game_mode, player_team (v0.1.7), bot_difficulty (v0.1.9)
 ##   [settings]  mouse_sensitivity, master_volume, base_fov, fullscreen,
@@ -52,6 +53,8 @@ const VALID_TEAMS: Array[String] = ["resistance", "biomech"]
 const VALID_DIFFICULTIES: Array[String] = ["recruit", "veteran", "terminator"]
 const DEFAULT_MATCHMAKER_URL: String = "https://biomechwar.kodade.com"
 
+var deployment_options := preload("res://scripts/deployment_options.gd").new()
+
 # Lifetime career stats (saved under [career]).
 var total_kills: int = 0
 var total_deaths: int = 0
@@ -82,6 +85,7 @@ func load_profile() -> void:
 	if err != OK:
 		return
 
+	deployment_options.read_config(cfg)
 	# --- [operator] ---
 	var callsign: String = str(cfg.get_value("operator", "callsign", GameConfig.player_name)).strip_edges()
 	GameConfig.player_name = callsign if callsign != "" else "OPERATOR"
@@ -155,6 +159,7 @@ func save_profile() -> void:
 	for key in operator:
 		cfg.set_value("operator", key, operator[key])
 
+	deployment_options.write_config(cfg)
 	GameConfig.graphics.write_config(cfg)
 	cfg.set_value("settings", "mouse_sensitivity", GameConfig.mouse_sensitivity)
 	cfg.set_value("settings", "master_volume", GameConfig.master_volume)

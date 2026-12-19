@@ -138,6 +138,8 @@ var _mono_font: Font
 
 # v0.1.6 profile / update / settings widgets
 var _practice_btn: Button
+var _practice_options_btn: Button
+var _kits_btn: Button
 var _continue_btn: Button
 var _career_label: Label
 var _update_banner: Button
@@ -166,6 +168,7 @@ var _save_timer: Timer
 func _ready() -> void:
 	Deployment.hide()
 	GameConfig.clear_solo_session()
+	ProfileManager.deployment_options.unguided = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	_save_timer = Timer.new()
@@ -300,7 +303,13 @@ func _build_menu() -> void:
 	_quick_customize_btn = _nav_button("CUSTOMIZE", 162, _on_quick_customize_pressed)
 	_quick_mp_btn = _nav_button("MULTIPLAYER", 216, _on_quick_multiplayer_pressed)
 	_settings_btn = _nav_button("SETTINGS", 270, _open_settings)
-	_practice_btn = _nav_button("PRACTICE     /     SECTOR 7", 324, _on_practice_pressed)
+	_practice_btn = _nav_button("PRACTICE  /  SECTOR 7", 324, _on_practice_pressed)
+	_apply_heading_font(_practice_btn, 17)
+	_practice_btn.size.x = 230
+	_practice_options_btn = _nav_button("OPTIONS", 324, _open_deployment_panel.bind(true))
+	_apply_heading_font(_practice_options_btn, 17)
+	_practice_options_btn.position.x = 284
+	_practice_options_btn.size.x = 110
 	_practice_btn.tooltip_text = "Learn the power crate route, then try a four-minute solo Skirmish"
 	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 378, _on_continue_pressed)
 	_subtitle_label = _label_at("", Vector2(46, 462), 39, COLOR_TEXT)
@@ -407,7 +416,14 @@ func _build_loadout() -> PanelContainer:
 	heading.text = "MISSION SETUP"
 	heading.add_theme_color_override("font_color", COLOR_ICE)
 	_apply_heading_font(heading, 22)
-	vbox.add_child(heading)
+	var header := HBoxContainer.new()
+	vbox.add_child(header)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(heading)
+	_kits_btn = Button.new()
+	_kits_btn.text = "SAVED KITS"
+	_kits_btn.pressed.connect(_open_deployment_panel.bind(false))
+	header.add_child(_kits_btn)
 	vbox.add_child(HSeparator.new())
 	# Deploy stays visible even if the selector list grows.
 	_menu_scroll = ScrollContainer.new()
@@ -813,10 +829,18 @@ func _on_loadout_changed() -> void:
 
 
 ## Practice is offline only. Recheck on activation in case a join just started.
-func _on_practice_pressed() -> void:
+func _open_deployment_panel(practice: bool) -> void:
+	if Deployment.visible or _joining() or (practice and NetworkManager.is_multiplayer_active()):
+		return
+	var panel := preload("res://scripts/deployment_panel.gd").new()
+	panel.open(self, _practice_options_btn if practice else _kits_btn, practice)
+
+
+func _on_practice_pressed(unguided := false) -> void:
 	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
 		return
 	_apply_selections_to_config()
+	ProfileManager.deployment_options.unguided = unguided
 	GameConfig.begin_practice()
 	# Skip the normal deployment save so Continue keeps its previous arena.
 	_load_solo_arena(GameConfig.selected_map_id)
@@ -1461,6 +1485,7 @@ func _refresh_lobby() -> void:
 	var is_host := in_lobby and NetworkManager.is_host()
 	var setup := not in_lobby and not joining
 	_practice_btn.visible = setup
+	_practice_options_btn.visible = setup
 	var changed_view := _lobby_box.visible != in_lobby or _setup_box.visible != setup
 	_setup_box.visible = setup
 	_lobby_box.visible = in_lobby
@@ -1570,9 +1595,9 @@ func _wire_menu_focus_neighbors() -> void:
 	var left_rows: Array = []
 	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _practice_btn, _continue_btn]:
 		if _is_control_navigable(button):
-			left_rows.append([button])
+			left_rows.append([button, _practice_options_btn] if button == _practice_btn else [button])
 	var right_rows: Array = []
-	for field in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn, _back_to_lobby_btn]:
+	for field in [_kits_btn, _gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn, _back_to_lobby_btn]:
 		if _is_control_navigable(field):
 			right_rows.append([field])
 	if _setup_box != null and _setup_box.visible:

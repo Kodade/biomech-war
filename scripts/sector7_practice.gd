@@ -22,6 +22,7 @@ var _header := Label.new()
 var _marker := Label.new()
 var _burst_heat := 0.0
 var _leaving := false
+var _options := ProfileManager.deployment_options
 
 
 func start(session: Node, player: CharacterBody3D, definitions: Array) -> void:
@@ -29,9 +30,17 @@ func start(session: Node, player: CharacterBody3D, definitions: Array) -> void:
 	_player = player
 	_weapons = player.weapon_manager
 	_defs = definitions
-	_weapons.weapon_fired.connect(_on_shot)
-	_build_grid()
 	_build_guide()
+	if _options.unguided:
+		# Opposite courtyard, facing into the arena. Only the power crate is live.
+		step = Step.POWER
+		player.global_position = session.get_player_spawn_points()[-1]
+		player.spawn_position = player.global_position
+		player.rotation.y = PI
+		_marker.hide()
+	else:
+		_weapons.weapon_fired.connect(_on_shot)
+		_build_grid()
 	_spawn_objective()
 
 
@@ -41,13 +50,23 @@ func _spawn_objective() -> void:
 	_crate = _session.add_pickup(_defs[id][0], _defs[id][1], id)
 	# Pickup's own body_entered handler runs first. Only a successful grant consumes it.
 	_crate.body_entered.connect(_on_contact)
-	_route()
+	if _options.unguided:
+		# HUD scans this group for radar blips. Collision still grants the pickup.
+		_crate.remove_from_group("pickup")
+		set_physics_process(false)
+	else:
+		_route()
 
 
 func _on_contact(body: Node3D) -> void:
 	if body != _player or _crate._active:
 		return
 	_crate.queue_free()
+	if _options.unguided:
+		_options.last_crate_seconds = elapsed
+		ProfileManager.save_profile()
+		_finish()
+		return
 	step += 1
 	# Wait until physics has finished flushing contacts before adding new bodies.
 	if step <= Step.POWER:
@@ -69,6 +88,11 @@ func _process(delta: float) -> void:
 	if step == Step.DONE:
 		return
 	elapsed += delta
+	if _options.unguided:
+		_header.text = "UNGUIDED   /   Find the power crate"
+		if _options.show_timer:
+			_header.text += "   /   %s   •   Target 1:00" % _clock()
+		return
 	if _player.is_dead():
 		_marker.hide()
 		_header.text = "PRACTICE   /   Respawning • Keep your progress"
@@ -80,8 +104,10 @@ func _process(delta: float) -> void:
 			return
 	if step <= Step.POWER:
 		_show_marker()
-	_header.text = "PRACTICE   /   %d of 5   •   %s   /   %s   •   Target 1:30\n%s" % [
-		step + 1, TITLES[step], _clock(), _hint()]
+	_header.text = "PRACTICE   /   %d of 5   •   %s" % [step + 1, TITLES[step]]
+	if _options.show_timer:
+		_header.text += "   /   %s   •   Target 1:30" % _clock()
+	_header.text += "\n" + _hint()
 
 
 func _clock() -> String:
@@ -242,7 +268,9 @@ func _finish() -> void:
 	choices.add_theme_constant_override("separation", 14)
 	panel.add_child(choices)
 	var result := Label.new()
-	result.text = "SECTOR 7   /   PRACTICE COMPLETE\n%s   •   Target 1:30" % _clock()
+	result.text = "SECTOR 7   /   CRATE FOUND" if _options.unguided else "SECTOR 7   /   PRACTICE COMPLETE"
+	if _options.show_timer:
+		result.text += "\n%.2f s   •   Target 60 s" % elapsed if _options.unguided else "\n%s   •   Target 1:30" % _clock()
 	result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud._apply_display_font(result)
 	result.add_theme_font_size_override("font_size", 28)
