@@ -3,6 +3,11 @@ extends Node
 ## Each entry is a mono loop, its world position, audible radius and trim in dB.
 ## Keep these in map coordinates, independent of decorative quality settings.
 const SOURCES := {
+	"switchyard_12":
+	[
+		["conveyor", Vector3(-7, 2, 0), 8, -7],
+		["transformer", Vector3(10.5, -0.6, 0), 9, -7],
+	],
 	"bio_vault":
 	[
 		["server", Vector3(-4.5, 1.6, 16), 12, -6],
@@ -67,6 +72,15 @@ var _leaving := false
 ## Positions here are listener (eye) height, not floor height.
 static func enclosure(arena: String, eye: Vector3) -> float:
 	match arena:
+		"switchyard_12":
+			# The car and covered trench are centered between the two starts.
+			var car := 1.0 - smoothstep(1.5, 2.2, absf(eye.x + 7.0))
+			car *= 1.0 - smoothstep(5.0, 7.0, absf(eye.z))
+			car *= 1.0 - smoothstep(3.0, 3.6, eye.y)
+			var trench := 1.0 - smoothstep(2.0, 2.7, absf(eye.x - 10.5))
+			trench *= 1.0 - smoothstep(7.0, 10.0, absf(eye.z))
+			trench *= 1.0 - smoothstep(0.0, 1.2, eye.y)
+			return maxf(car, trench)
 		"sector7_ruins":
 			var roof := 1.0 - smoothstep(2.6, 4.2, eye.y)
 			var span := 1.0 - smoothstep(14.0, 18.0, absf(eye.x))

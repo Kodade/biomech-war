@@ -167,17 +167,6 @@ func _build_signals() -> void:
 
 
 func _build_mail() -> void:
-	# A short radius keeps the sorting machinery audible inside the car.
-	if DisplayServer.get_name() != "headless":
-		var sorter := AudioStreamPlayer3D.new()
-		sorter.stream = load("res://assets/audio/detail/conveyor.ogg")
-		sorter.bus = &"Ambience"
-		sorter.position = Vector3(-7, 2, 0)
-		sorter.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
-		sorter.volume_db = -7
-		sorter.max_distance = 8
-		add_child(sorter)
-		sorter.play()
 	_box(Vector3(-7, 3.45, 0), Vector3(4.6, 0.4, 12), STEEL, "rust")
 	for s in [-1, 1]:
 		_box(Vector3(-7 + 1.95 * s, 1.65, 0), Vector3(0.3, 3.3, 12), MAIL, "rust")

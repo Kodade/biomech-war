@@ -153,7 +153,8 @@ func apply_arena_acoustics() -> void:
 func get_map_id() -> String:
 	if _arena != null and _arena.scene_file_path != "":
 		var from_scene: String = _arena.scene_file_path.get_file().get_basename()
-		if MapRegistryScript.is_valid_map(from_scene):
+		# Switchyard has its own mix but stays outside the classic map registry.
+		if _arena.scene_file_path == GameConfig.SWITCHYARD_PATH or MapRegistryScript.is_valid_map(from_scene):
 			return from_scene
 	var cfg: Node = get_node_or_null("/root/GameConfig")
 	if cfg != null:

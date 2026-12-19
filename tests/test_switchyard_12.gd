@@ -109,8 +109,24 @@ func _menu() -> void:
 func _run() -> void:
 	config = root.get_node("GameConfig")
 	await _menu()
-	config.bot_count = 0
 	config.round_preset = "short"
+	var audio := root.get_node("AudioManager")
+	for prior in preload("res://scripts/map_registry.gd").get_all_ids():
+		config.selected_map_id = prior
+		await _start(false, false)
+		_check(audio.get_arena_acoustics_id() == "switchyard_12", "Yard audio after " + prior)
+		# Headless startup skips playback. Exercise the real bed and exit fade explicitly.
+		audio._start_ambience(audio.get_arena_acoustics_id(), null)
+		_check(audio._ambience_player.stream.resource_path.ends_with("/sector7_ruins.ogg"), "Outdoor bed")
+		audio._soundscape._process(2.0)
+		current_scene.get_node("Player").hud._on_main_menu_pressed()
+		await scene_changed
+		await process_frame
+		audio._soundscape._process(1.0)
+		_check(audio.get_ambience_map_id().is_empty() and audio._soundscape._sources.is_empty()
+			and audio._ambience_player.stream == null, "Menu clears yard sound")
+		_check(config.selected_map_id == prior, "Restored " + prior)
+	config.bot_count = 0
 	config.selected_map_id = "foundry_09"
 	config.bot_difficulty = "veteran"
 	var before: Dictionary = config.operator_for_profile()

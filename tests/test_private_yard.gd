@@ -7,6 +7,7 @@ var host: bool
 var size: int
 var failed := false
 var control: String
+var prior_map: String
 
 
 func _initialize() -> void:
@@ -44,7 +45,8 @@ func _run() -> void:
 	host = args[0] == "host"
 	size = args[2].to_int()
 	control = args[3]
-	config.selected_map_id = "foundry_09"
+	prior_map = args[4]
+	config.selected_map_id = prior_map
 	profile.save_profile()
 	if host:
 		var peer := ENetMultiplayerPeer.new()
@@ -82,7 +84,7 @@ func _run() -> void:
 	profile.save_profile()
 	var saved := ConfigFile.new()
 	saved.load("user://profile.cfg")
-	check(saved.get_value("operator", "game_mode") == "ffa" and saved.get_value("operator", "selected_map") == "foundry_09", "saved setup")
+	check(saved.get_value("operator", "game_mode") == "ffa" and saved.get_value("operator", "selected_map") == prior_map, "saved setup")
 	if host:
 		nm.select_yard(size == 4, false, false)
 		nm.start_multiplayer_match()
@@ -125,6 +127,10 @@ func _round(mirror: bool) -> void:
 	var local := current_scene.get_node("Player_%d" % me)
 	check(config.private_yard and config.split_power and config.reverse_yard == mirror, "yard rules")
 	check(get_nodes_in_group("biomech_bot").is_empty(), "humans only")
+	check(config.selected_map_id == prior_map, "Keep the selected arena")
+	var audio := root.get_node("AudioManager")
+	check(audio.get_arena_acoustics_id() == "switchyard_12", "Shared rail yard audio")
+	check(not audio._clips_built and audio._soundscape._sources.is_empty(), "Headless peers stay silent")
 	var used := []
 	for id in ids:
 		var body := current_scene.get_node("Player_%d" % id)

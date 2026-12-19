@@ -63,8 +63,9 @@ const AMBIENCE_PATH: String = "res://assets/audio/ambience/%s.ogg"
 const MAX_STUDIO_VARIANTS: int = 8
 
 ## Per-arena acoustics: World-bus reverb wet mix plus a matching room shape.
-## Keys match scripts/map_registry.gd ids.
+## Profiles can share a stereo bed while keeping their own spatial sources.
 const ARENA_ACOUSTICS: Dictionary = {
+	"switchyard_12": {"wet": 0.06, "room_size": 0.48, "damping": 0.5, "bed": "sector7_ruins"},
 	"sector7_ruins": {"wet": 0.05, "room_size": 0.55, "damping": 0.55},   # open night ruins
 	"deadlock_bridge": {"wet": 0.03, "room_size": 0.45, "damping": 0.7},  # wide open span, dry
 	"foundry_09": {"wet": 0.13, "room_size": 0.78, "damping": 0.35},      # big steel hall
@@ -305,14 +306,20 @@ func set_arena_acoustics(map_id: String) -> void:
 		reverb.damping = float(preset["damping"])
 	if should_skip_clip_synthesis():
 		return
-	if not use_studio_pack or not ResourceLoader.exists(AMBIENCE_PATH % id):
+	_start_ambience(id, reverb)
+
+
+func _start_ambience(id: String, reverb: AudioEffectReverb) -> void:
+	var preset: Dictionary = ARENA_ACOUSTICS[id]
+	var bed_path := AMBIENCE_PATH % preset.get("bed", id)
+	if not use_studio_pack or not ResourceLoader.exists(bed_path):
 		stop_arena_ambience()
 		if reverb != null:
 			reverb.wet = preset.wet
 		return
 	if id == _ambience_map_id and _ambience_player.playing:
 		return
-	var stream := load(AMBIENCE_PATH % id) as AudioStream
+	var stream := load(bed_path) as AudioStream
 	if stream == null:
 		stop_arena_ambience()
 		return

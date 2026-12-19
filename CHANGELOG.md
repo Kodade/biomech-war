@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Choose Classic or Short in solo play and hosted matches. Set up to five competitive bots. Short rounds have separate records, including a three-wave co-op sampler.
 - Open Field Trials for solo Switchyard 12 duels and 2v2, Split Power pickups, and ten-wave solo co-op with the Splicer, Arc clamp or both.
-- Host a private Switchyard 12 duel or balanced 2v2 with friends. Choose Classic or Split Power. Completed rounds swap starting ends. Cache reminders hide during pause and resume afterward.
+- Host a private Switchyard 12 duel or balanced 2v2 with friends. Choose Classic or Split Power. Completed rounds swap starting ends. Cache reminders hide during pause and resume afterward. The mail car and trench sound the same whichever arena you played before.
 - Play Signal Theft solo or in a private lobby on Deadlock Bridge. Mark positions, send team orders and compare hold and contest times. Teams swap sides on return to the lobby.
 - Keep playing Classic with guests on the previous development build. Hosts see an update warning before starting incompatible rules.
 
