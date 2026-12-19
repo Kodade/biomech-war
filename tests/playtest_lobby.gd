@@ -66,6 +66,7 @@ func _run() -> void:
 		await process_frame
 	peer_id = root.multiplayer.get_unique_id()
 	await _sync("admitted")
+	await _check_lobby_kits()
 	for index in 2:
 		await _round(index)
 	_check(profile.matches_played == 2 and profile.matches_won == 1, "incorrect career wins")
@@ -82,6 +83,29 @@ func _run() -> void:
 	_check(not network.is_multiplayer_active(), "leave did not restore offline state")
 	print("PASS two rounds on one connection")
 	quit()
+
+
+# A saved side must not undo the host's team balance. Wait for a real roster
+# round trip so a client changing its gun cannot silently replace host rules.
+func _check_lobby_kits() -> void:
+	var options = profile.deployment_options
+	if host:
+		network.set_game_mode("coop")
+		options.kits[2].game_mode = "tdm"
+		options.kits[2].player_team = "biomech"
+		options.apply(2)
+		var guest: int = root.multiplayer.get_peers()[0]
+		while network.players[guest].primary != "M870":
+			await process_frame
+		_check(network.start_block_reason().is_empty(), "kit undid team balance")
+	else:
+		while config.game_mode != "tdm" or config.bot_difficulty != "recruit":
+			await process_frame
+		options.apply(0)
+		_check(config.starting_primary == "M870", "guest kit lost opening gun")
+	_check(config.game_mode == "tdm" and config.selected_map_id == "sector7_ruins"
+		and config.bot_difficulty == "recruit" and not config.include_bots_in_mp, "guest kit changed host rules")
+	await _sync("kits")
 
 
 func _round(index: int) -> void:
@@ -103,6 +127,10 @@ func _round(index: int) -> void:
 	_check(config.game_mode == ["tdm", "ffa"][index], "mode lost")
 	while network.get_match_state_name() != "playing":
 		await process_frame
+	var graphics = arena.get_node("Player_%d" % peer_id).hud.find_child("GraphicsPanel", true, false)
+	graphics._test.pressed.emit()
+	_check(graphics._test.disabled and not root.disable_3d and not graphics._result.visible,
+		"calibration available during live match")
 	var rows: Array = manager.get_scoreboard_sorted()
 	_check(rows.size() == 2 and rows[0].name != rows[1].name, "duplicate names or extra combatants")
 	_check(rows[0].kills == 0 and rows[1].kills == 0, "stale scoreboard")

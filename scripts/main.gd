@@ -138,6 +138,8 @@ var _mono_font: Font
 
 # v0.1.6 profile / update / settings widgets
 var _practice_btn: Button
+var _practice_options_btn: Button
+var _kits_btn: Button
 var _continue_btn: Button
 var _career_label: Label
 var _update_banner: Button
@@ -166,6 +168,7 @@ var _save_timer: Timer
 func _ready() -> void:
 	Deployment.hide()
 	GameConfig.clear_solo_session()
+	ProfileManager.deployment_options.unguided = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	_save_timer = Timer.new()
@@ -247,14 +250,11 @@ func _ready() -> void:
 			_set_status("Back in the lobby." if NetworkManager.is_host() else "Connected to the lobby.", STATUS_OK)
 		_focus_multiplayer()
 		return
-	# Explicit initial keyboard/controller focus on Quick Play (both immediate and deferred
-	# so headless layout checks and live desktop launches always start with valid focus).
+	# A deferred grab could steal focus from Settings opened in the same frame.
 	if _quick_play_btn != null:
 		_quick_play_btn.grab_focus()
-		_quick_play_btn.call_deferred("grab_focus")
 	elif _deploy_btn != null:
 		_deploy_btn.grab_focus()
-		_deploy_btn.call_deferred("grab_focus")
 
 
 func _exit_tree() -> void:
@@ -300,7 +300,13 @@ func _build_menu() -> void:
 	_quick_customize_btn = _nav_button("CUSTOMIZE", 162, _on_quick_customize_pressed)
 	_quick_mp_btn = _nav_button("MULTIPLAYER", 216, _on_quick_multiplayer_pressed)
 	_settings_btn = _nav_button("SETTINGS", 270, _open_settings)
-	_practice_btn = _nav_button("PRACTICE     /     SECTOR 7", 324, _on_practice_pressed)
+	_practice_btn = _nav_button("PRACTICE  /  SECTOR 7", 324, _on_practice_pressed)
+	_apply_heading_font(_practice_btn, 17)
+	_practice_btn.size.x = 230
+	_practice_options_btn = _nav_button("OPTIONS", 324, _open_deployment_panel.bind(true))
+	_apply_heading_font(_practice_options_btn, 17)
+	_practice_options_btn.position.x = 284
+	_practice_options_btn.size.x = 110
 	_practice_btn.tooltip_text = "Learn the power crate route, then try a four-minute solo Skirmish"
 	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 378, _on_continue_pressed)
 	_subtitle_label = _label_at("", Vector2(46, 462), 39, COLOR_TEXT)
@@ -407,7 +413,14 @@ func _build_loadout() -> PanelContainer:
 	heading.text = "MISSION SETUP"
 	heading.add_theme_color_override("font_color", COLOR_ICE)
 	_apply_heading_font(heading, 22)
-	vbox.add_child(heading)
+	var header := HBoxContainer.new()
+	vbox.add_child(header)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(heading)
+	_kits_btn = Button.new()
+	_kits_btn.text = "SAVED KITS"
+	_kits_btn.pressed.connect(_open_deployment_panel.bind(false))
+	header.add_child(_kits_btn)
 	vbox.add_child(HSeparator.new())
 	# Deploy stays visible even if the selector list grows.
 	_menu_scroll = ScrollContainer.new()
@@ -616,7 +629,7 @@ func _refresh_summary() -> void:
 	_profile_title.text = "%s  //  %s" % [gender.to_upper(), skin.to_upper()]
 	_profile_title.add_theme_color_override("font_color", accent.lightened(0.2))
 	_profile_title.tooltip_text = SKIN_INFO.get(skin, "")
-	_kit_label.text = "%s\n1911 .45   /   Frag   /   Flashbang" % KIT_INFO[primary]
+	_kit_label.text = "%s\n1911 .45   /   Frag   /   Flash   /   Smoke" % KIT_INFO[primary]
 
 
 ## Maps the Starting Primary dropdown to its weapon ID ("AR-15", "MP5", "M870", "M24").
@@ -813,10 +826,18 @@ func _on_loadout_changed() -> void:
 
 
 ## Practice is offline only. Recheck on activation in case a join just started.
-func _on_practice_pressed() -> void:
+func _open_deployment_panel(practice: bool) -> void:
+	if Deployment.visible or _joining() or (practice and NetworkManager.is_multiplayer_active()):
+		return
+	var panel := preload("res://scripts/deployment_panel.gd").new()
+	panel.open(self, _practice_options_btn if practice else _kits_btn, practice)
+
+
+func _on_practice_pressed(unguided := false) -> void:
 	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
 		return
 	_apply_selections_to_config()
+	ProfileManager.deployment_options.unguided = unguided
 	GameConfig.begin_practice()
 	# Skip the normal deployment save so Continue keeps its previous arena.
 	_load_solo_arena(GameConfig.selected_map_id)
@@ -1461,6 +1482,7 @@ func _refresh_lobby() -> void:
 	var is_host := in_lobby and NetworkManager.is_host()
 	var setup := not in_lobby and not joining
 	_practice_btn.visible = setup
+	_practice_options_btn.visible = setup
 	var changed_view := _lobby_box.visible != in_lobby or _setup_box.visible != setup
 	_setup_box.visible = setup
 	_lobby_box.visible = in_lobby
@@ -1570,9 +1592,9 @@ func _wire_menu_focus_neighbors() -> void:
 	var left_rows: Array = []
 	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _practice_btn, _continue_btn]:
 		if _is_control_navigable(button):
-			left_rows.append([button])
+			left_rows.append([button, _practice_options_btn] if button == _practice_btn else [button])
 	var right_rows: Array = []
-	for field in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn, _back_to_lobby_btn]:
+	for field in [_kits_btn, _gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn, _back_to_lobby_btn]:
 		if _is_control_navigable(field):
 			right_rows.append([field])
 	if _setup_box != null and _setup_box.visible:
@@ -1901,24 +1923,45 @@ func _build_settings_overlay() -> Control:
 	margin.add_child(columns)
 	var vbox := VBoxContainer.new()
 	vbox.custom_minimum_size.x = 410
-	vbox.add_theme_constant_override("separation", 9)
+	vbox.add_theme_constant_override("separation", 6)
 	columns.add_child(vbox)
 	columns.add_child(VSeparator.new())
 	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 390
+	right.custom_minimum_size.x = 430
 	right.add_theme_constant_override("separation", 9)
 	columns.add_child(right)
 	var heading := Label.new()
 	heading.text = "GRAPHICS"
 	_apply_heading_font(heading, 26)
 	heading.add_theme_color_override("font_color", COLOR_ICE)
-	right.add_child(heading)
+	var tabs := HBoxContainer.new()
+	right.add_child(tabs)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_child(heading)
+	var switch_page := Button.new()
+	switch_page.name = "ComfortSwitch"
+	switch_page.text = "AUDIO & COMFORT"
+	switch_page.toggle_mode = true
+	tabs.add_child(switch_page)
 	right.add_child(HSeparator.new())
 	var graphics := preload("res://scripts/graphics_panel.gd").new()
 	graphics.name = "GraphicsPanel"
 	graphics.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(graphics)
 	graphics.add_preview(_preview_camera)
+	var comfort := preload("res://scripts/ui/comfort_panel.gd").new()
+	comfort.name = "ComfortPanel"
+	comfort.hide()
+	right.add_child(comfort)
+	switch_page.toggled.connect(func(active: bool):
+		graphics.visible = not active
+		comfort.visible = active
+		heading.text = "AUDIO & COMFORT" if active else "GRAPHICS"
+		switch_page.text = "BACK TO GRAPHICS" if active else "AUDIO & COMFORT"
+		switch_page.focus_neighbor_bottom = switch_page.get_path_to(comfort.samples.Ambience if active else graphics.preset)
+		if active:
+			comfort.refresh()
+	)
 
 	var title := Label.new()
 	title.text = "SETTINGS"
@@ -1955,6 +1998,8 @@ func _build_settings_overlay() -> Control:
 		_save_profile_now()
 	)
 	display_options.add_child(_bodycam_check)
+	_bodycam_check.focus_neighbor_right = _bodycam_check.get_path_to(switch_page)
+	switch_page.focus_neighbor_left = switch_page.get_path_to(_bodycam_check)
 
 	# v0.1.9: gamepad / controller settings.
 	vbox.add_child(HSeparator.new())
@@ -1993,7 +2038,46 @@ func _build_settings_overlay() -> Control:
 	close_btn.text = "DONE"
 	close_btn.custom_minimum_size = Vector2(0, 42)
 	close_btn.pressed.connect(_close_settings)
-	vbox.add_child(close_btn)
+	# Secondary settings pages share the same frame and return to their entry.
+	var entries := HBoxContainer.new()
+	vbox.add_child(entries)
+	var controls_btn := Button.new()
+	controls_btn.name = "ControlsEntry"
+	controls_btn.text = "CONTROLS"
+	controls_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	entries.add_child(controls_btn)
+	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	entries.add_child(close_btn)
+	# Up/down visits both columns even when a slider consumes horizontal input.
+	overlay.ready.connect(func():
+		var path: Array[Control] = [_sens_slider, _volume_slider, _fov_slider, _fullscreen_check,
+			_bodycam_check, _pad_sens_slider, _deadzone_slider, _invert_y_check, controls_btn,
+			close_btn, switch_page, graphics.preset, graphics.scale_slider, graphics.samples,
+			graphics.shake, graphics.fps]
+		for i in range(1, path.size()):
+			path[i - 1].focus_neighbor_bottom = path[i - 1].get_path_to(path[i])
+			path[i].focus_neighbor_top = path[i].get_path_to(path[i - 1])
+		comfort.samples.Ambience.focus_neighbor_top = comfort.samples.Ambience.get_path_to(switch_page)
+		for last in [graphics.more, comfort._dark]:
+			last.focus_neighbor_bottom = last.get_path_to(_sens_slider)
+		_sens_slider.focus_neighbor_top = _sens_slider.get_path_to(switch_page)
+		controls_btn.focus_neighbor_right = controls_btn.get_path_to(close_btn)
+		close_btn.focus_neighbor_left = close_btn.get_path_to(controls_btn)
+	)
+	var controls := preload("res://scripts/ui/controls_panel.gd").new()
+	controls.name = "ControlsPanel"
+	controls.hide()
+	margin.add_child(controls)
+	controls_btn.pressed.connect(func():
+		columns.hide()
+		controls.open()
+	)
+	controls.closed.connect(func():
+		_save_profile_now()
+		controls.hide()
+		columns.show()
+		controls_btn.grab_focus()
+	)
 
 	return overlay
 
@@ -2037,12 +2121,16 @@ func _open_settings() -> void:
 	_invert_y_check.set_pressed_no_signal(GameConfig.invert_y)
 	_refresh_setting_labels()
 	_refresh_controller_status()
+	# Keep directional focus and Tab inside the modal, including subpages.
+	focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	_settings_overlay.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_ENABLED
 	_settings_overlay.visible = true
 	_sens_slider.grab_focus()
 
 
 func _close_settings() -> void:
 	AudioManager.play_menu_cue()
+	focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 	_settings_overlay.visible = false
 	_save_profile_now()
 	if _settings_btn != null and _settings_btn.is_visible_in_tree():
@@ -2055,7 +2143,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_close_server_browser()
 		get_viewport().set_input_as_handled()
 		return
-	if _settings_overlay != null and _settings_overlay.visible and event.is_action_pressed("ui_cancel"):
+	# The desktop ui_cancel default only maps Escape. Keep B local to Settings.
+	var pad_back: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B
+	if _settings_overlay != null and _settings_overlay.visible and (event.is_action_pressed("ui_cancel") or pad_back):
 		_close_settings()
 		get_viewport().set_input_as_handled()
 		return

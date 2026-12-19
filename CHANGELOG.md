@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Preview, rename and overwrite three local kits in Customize. See current weapon and grenade bindings before applying a setup.
+- Hide the Practice timer or try an unguided Sector 7 run from a new start. Check your latest power crate time in Options.
+- Rebind gameplay inputs, tune aim and scope speeds, toggle aim or crouch, and switch to the previous firearm with V or Y.
+- Sample three audio channels, preview the reticle, enlarge HUD prompts and choose a dark flashbang effect.
+- Tune bodycam effects and Foundry bath shadows. Try an experimental offline graphics test and decide whether to apply its recommendation.
+- Distinguish power, armor and ammo crates by shape. Updated gloves and sights reuse weapon geometry across equips.
+
 - Learn the Sector 7 power crate route in offline Practice, then try a four-minute solo Skirmish. Both preserve career totals and Continue.
 - Join by code, cancel a pending connection and see the roster once the host confirms your place. Team Deathmatch checks for an opponent before starting.
 - Wait for the group to load, then return to the same lobby after a match. The host can change arenas and modes between rounds.

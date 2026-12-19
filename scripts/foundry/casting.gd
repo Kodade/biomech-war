@@ -20,6 +20,11 @@ func build() -> void:
 	finish()
 
 
+func set_bath_shadows(enabled: bool) -> void:
+	for fire in _fires:
+		fire.shadow_enabled = enabled and quality != "low"
+
+
 func _bath() -> void:
 	band(Vector3.UP * 0.14, 2.41, 0.16, 0.24, BLACK)
 	band(Vector3.UP * 1.43, 2.37, 0.24, 0.19, IRON)
