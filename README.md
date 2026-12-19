@@ -21,6 +21,8 @@ Use the [standard Godot 4.7.2 editor](https://github.com/godotengine/godot/relea
 2. Click **Import** and select `project.godot` in this folder.
 3. Press **F5** to open the start menu. Pick an arena thumbnail or use the **Arena** dropdown, then click **Deploy** for solo play. **Quick Play** always starts in Sector 7 Ruins. For a game with friends, see the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md).
 
+**First run in the development build.** Choose **Practice / Sector 7** while offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. Retry or choose **Skirmish** at the finish for a solo fight lasting four minutes or until someone reaches ten kills. Both leave your career and **Continue Last Deploy** unchanged. Use **Esc → Main Menu** to leave early.
+
 ### Graphics and frame rate
 
 Open **Settings → Graphics**, or press **Esc** in a match to see the current controls and preview changes against the live scene. The preset changes only 3D resolution and edge smoothing. The HUD stays at window resolution. Lighting, shadows, materials and the bodycam filter are independent of the preset.

@@ -16,6 +16,15 @@ func _check(ok: bool, label: String) -> void:
 		print("PASS ", label)
 
 
+func _tap(button: JoyButton) -> void:
+	var event := InputEventJoypadButton.new()
+	event.button_index = button
+	event.pressed = true
+	root.push_input(event)
+	event.pressed = false
+	root.push_input(event)
+
+
 func _run() -> void:
 	var config := root.get_node("GameConfig")
 	config.begin_practice()
@@ -75,14 +84,25 @@ func _run() -> void:
 		quit(1)
 		return
 	var retry: Button = launch.get_parent().get_child(2)
-	retry.pressed.emit()
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape)
+	await process_frame
+	_check(paused and not player.hud._pause_panel.visible and launch.has_focus(), "Esc keeps completion modal")
+	_tap(JOY_BUTTON_START)
+	await process_frame
+	_check(paused and not player.hud._pause_panel.visible and launch.has_focus(), "Start keeps completion modal")
+	_tap(JOY_BUTTON_DPAD_DOWN)
+	_check(retry.has_focus(), "D-pad reaches Retry")
+	_tap(JOY_BUTTON_A)
 	await scene_changed
 	await process_frame
 	drill = current_scene.get_node("Sector7Practice")
 	_check(not paused and drill.step == drill.Step.VEST and drill.elapsed < 1, "retry resets route and timer")
 	drill._finish()
 	launch = root.gui_get_focus_owner()
-	launch.pressed.emit()
+	_tap(JOY_BUTTON_A)
 	await scene_changed
 	await process_frame
 	_check(config.is_skirmish() and not paused and not current_scene.has_node("Sector7Practice"), "enter Skirmish")
@@ -109,7 +129,9 @@ func _run() -> void:
 	drill = current_scene.get_node("Sector7Practice")
 	drill._finish()
 	var menu: Button = root.gui_get_focus_owner().get_parent().get_child(3)
-	menu.pressed.emit()
+	_tap(JOY_BUTTON_DPAD_UP)
+	_check(menu.has_focus(), "D-pad wraps to Main Menu")
+	_tap(JOY_BUTTON_A)
 	await scene_changed
 	await process_frame
 	_check(not paused and current_scene.scene_file_path == "res://scenes/main.tscn", "return to menu")

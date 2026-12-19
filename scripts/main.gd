@@ -137,6 +137,7 @@ var _heading_font: Font
 var _mono_font: Font
 
 # v0.1.6 profile / update / settings widgets
+var _practice_btn: Button
 var _continue_btn: Button
 var _career_label: Label
 var _update_banner: Button
@@ -164,6 +165,7 @@ var _save_timer: Timer
 
 func _ready() -> void:
 	Deployment.hide()
+	GameConfig.clear_solo_session()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	_save_timer = Timer.new()
@@ -293,12 +295,14 @@ func _build_menu() -> void:
 	_career_label.size.x = 827
 	_career_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_career_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_quick_play_btn = _nav_button("QUICK PLAY     /     SECTOR 7", 131, _on_quick_play_pressed)
+	_quick_play_btn = _nav_button("QUICK PLAY     /     SECTOR 7", 108, _on_quick_play_pressed)
 	_quick_play_btn.tooltip_text = "Play Sector 7 Ruins with your saved loadout"
-	_quick_customize_btn = _nav_button("CUSTOMIZE", 185, _on_quick_customize_pressed)
-	_quick_mp_btn = _nav_button("MULTIPLAYER", 239, _on_quick_multiplayer_pressed)
-	_settings_btn = _nav_button("SETTINGS", 293, _open_settings)
-	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 347, _on_continue_pressed)
+	_quick_customize_btn = _nav_button("CUSTOMIZE", 162, _on_quick_customize_pressed)
+	_quick_mp_btn = _nav_button("MULTIPLAYER", 216, _on_quick_multiplayer_pressed)
+	_settings_btn = _nav_button("SETTINGS", 270, _open_settings)
+	_practice_btn = _nav_button("PRACTICE     /     SECTOR 7", 324, _on_practice_pressed)
+	_practice_btn.tooltip_text = "Learn the power crate route, then try a four-minute solo Skirmish"
+	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 378, _on_continue_pressed)
 	_subtitle_label = _label_at("", Vector2(46, 462), 39, COLOR_TEXT)
 	_map_summary_label = _label_at("", Vector2(48, 517), 15, Color("bdcddd"))
 	_map_summary_label.size.x = 378
@@ -808,6 +812,16 @@ func _on_loadout_changed() -> void:
 	NetworkManager.update_local_profile()
 
 
+## Practice is offline only. Recheck on activation in case a join just started.
+func _on_practice_pressed() -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	_apply_selections_to_config()
+	GameConfig.begin_practice()
+	# Skip the normal deployment save so Continue keeps its previous arena.
+	_load_solo_arena(GameConfig.selected_map_id)
+
+
 ## v0.2.3: 1-click Quick Play — deploys immediately into Sector 7 Ruins solo
 ## with the player's saved/default loadout.
 func _on_quick_play_pressed() -> void:
@@ -923,10 +937,14 @@ func _confirm_leave_lobby_for_solo(action_key: String, action_label: String) -> 
 func _deploy_solo(map_id: String) -> void:
 	if Deployment.visible:
 		return
-	AudioManager.play_menu_cue(true)
 	_cancel_pending_room_lookup()
 	ProfileManager.last_map_id = map_id
 	_save_profile_now()
+	_load_solo_arena(map_id)
+
+
+func _load_solo_arena(map_id: String) -> void:
+	AudioManager.play_menu_cue(true)
 	GameConfig.kills = 0
 	GameConfig.deaths = 0
 	await Deployment.begin(MapRegistryScript.get_display_name(map_id))
@@ -1442,6 +1460,7 @@ func _refresh_lobby() -> void:
 	var in_lobby := NetworkManager.is_multiplayer_active() and not joining
 	var is_host := in_lobby and NetworkManager.is_host()
 	var setup := not in_lobby and not joining
+	_practice_btn.visible = setup
 	var changed_view := _lobby_box.visible != in_lobby or _setup_box.visible != setup
 	_setup_box.visible = setup
 	_lobby_box.visible = in_lobby
@@ -1549,7 +1568,7 @@ func _wire_menu_focus_neighbors() -> void:
 		return
 
 	var left_rows: Array = []
-	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _continue_btn]:
+	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _practice_btn, _continue_btn]:
 		if _is_control_navigable(button):
 			left_rows.append([button])
 	var right_rows: Array = []

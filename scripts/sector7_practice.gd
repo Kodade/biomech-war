@@ -92,9 +92,9 @@ func _hint() -> String:
 	var pad: bool = _player.using_gamepad
 	match step:
 		Step.VEST:
-			return "Move with %s • Walk into the blue crate for 100 armor" % ("left stick" if pad else "WASD")
+			return "Move with %s • Walk into the blue-striped crate for 100 armor" % ("left stick" if pad else "WASD")
 		Step.AMMO:
-			return "Under the deck • Green crate refills ammo and throwables"
+			return "Under the overpass • Amber-striped crate refills ammo and throwables"
 		Step.POWER:
 			return _direction
 		Step.ROCKET:
@@ -137,7 +137,7 @@ func _route() -> void:
 	var goal := _crate.global_position
 	if step == Step.POWER:
 		if pos.y >= 4.0 and absf(pos.x) <= 18 and absf(pos.z) < 4:
-			_direction = "Upper deck • Red crate grants RPG-7 and Phase-40"
+			_direction = "Upper deck • Red-striped crate grants RPG-7 and Phase-40"
 			_next_point = goal
 			return
 		if absf(pos.z) < 2.7 and absf(pos.x) >= 17 and (absf(pos.x) >= 25 or pos.y > 0.4):
@@ -210,36 +210,62 @@ func _show_marker() -> void:
 	_marker.show()
 
 
+func _input(event: InputEvent) -> void:
+	# Completion owns the pause. Esc and Start must never toggle the player's menu.
+	if step == Step.DONE and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause_menu")):
+		get_viewport().set_input_as_handled()
+
+
 func _finish() -> void:
+	if step == Step.DONE:
+		return
 	step = Step.DONE
 	_header.hide()
+	_marker.hide()
+	_player.hud.hide()
+	_player.hud.process_mode = Node.PROCESS_MODE_DISABLED
+	process_mode = Node.PROCESS_MODE_WHEN_PAUSED
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var shade := ColorRect.new()
-	shade.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
 	shade.color = Color("#0A0F1AEB")
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	shade.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var hud: CanvasLayer = _player.hud
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", hud._make_panel_style(Color("0c1727f7"), Color("546b83"), 6, 26, 20))
+	center.add_child(panel)
 	var choices := VBoxContainer.new()
 	choices.add_theme_constant_override("separation", 14)
-	center.add_child(choices)
+	panel.add_child(choices)
 	var result := Label.new()
 	result.text = "SECTOR 7   /   PRACTICE COMPLETE\n%s   •   Target 1:30" % _clock()
 	result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	result.add_theme_font_size_override("font_size", 24)
+	hud._apply_display_font(result)
+	result.add_theme_font_size_override("font_size", 28)
 	choices.add_child(result)
-	var titles := ["Start Skirmish  •  4 min FFA", "Retry Practice", "Main Menu"]
+	var titles := ["Start Skirmish  •  4 min FFA  •  First to 10", "Retry Practice", "Main Menu"]
+	var colors := [Color(0.12, 0.36, 0.44), Color(0.14, 0.32, 0.48), Color(0.28, 0.14, 0.16)]
+	var buttons: Array[Button] = []
 	for choice in range(titles.size()):
-		var button := Button.new()
-		button.text = titles[choice]
+		var button: Button = hud._make_tactical_button(titles[choice], colors[choice])
+		var focus: StyleBoxFlat = button.get_theme_stylebox("focus")
+		focus.border_color = Color("#FFC759")
+		focus.set_border_width_all(3)
 		button.custom_minimum_size.y = 48
 		choices.add_child(button)
 		button.pressed.connect(_leave.bind(choice))
-		if choice == Choice.SKIRMISH:
-			button.grab_focus()
+		buttons.append(button)
+	for i in buttons.size():
+		var button := buttons[i]
+		button.focus_neighbor_top = button.get_path_to(buttons[i - 1])
+		button.focus_neighbor_bottom = button.get_path_to(buttons[(i + 1) % buttons.size()])
+		button.focus_previous = button.focus_neighbor_top
+		button.focus_next = button.focus_neighbor_bottom
+	buttons[Choice.SKIRMISH].grab_focus()
 
 
 func _leave(choice: int) -> void:

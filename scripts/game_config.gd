@@ -272,6 +272,8 @@ func _ensure_input_actions() -> void:
 	_add_joy_axis_action("move_left", JOY_AXIS_LEFT_X, -1.0)
 	_add_joy_axis_action("move_right", JOY_AXIS_LEFT_X, 1.0)
 
+	# Some desktop input maps only provide keyboard events for UI confirmation.
+	_add_joy_button_action("ui_accept", JOY_BUTTON_A)
 	_add_joy_button_action("jump", JOY_BUTTON_A)
 	_add_joy_button_action("crouch", JOY_BUTTON_B)
 	_add_joy_button_action("sprint", JOY_BUTTON_LEFT_STICK)
