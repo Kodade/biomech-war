@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """After Godot --import, run GODOT=/path/to/godot python3 tests/run_network_matrix.py.
 
+Use --rematch for just the three-player TDM to FFA rehearsal.
 The game carries all replicated state over ENet. Files coordinate when to score,
 drop a client and exit, so slower peers can load and report before teardown.
 """
@@ -15,6 +16,7 @@ import select
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -89,10 +91,50 @@ def verify(ids, reports, mode):
         require(report == dict(host, won=won), f"{role}: {report} vs host: {host}")
 
 
+def rehearse(folder, peers, wait):
+    # Both guests share a callsign. Identify them by their original TDM sides.
+    ids = {role: int(wait(role, "READYtdm ")) for role in peers}
+    keys = [f"peer:{pid}" for pid in sorted(ids.values())]
+    require(ids["host"] == 1 and len(set(keys)) == 3, ids)
+    names = dict(zip(keys, ["OPERATOR", "OPERATOR #2", "OPERATOR #3"]))
+    for mode in ("tdm", "ffa"):
+        if mode == "ffa":
+            for role in peers:
+                require(int(wait(role, "READYffa ")) == ids[role], "changed peer ID")
+        (folder / f"play{mode}").touch()
+        reports = {role: json.loads(wait(role, f"RESULT{mode} ")) for role in peers}
+        scores = reports["host"]["scores"]
+        require(set(scores) == set(keys), scores)
+        if mode == "tdm":
+            rival, = [key for key in keys[1:] if scores[key][1] == "biomech"]
+            ally, = [key for key in keys[1:] if key != rival]
+            stats = {"peer:1": [1, 4], rival: [4, 3], ally: [2, 0]}
+            teams = {"biomech": 4, "resistance": 3}
+            winner, victor = "BIOMECH", rival
+        else:
+            stats = {"peer:1": [2, 4], rival: [1, 2], ally: [4, 1]}
+            teams = {"biomech": 0, "resistance": 0}
+            winner, victor = names[ally], ally
+        for key, row in scores.items():
+            require(row[0] == names[key] and row[2:] == stats[key], scores)
+            if mode == "tdm":
+                require(row[1] == ("biomech" if key == rival else "resistance"), scores)
+        for role, report in reports.items():
+            won = f"peer:{ids[role]}" == victor
+            require(report == dict(scores=scores, teams=teams, winner=winner, won=won), report)
+        (folder / f"finish{mode}").touch()
+        for role in peers:
+            wait(role, f"LOBBY {mode}")
+        (folder / f"resume{mode}").touch()
+    # Keep both clients connected until the host can no longer broadcast roster changes.
+    wait("host", None)
+    (folder / "host_exited").touch()
+
+
 def run(folder, arena, mode, action, sock):
     peers = {}
     proxy = None
-    deadline = time.monotonic() + 35
+    deadline = time.monotonic() + (90 if action == "rematch" else 35)
 
     def launch(role, port):
         home = folder / role
@@ -126,24 +168,32 @@ def run(folder, arena, mode, action, sock):
     try:
         launch("host", 0)
         port = int(wait("host", "PORT "))
-        sock.bind((IP, 0))
-        proxy = Proxy(sock, port)
-        launch("delayed", sock.getsockname()[1])
-        launch("drop" if action == "drop" else "direct", port)
-        ids = {role: int(wait(role, "READY ")) for role in peers}
-        survivors = [role for role in peers if role != "drop"]
-        (folder / "pending").write_text(str(ids.get("drop", 0)))
-        (folder / "pending").rename(folder / "play")
-        if action == "drop":
-            wait("drop", "DROPPED")
-            for role in survivors:
-                require(int(wait(role, "REMOVED ")) == ids["drop"], "wrong peer removed")
-            (folder / "continue").touch()
-        reports = {role: json.loads(wait(role, "RESULT ")) for role in survivors}
-        verify(ids, reports, mode)
-        (folder / "finish").touch()
+        if action == "rematch":
+            launch("guest", port)
+            launch("direct", port)
+            rehearse(folder, peers, wait)
+        else:
+            sock.bind((IP, 0))
+            proxy = Proxy(sock, port)
+            launch("delayed", sock.getsockname()[1])
+            launch("drop" if action == "drop" else "direct", port)
+            ids = {role: int(wait(role, "READY ")) for role in peers}
+            survivors = [role for role in peers if role != "drop"]
+            (folder / "pending").write_text(str(ids.get("drop", 0)))
+            (folder / "pending").rename(folder / "play")
+            if action == "drop":
+                wait("drop", "DROPPED")
+                for role in survivors:
+                    require(int(wait(role, "REMOVED ")) == ids["drop"], "wrong peer removed")
+                (folder / "continue").touch()
+            reports = {role: json.loads(wait(role, "RESULT ")) for role in survivors}
+            verify(ids, reports, mode)
+            (folder / "finish").touch()
         for role in peers:
             wait(role, None)
+        if action == "rematch":
+            print("PASS three peers, Sector 7 TDM -> Foundry 09 FFA -> lobby", flush=True)
+            return
         require(proxy.dropped > 0, "no packet loss exercised")
         print(f"PASS {arena} {mode} {action} 25ms each way, dropped {proxy.dropped}/{proxy.received}", flush=True)
     finally:
@@ -157,8 +207,12 @@ def run(folder, arena, mode, action, sock):
 def main():
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     arenas = ("sector7_ruins", "foundry_09", "bio_vault", "deadlock_bridge")
-    for arena, mode in product(arenas, ("ffa", "tdm", "coop")):
-        action = "drop" if (arena, mode) == ("deadlock_bridge", "ffa") else "normal"
+    cases = [(arena, mode, "drop" if (arena, mode) == ("deadlock_bridge", "ffa") else "normal")
+             for arena, mode in product(arenas, ("ffa", "tdm", "coop"))]
+    if "--rematch" in sys.argv:
+        cases = []
+    cases.append(("sector7_ruins", "tdm", "rematch"))
+    for arena, mode, action in cases:
         with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             try:
                 run(Path(folder), arena, mode, action, sock)
