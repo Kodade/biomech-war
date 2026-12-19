@@ -876,6 +876,8 @@ func _build_readouts() -> void:
 	update_vitals(100, 0)
 
 	_ammo_panel = _readout_panel(true, 288)
+	# Keep the right margin fixed when a long binding and weapon name share the header.
+	_ammo_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	var ammo := VBoxContainer.new()
 	ammo.alignment = BoxContainer.ALIGNMENT_CENTER
 	ammo.add_theme_constant_override("separation", 0)

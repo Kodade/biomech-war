@@ -40,7 +40,7 @@ Choose 0–5 bots in competitive modes. Solo FFA with zero bots is an unscored w
 
 Choose **Field Trials** on the main menu. Use arrows or D-pad to move, Enter or A to select, and Esc or B to go back.
 
-- **Switchyard 12** opens a solo duel or 2v2. Choose a starting end. Classic pickups put both power weapons at Dispatch. Split Power moves the RPG-7 to the mail car and the Phase-40 to the service trench.
+- **Switchyard 12** offers an offline duel against one bot or 2v2 with three bots. Choose a starting end and use your selected round preset. Classic pickups put both power weapons at Dispatch. Split Power moves the RPG-7 to the mail car and the Phase-40 to the service trench.
 - **Co-op Support** starts ten solo waves on your chosen arena. Shoot either end of the Splicer’s green repair cable on wave four. The Arc clamp replaces frag and interrupts attacks or repairs. Choose either trial or both.
 - **Signal Theft** selects Deadlock Bridge. Choose a team and Deploy, or start from a [private lobby](PLAYING_MULTIPLAYER.md#signal-theft). Hold the moving site uncontested to score. Tap T or R3 to mark, or hold and release to send an order. Rebind Team Ping in Controls → Equipment.
 
