@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0-rc.1] - Draft
+
+This playtest build leaves v0.4.7 as the latest public release. Use the same candidate on every machine. Play two matches in a row across households with two friends using identical callsigns. After each match, check that the scores stay separate and everyone returns to the same lobby.
+
+### Solo play and customization
+
 - Try the Echo Puck and R-6 Carbine in separate Sector 7 skirmishes, or recover the signal core in the two-room solo Last Signal pilot.
 - Share weekly route codes, compare matching local times and earn the Night Runner plate.
 - Save a three-match arena rotation as host and vote between rounds. Compatible older guests can follow the rotation without voting.
@@ -16,11 +22,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tune bodycam effects and Foundry bath shadows. Try an experimental offline graphics test and decide whether to apply its recommendation.
 - Distinguish power, armor and ammo crates by shape. Updated gloves and sights reuse weapon geometry across equips.
 
+### New match options
+
 - Choose Classic or Short in solo play and hosted matches. Set up to five competitive bots. Short rounds have separate records, including a three-wave co-op sampler.
 - Open Field Trials for solo Switchyard 12 duels and 2v2, Split Power pickups, and ten-wave solo co-op with the Splicer, Arc clamp or both.
 - Host a private Switchyard 12 duel or balanced 2v2 with friends. Choose Classic or Split Power. Completed rounds swap starting ends. Cache reminders hide during pause and resume afterward. The mail car and trench sound the same whichever arena you played before.
 - Play Signal Theft solo or in a private lobby on Deadlock Bridge. Mark positions, send team orders and compare hold and contest times. Teams swap sides on return to the lobby.
 - Keep playing Classic with guests on the previous development build. Hosts see an update warning before starting incompatible rules.
+
+### Getting started and playing together
 
 - Learn the Sector 7 power crate route in offline Practice, then try a four-minute solo Skirmish. Both preserve career totals and Continue.
 - Join by code, cancel a pending connection and see the roster once the host confirms your place. Team Deathmatch checks for an opponent before starting.

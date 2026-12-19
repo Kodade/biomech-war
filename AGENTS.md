@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.4.7** — Spatial arena ambience, movement and menu sounds. See [the changelog](CHANGELOG.md) for release details.
+Status: **v0.5.0-rc.1** is the draft household playtest candidate. **v0.4.7** remains the latest public release. See [the changelog](CHANGELOG.md) for release details.
 
 ## Key documents
 

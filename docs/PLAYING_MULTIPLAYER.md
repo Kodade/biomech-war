@@ -1,6 +1,6 @@
 # Play with friends
 
-Use the **same build** on every machine. The rematch and loading changes described here are in the development build. The public v0.4.7 download predates them.
+Use the **same build** on every machine. The rematch and loading changes described here are in the v0.5.0-rc.1 playtest build. The public v0.4.7 download predates them.
 
 ## Host and join
 
