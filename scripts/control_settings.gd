@@ -162,7 +162,19 @@ func movement(pad: bool) -> String:
 	return " ".join([label("move_forward"), label("move_left"), label("move_back"), label("move_right")])
 
 
+# A conflict move preserves the number of bindings on each device, even
+# when the empty slot moves from Team Ping to a different action.
+func _binding_counts(layout: Dictionary) -> Vector2i:
+	var counts := Vector2i.ZERO
+	for action in ACTIONS:
+		var row: Array = layout[action]
+		counts.x += int(row[0] != "") + int(row[1] != "")
+		counts.y += int(row[2] != "")
+	return counts
+
+
 func write_config(cfg: ConfigFile) -> void:
+	cfg.set_value("controls", "binding_counts", _binding_counts(bindings))
 	cfg.set_value("controls", "bindings", bindings.duplicate(true))
 	for key in options:
 		cfg.set_value("controls", key, options[key])
@@ -182,7 +194,8 @@ func read_config(cfg: ConfigFile) -> void:
 	if not saved is Dictionary:
 		return
 	# Pre-trials layouts may already use T or R3. Keep those assignments.
-	if not saved.has("team_ping"):
+	var migrating: bool = not saved.has("team_ping")
+	if migrating:
 		saved = saved.duplicate(true)
 		var ping: Array = _defaults.team_ping.duplicate()
 		for row in saved.values():
@@ -205,16 +218,23 @@ func read_config(cfg: ConfigFile) -> void:
 			if seen.has(code) or is_pad(code) != (i == 2) or _decode(code) == null or not _compatible(action, code):
 				return
 			seen[code] = true
-	# Rebinding can add a new input or move one, but never silently
-	# discard part of the existing layout.
-	var minimum := 0
-	for row in _defaults.values():
-		minimum += row.size() - row.count("")
-	# A migrated slot can stay unbound until the player picks a replacement.
-	for i in [0, 2]:
-		if saved.team_ping[i] == "":
-			minimum -= 1
-	if seen.size() < minimum:
+	# Older profiles have no recorded counts. They must still contain at
+	# least the pre-Ping layout on each device. New saves also detect any
+	# deleted binding, including extras added after migration.
+	var counts := _binding_counts(saved)
+	var minimum := _binding_counts(_defaults) - Vector2i.ONE
+	if not cfg.has_section_key("controls", "binding_counts"):
+		# Count free defaults added on upgrade. Earlier trial builds also
+		# saved layouts without counts after players moved a conflicting key.
+		minimum.x += int(saved.team_ping[0] == _defaults.team_ping[0])
+		minimum.y += int(saved.team_ping[2] == _defaults.team_ping[2])
+	elif migrating:
+		# Only pre-trials profiles can legitimately omit the whole row.
+		return
+	if counts.x < minimum.x or counts.y < minimum.y:
+		return
+	var recorded: Variant = cfg.get_value("controls", "binding_counts", counts)
+	if not recorded is Vector2i or recorded != counts:
 		return
 	for action in ACTIONS:
 		bindings[action] = saved[action].duplicate()
