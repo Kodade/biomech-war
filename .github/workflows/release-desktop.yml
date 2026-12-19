@@ -161,7 +161,7 @@ jobs:
                   continue
               text = candidate.read_text(encoding="utf-8")
               pattern = re.compile(
-                  r"^##\s+\[?v?" + re.escape(version) + r"\]?(?:\s|$|-).*$",
+                  r"^##\s+\[?v?" + re.escape(version) + r"\]?(?:\s|$).*$",
                   re.MULTILINE | re.IGNORECASE,
               )
               match = pattern.search(text)
@@ -192,15 +192,22 @@ jobs:
 
           # Both ZIPs are signing inputs. Only Linux is ready for the draft.
           (cd dist && sha256sum -c checksums.sha256)
+          prerelease=true
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            prerelease=false
+          fi
           if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"; then
             if [[ "$draft" != true ]]; then
               echo "::error::Refusing to overwrite published release $TAG."
               exit 1
             fi
+            if [[ "$prerelease" == true ]]; then
+              gh release edit "$TAG" --prerelease
+            fi
             gh release upload "$TAG" dist/BioMechWar-Linux.tar.gz --clobber
           else
             gh release create "$TAG" dist/BioMechWar-Linux.tar.gz \
-              --verify-tag --draft \
+              --verify-tag --draft --prerelease="$prerelease" \
               --title "BioMech War $TAG" \
               --notes-file "$NOTES_FILE"
           fi
@@ -379,7 +386,7 @@ jobs:
           echo "$MANIFEST_SHA  checksums.sha256" | sha256sum -c -
           sha256sum -c checksums.sha256
 
-      - name: Verify signed assets and atomically publish GitHub Release
+      - name: Verify signed assets and publish stable versions only
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.export-desktop.outputs.tag }}
@@ -424,5 +431,13 @@ jobs:
             echo "::error::Expected a draft containing exactly the three verified desktop assets. Found: $actual"
             exit 1
           fi
-          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
-          echo "Published BioMech War $TAG with verified signed macOS and Windows builds."
+          state="$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            --jq '[.isDraft, .isPrerelease] | @tsv')"
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            [[ "$state" == $'true\tfalse' ]] || { echo "::error::Expected a stable draft."; exit 1; }
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+            echo "Published BioMech War $TAG with verified signed macOS and Windows builds."
+          else
+            [[ "$state" == $'true\ttrue' ]] || { echo "::error::Expected a draft prerelease."; exit 1; }
+            echo "Verified BioMech War $TAG. Leaving the prerelease in draft."
+          fi

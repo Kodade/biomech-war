@@ -4,7 +4,7 @@
 
 **Shipped through v0.4.7.** Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
 
-**In development.** Groups can return to the same lobby and change maps between rounds. The [v0.5.0 release gate](#release-plan-through-v050) still requires two consecutive matches across households with two friends using identical callsigns. Check scores and lobby membership after each match. Solo tests cannot satisfy that gate.
+**Draft candidate v0.5.0-rc.1.** Groups can return to the same lobby and change maps between rounds. The [v0.5.0 release gate](#release-plan-through-v050) still requires two consecutive matches across households with two friends using identical callsigns. Check scores and lobby membership after each match. Solo tests cannot satisfy that gate.
 
 **Also in development** are Sector 7 Practice, local kits, controls, comfort, graphics tuning, round presets and Field Trials. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
 
@@ -248,7 +248,7 @@ See the [changelog](CHANGELOG.md) for the v0.4.0–v0.4.3 asset, audio and gamep
 | v0.4.5 | Improve character models and animation while keeping movement and hitboxes consistent across characters. |
 | v0.4.6 | Update the HUD and menus. |
 | v0.4.7 | Place sound sources in all four arenas, vary room acoustics and add movement and menu cues. |
-| Development build | Confirm lobby admission, keep groups together between matches, synchronize loading and scoring, test all map and mode combinations under packet loss, and verify desktop packaging. Test the offline Sector 7 route and Skirmish separately. |
+| v0.5.0-rc.1 (draft) | Confirm lobby admission, keep groups together between matches, synchronize loading and scoring, test all map and mode combinations under packet loss, and verify desktop packaging. Test the offline Sector 7 route and Skirmish separately. |
 | v0.5.0 | Pending [two consecutive matches across households](PLAYING_MULTIPLAYER.md#rehearse-locally) with two friends using identical callsigns. Check scores and the lobby after each match before a release decision. |
 
 ### Multiplayer ideas for evaluation

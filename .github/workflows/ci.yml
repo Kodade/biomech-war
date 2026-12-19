@@ -38,6 +38,9 @@ jobs:
       - name: Check canonical changelog against the docs mirror
         run: cmp CHANGELOG.md docs/CHANGELOG.md
 
+      - name: Exercise desktop release workflow offline
+        run: bash tests/test_release_desktop.sh
+
       - name: Relay server self-test
         run: node relay-server/server.js --self-test
 
