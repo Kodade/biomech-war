@@ -27,21 +27,27 @@ func _tap(button: JoyButton) -> void:
 
 ## Bypass the menu just as a direct scene change does. Bio-Vault deliberately
 ## starts with the stale Sector 7 selection left by the temporary session.
-func _check_classic_transition(session: String, tdm: bool) -> void:
+func _check_classic_transition(session: String, tdm: bool, override_difficulty := "terminator") -> void:
 	var config := root.get_node("GameConfig")
 	var mm := root.get_node("MatchManager")
 	var profile := root.get_node("ProfileManager")
 	var map_id := "sector7_ruins" if tdm else "bio_vault"
 	var mode := "tdm" if tdm else "ffa"
-	var label := "%s -> %s %s: " % [session, map_id, mode]
+	var expected := "veteran" if override_difficulty.is_empty() else override_difficulty
+	var label := "%s -> %s %s (%s): " % [session, map_id, mode, expected]
 	config.selected_map_id = "foundry_09"
 	config.bot_difficulty = "veteran"
+	profile.save_profile()
 	if session == "Practice":
 		config.begin_practice()
+		change_scene_to_file(ARENA)
+		await scene_changed
+		await process_frame
 	else:
 		config.begin_skirmish()
+	if not override_difficulty.is_empty():
+		config.bot_difficulty = override_difficulty
 	config.game_mode = mode
-	config.bot_difficulty = "terminator"
 	var matches: int = profile.matches_played
 	change_scene_to_file(ARENA if tdm else "res://scenes/bio_vault.tscn")
 	await scene_changed
@@ -58,9 +64,12 @@ func _check_classic_transition(session: String, tdm: bool) -> void:
 	await process_frame
 	_check(not mm.is_match_active() and mm.time_left == 0, label + "timeout ends round")
 	_check(profile.matches_played == matches + 1 and profile.last_map_id == map_id, label + "career and Continue")
+	var saved := ConfigFile.new()
+	_check(saved.load(profile.PROFILE_PATH) == OK and saved.get_value("operator", "bot_difficulty") == expected
+			and saved.get_value("career", "matches_played") == matches + 1, label + "classic result saves chosen difficulty")
 	config.clear_solo_session()
 	_check(config.selected_map_id == map_id and config.game_mode == mode
-			and config.bot_difficulty == "terminator", label + "new setup survives menu cleanup")
+			and config.bot_difficulty == expected, label + "new setup survives menu cleanup")
 
 
 func _run() -> void:
@@ -98,6 +107,8 @@ func _run() -> void:
 	_check(weapons.weapons[1].reserve > reserve, "tunnel granted ammo")
 	_check(drill.step == drill.Step.ROCKET and weapons.current_slot == 4 and weapons.weapons[9].unlocked, "power crate grants both weapons")
 	_check(current_scene.has_node("Bot_0") and not current_scene.has_node("Bot_1") and config.bot_difficulty == "recruit", "one Recruit")
+	_check(is_equal_approx(current_scene.get_node("Bot_0")._max_hp, 100.0 * config.get_difficulty_profile("recruit").hp_mult),
+			"Practice bot spawns with Recruit health")
 	if failures:
 		quit(1)
 		return
@@ -157,6 +168,9 @@ func _run() -> void:
 	for session in ["Practice", "Skirmish"]:
 		await _check_classic_transition(session, true)
 		await _check_classic_transition(session, false)
+	await _check_classic_transition("Practice", true, "")
+	await _check_classic_transition("Practice", false, "")
+	await _check_classic_transition("Practice", false, "recruit")
 	if existed:
 		var file := FileAccess.open(path, FileAccess.WRITE)
 		file.store_buffer(backup)

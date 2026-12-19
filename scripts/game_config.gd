@@ -62,7 +62,11 @@ var friendly_fire: bool = false               # TDM: may teammates damage each o
 const DIFF_RECRUIT: String = "recruit"        # Easy: slower, softer, less accurate bots
 const DIFF_VETERAN: String = "veteran"        # Standard: the original v0.1.8 tuning
 const DIFF_TERMINATOR: String = "terminator"  # Brutal: tougher, faster, sharper bots
-var bot_difficulty: String = DIFF_VETERAN     # One of the DIFF_* IDs above
+# Practice reads Recruit without assigning it to the player's choice. In a
+# GDScript getter, the property name itself reads the stored value.
+var bot_difficulty: String = DIFF_VETERAN:
+	get:
+		return DIFF_RECRUIT if is_practice() else bot_difficulty
 
 # v0.1.9 gamepad settings (edited in the Start Menu SETTINGS panel, saved by ProfileManager).
 var gamepad_sensitivity: float = 2.6          # Right-stick look speed multiplier (1.0 .. 5.0)
@@ -115,8 +119,6 @@ func _begin_solo_session(session: SoloSession) -> void:
 	_solo_session = session
 	selected_map_id = "sector7_ruins"
 	game_mode = MODE_FFA
-	if is_practice():
-		bot_difficulty = DIFF_RECRUIT
 
 
 ## A direct scene change can bypass menu cleanup. Discard the old snapshot
