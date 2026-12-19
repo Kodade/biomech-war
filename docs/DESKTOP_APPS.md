@@ -27,7 +27,7 @@ The script imports the project and packages each build under `builds/<platform>/
 
 The desktop workflow verifies the tag, commit and game version, packages all three platforms and attaches Linux to a draft. It checks the export manifest before signing. Windows signing verifies Authenticode before repacking the ZIP. Mac signing verifies, notarizes and staples both the app and disk image.
 
-On tag pushes and manual retries, only an exact `vX.Y.Z` tag with three numeric components can publish as latest. Tags with a suffix, including `v0.5.0-rc.1`, stay in draft with the prerelease flag set. The stable `v0.5.0` tag uses the same gameplay as RC1.
+On tag pushes and manual retries, only an exact `vX.Y.Z` tag with three numeric components can publish as latest. Tags with a suffix, including `v0.5.0-rc.1`, stay in draft with the prerelease flag set. Stable `v0.5.0` adds a fix for delayed co-op bot death messages.
 
 Both paths require both signing jobs, the original tag commit and exactly three draft assets whose downloaded hashes match the Linux export and signed outputs. An unexpected asset, including a leftover Mac ZIP, blocks publication. Review the draft before retrying.
 

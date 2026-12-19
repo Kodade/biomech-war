@@ -528,7 +528,9 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if _dead:
-		_tick_host_sync(delta, 0.0)
+		# Wave bots already sent their final snapshot and reliable death.
+		if not no_respawn:
+			_tick_host_sync(delta, 0.0)
 		return
 
 	if arc_immunity > 0.0:
@@ -638,7 +640,7 @@ func _rpc_sync_bot(pos: Vector3, yaw: float, speed: float, stunned: bool, dead_s
 
 	if dead_state and not _dead:
 		_apply_remote_death()
-	elif not dead_state and _dead:
+	elif not dead_state and _dead and not no_respawn:
 		_apply_remote_respawn(pos, yaw)
 
 
@@ -668,10 +670,9 @@ func _apply_remote_death() -> void:
 	_body_shape.set_deferred("disabled", true)
 	_head_shape.set_deferred("disabled", true)
 	rig.play_death_collapse()
-	if no_respawn:
-		_schedule_free_corpse()
-	else:
-		_schedule_hide_corpse()
+	# A snapshot can beat the reliable death RPC by more than CORPSE_TIME.
+	# Hide the body on time, but keep the RPC target until the host despawns it.
+	_schedule_hide_corpse()
 
 
 func _apply_remote_respawn(pos: Vector3, yaw: float) -> void:

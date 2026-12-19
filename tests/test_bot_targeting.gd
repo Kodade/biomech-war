@@ -260,6 +260,16 @@ func _run() -> void:
 	floor_body.queue_free()
 	await _clear_world()
 
+	# A death snapshot may arrive well before the reliable death and despawn.
+	var replica := _make_bot("WaveBot_1_1", Vector3.ZERO)
+	replica.no_respawn = true
+	replica._apply_remote_death()
+	await create_timer(BotScript.CORPSE_TIME).timeout
+	await process_frame
+	_check(is_instance_valid(replica) and replica.is_dead() and not replica.visible,
+			"remote wave corpse hides but remains an RPC target until host despawn")
+	await _clear_world()
+
 	# --- Wave plan ----------------------------------------------------------------------
 	print("\n[Waves] Tier introductions, pacing and preview")
 	var wd: Node = WaveDirectorScript.new()

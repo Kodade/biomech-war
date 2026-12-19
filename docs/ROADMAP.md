@@ -249,7 +249,7 @@ See the [changelog](CHANGELOG.md) for the v0.4.0–v0.4.3 asset, audio and gamep
 | v0.4.6 | Update the HUD and menus. |
 | v0.4.7 | Place sound sources in all four arenas, vary room acoustics and add movement and menu cues. |
 | v0.5.0-rc.1 (draft) | Confirm lobby admission, keep groups together between matches, synchronize loading and scoring, test all map and mode combinations under packet loss, and verify desktop packaging. Test the offline Sector 7 route and Skirmish separately. |
-| v0.5.0 | Ship RC1 gameplay, including same-lobby rematches, Sector 7 Practice, saved kits, round presets and Field Trials. |
+| v0.5.0 | Ship same-lobby rematches, Sector 7 Practice, saved kits, round presets and Field Trials with a fix for delayed co-op bot death messages. |
 
 ### Multiplayer ideas for evaluation
 

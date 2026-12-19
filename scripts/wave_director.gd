@@ -497,7 +497,7 @@ func _rpc_ack_wave_bot(node_name: String) -> void:
 		bot.call("add_replica_peer", sender)
 
 
-## Host -> clients: remove a wave bot (normally already freed by its own corpse timer).
+## Host -> clients: remove the wave bot after earlier reliable RPCs have arrived.
 @rpc("authority", "call_remote", "reliable")
 func _rpc_despawn_wave_bot(node_name: String) -> void:
 	if _is_host() or _bot_container == null or not is_instance_valid(_bot_container):
