@@ -85,6 +85,8 @@ var camera_shake_scale: float = 1.0           # 0.0 (off) .. 1.0 (full camera mo
 # These sessions reuse FFA physics. Keep the menu choices across retries and
 # Practice -> Skirmish, including when the pause menu saves graphics settings.
 enum SoloSession { NONE, PRACTICE, SKIRMISH }
+# A coded route is a quiet Practice variant, never part of the saved profile.
+var route_code := ""
 var _solo_session := SoloSession.NONE
 var _previous_operator: Dictionary = {}
 
@@ -109,6 +111,17 @@ func begin_practice() -> void:
 	_begin_solo_session(SoloSession.PRACTICE)
 
 
+func begin_local_challenge(code: String) -> bool:
+	if NetworkManager.is_multiplayer_active() or NetworkManager.is_join_pending():
+		return false
+	if not preload("res://scripts/route_rules.gd").valid(code):
+		return false
+	begin_practice()
+	route_code = code
+	starting_primary = "AR-15"
+	return true
+
+
 func begin_skirmish() -> void:
 	_begin_solo_session(SoloSession.SKIRMISH)
 
@@ -128,6 +141,7 @@ func validate_solo_session(arena_path: String) -> void:
 		return
 	if arena_path == MapRegistryScript.get_scene_path("sector7_ruins") and _solo_rules_allowed():
 		return
+	route_code = ""
 	_solo_session = SoloSession.NONE
 	_previous_operator.clear()
 	# Continue and career results need the actual map when the selection is stale.
@@ -162,6 +176,7 @@ func clear_solo_session() -> void:
 	player_team = _previous_operator.player_team
 	bot_difficulty = _previous_operator.bot_difficulty
 	_previous_operator.clear()
+	route_code = ""
 	_solo_session = SoloSession.NONE
 
 

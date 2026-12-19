@@ -138,6 +138,7 @@ var _mono_font: Font
 
 # v0.1.6 profile / update / settings widgets
 var _practice_btn: Button
+var _route_btn: Button
 var _continue_btn: Button
 var _career_label: Label
 var _update_banner: Button
@@ -297,12 +298,13 @@ func _build_menu() -> void:
 	_career_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_quick_play_btn = _nav_button("QUICK PLAY     /     SECTOR 7", 108, _on_quick_play_pressed)
 	_quick_play_btn.tooltip_text = "Play Sector 7 Ruins with your saved loadout"
-	_quick_customize_btn = _nav_button("CUSTOMIZE", 162, _on_quick_customize_pressed)
-	_quick_mp_btn = _nav_button("MULTIPLAYER", 216, _on_quick_multiplayer_pressed)
-	_settings_btn = _nav_button("SETTINGS", 270, _open_settings)
-	_practice_btn = _nav_button("PRACTICE     /     SECTOR 7", 324, _on_practice_pressed)
+	_quick_customize_btn = _nav_button("CUSTOMIZE", 156, _on_quick_customize_pressed)
+	_quick_mp_btn = _nav_button("MULTIPLAYER", 204, _on_quick_multiplayer_pressed)
+	_settings_btn = _nav_button("SETTINGS", 252, _open_settings)
+	_practice_btn = _nav_button("PRACTICE     /     SECTOR 7", 300, _on_practice_pressed)
 	_practice_btn.tooltip_text = "Learn the power crate route, then try a four-minute solo Skirmish"
-	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 378, _on_continue_pressed)
+	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 348, _on_continue_pressed)
+	_route_btn = _nav_button("WEEKLY ROUTE", 396, open_local_challenge)
 	_subtitle_label = _label_at("", Vector2(46, 462), 39, COLOR_TEXT)
 	_map_summary_label = _label_at("", Vector2(48, 517), 15, Color("bdcddd"))
 	_map_summary_label.size.x = 378
@@ -380,7 +382,7 @@ func _nav_button(title: String, y: float, action: Callable) -> Button:
 	button.text = "    " + title
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.position = Vector2(48, y)
-	button.size = Vector2(346, 48)
+	button.size = Vector2(346, 43)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_heading_font(button, 20)
 	for state in ["normal", "hover", "focus", "pressed"]:
@@ -810,6 +812,32 @@ func _on_loadout_changed() -> void:
 	_apply_selections_to_config()
 	# In a lobby, everyone's roster should show our new Man/Woman / Skin / Primary.
 	NetworkManager.update_local_profile()
+
+
+## A shared launcher can supply a callback to reopen its own menu on Back.
+func open_local_challenge(on_back := Callable()) -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	var previous := get_viewport().gui_get_focus_owner()
+	var panel := preload("res://scripts/route_panel.gd").new()
+	add_child(panel)
+	panel.setup(_launch_route, func():
+		panel.queue_free()
+		if on_back.is_valid():
+			on_back.call()
+		elif is_instance_valid(previous) and previous.is_visible_in_tree():
+			previous.grab_focus()
+		else:
+			_quick_play_btn.grab_focus()
+	)
+
+
+func _launch_route(code: String) -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	_apply_selections_to_config()
+	if GameConfig.begin_local_challenge(code):
+		_load_solo_arena(GameConfig.selected_map_id)
 
 
 ## Practice is offline only. Recheck on activation in case a join just started.
@@ -1461,6 +1489,7 @@ func _refresh_lobby() -> void:
 	var is_host := in_lobby and NetworkManager.is_host()
 	var setup := not in_lobby and not joining
 	_practice_btn.visible = setup
+	_route_btn.visible = setup
 	var changed_view := _lobby_box.visible != in_lobby or _setup_box.visible != setup
 	_setup_box.visible = setup
 	_lobby_box.visible = in_lobby
@@ -1568,7 +1597,7 @@ func _wire_menu_focus_neighbors() -> void:
 		return
 
 	var left_rows: Array = []
-	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _practice_btn, _continue_btn]:
+	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _practice_btn, _continue_btn, _route_btn]:
 		if _is_control_navigable(button):
 			left_rows.append([button])
 	var right_rows: Array = []
@@ -1863,6 +1892,7 @@ func _refresh_career() -> void:
 		var last_map: String = str(stats.get("last_map_id", ""))
 		var has_last: bool = last_map != "" and MapRegistryScript.is_valid_map(last_map)
 		_continue_btn.visible = has_last
+		_route_btn.position.y = 396 if has_last else 348
 		if has_last:
 			_continue_btn.tooltip_text = "Solo vs bots on %s" % MapRegistryScript.get_display_name(last_map)
 		_wire_menu_focus_neighbors()

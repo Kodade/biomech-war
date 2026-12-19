@@ -107,10 +107,16 @@ func _begin_match(pickup_defs: Array, bot_spawns: Array) -> void:
 
 	if GameConfig.is_practice():
 		spawn_players()
-		var practice := preload("res://scripts/sector7_practice.gd").new()
-		practice.name = "Sector7Practice"
-		_arena.add_child(practice)
-		practice.start(self, _arena.get_node("Player"), pickup_defs)
+		if GameConfig.route_code != "":
+			var run := preload("res://scripts/local_challenge.gd").new()
+			run.name = "LocalChallenge"
+			_arena.add_child(run)
+			run.start(_arena.get_node("Player"), pickup_defs, GameConfig.route_code)
+		else:
+			var practice := preload("res://scripts/sector7_practice.gd").new()
+			practice.name = "Sector7Practice"
+			_arena.add_child(practice)
+			practice.start(self, _arena.get_node("Player"), pickup_defs)
 	else:
 		spawn_pickups(pickup_defs)
 		spawn_bots(bot_spawns)
