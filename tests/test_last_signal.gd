@@ -94,20 +94,26 @@ func _route(shortcut: bool) -> void:
 		await _walk_route(true)
 		await _kill_player()
 		_check(pilot.core.visible and pilot.core.position.x < -7.5 and pilot.revives == 1, "core dropped at death")
-		pilot.player._respawn_timer = 0
-		await process_frame
-		await process_frame
-		_check(not pilot.player.is_dead() and guns.weapons[1].unlocked, "respawn with kit")
-		Input.action_press("move_forward")
-		for frame in 300:
-			await physics_frame
-			if pilot._near(pilot.core):
-				break
-			var goal: Vector3 = pilot._next_point
-			goal.y = pilot.player.position.y
-			if goal.distance_to(pilot.player.position) > 0.01:
-				pilot.player.look_at(goal)
-		Input.action_release("move_forward")
+		for attempt in 2:
+			pilot.player._respawn_timer = 0
+			await process_frame
+			await process_frame
+			_check(not pilot.player.is_dead() and guns.weapons[1].unlocked, "respawn with kit")
+			if attempt == 1:
+				_check(pilot.revives == 0 and pilot._next_point == pilot._trail[0], "second respawn restarts recovery trail")
+			Input.action_press("move_forward")
+			for frame in 300:
+				await physics_frame
+				if pilot._near(pilot.core) or (attempt == 0 and pilot._recovery_index > 2):
+					break
+				var goal: Vector3 = pilot._next_point
+				goal.y = pilot.player.position.y
+				if goal.distance_to(pilot.player.position) > 0.01:
+					pilot.player.look_at(goal)
+			Input.action_release("move_forward")
+			if attempt == 0:
+				_check(pilot._recovery_index > 2, "advanced along recovery trail")
+				await _kill_player()
 		_interact()
 		_check(pilot.stage == pilot.Stage.CARRY, "recover core")
 	await _walk_route()

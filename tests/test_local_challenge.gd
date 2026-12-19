@@ -143,6 +143,7 @@ func _run() -> void:
 		and config.game_mode == "tdm" and config.starting_primary == "M24", "restore prior setup")
 	_check(profile.matches_played == matches and profile.last_map_id == last, "career and Continue untouched")
 	_check(Rules.best(CODE) < best, "faster replay replaces the saved best")
+	await _check_east_exit()
 	for path in [Rules.PATH, profile.PROFILE_PATH]:
 		if backups.has(path):
 			var file := FileAccess.open(path, FileAccess.WRITE)
@@ -151,3 +152,23 @@ func _run() -> void:
 		else:
 			DirAccess.remove_absolute(path)
 	quit(int(failures > 0))
+
+
+## Standard can count East Yard before the capsule clears the corner of the wall.
+func _check_east_exit() -> void:
+	current_scene._launch_route("S7-V1-S-000000")
+	await scene_changed
+	await process_frame
+	var run := current_scene.get_node("LocalChallenge")
+	var player := current_scene.get_node("Player")
+	player.global_position = run._positions[0]
+	await physics_frame
+	await physics_frame
+	player.global_position = Vector3(15.67, 0.001, -12.48)
+	await physics_frame
+	await physics_frame
+	# A marker beyond the wall is visible but cannot be followed directly.
+	var travel: Vector3 = run._next_point - player.global_position
+	travel.y = 0
+	_check(run.splits.size() == 2 and travel.length() > 0.1 and not player.test_move(player.global_transform, travel),
+			"East Yard marker clears the wall before turning west toward Far Yard")

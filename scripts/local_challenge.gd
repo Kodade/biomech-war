@@ -82,6 +82,15 @@ func _target() -> void:
 			_next_point = Vector3(pos.x, 0, 6)
 			return
 	_ground_path(pos, goal)
+	# The grid rounds to whole meters. A straight row can clear cover while
+	# the player's capsule still clips its corner. Step onto the row first.
+	var travel := _next_point - pos
+	travel.y = 0
+	if travel.length_squared() > 1 and _player.test_move(_player.global_transform, travel):
+		if roundf(pos.z) == _next_point.z:
+			_next_point.x = pos.x
+		elif roundf(pos.x) == _next_point.x:
+			_next_point.z = pos.z
 
 
 func _point(pos: Vector3) -> Vector2:

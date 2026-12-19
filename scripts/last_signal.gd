@@ -221,11 +221,12 @@ func _process(delta: float) -> void:
 			_restore_kit()
 			core.position = Vector3(player.position.x, 0, player.position.z)
 			_dropped = true
-			_recovery_index = 0
 			core.caption.text = "RECOVER CORE"
 			stage = Stage.COLLECT
 	elif _dead and not player.is_dead():
 		_dead = false
+		if _dropped:
+			_recovery_index = 0
 		player.hud.show_toast("BIO-VAULT   /   LINK RESTORED", 1.5)
 	if not _dead and (stage == Stage.CARRY or (stage == Stage.COLLECT and not _dropped)):
 		if player.is_on_floor() and player.position.distance_to(_trail[-1]) > 1.0:
