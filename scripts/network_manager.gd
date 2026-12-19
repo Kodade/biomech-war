@@ -488,6 +488,11 @@ func start_block_reason() -> String:
 		return "A match is already in progress."
 	if players.is_empty():
 		return "Waiting for a player to join."
+	if game_mode == GameConfig.MODE_SIGNAL:
+		if is_public_room or is_dedicated_server or not GameConfig.is_signal_theft():
+			return "Signal Theft requires a private Deadlock Bridge room."
+		if _needs_opposing_team():
+			return "Join opposite teams or enable bots for Signal Theft."
 	if _needs_opposing_team():
 		return "Join opposite teams or enable bots to start Team Deathmatch."
 	return ""
@@ -495,7 +500,7 @@ func start_block_reason() -> String:
 
 func _needs_opposing_team() -> bool:
 	# ArenaSession assigns the first bot to the smaller side on every map.
-	return game_mode == GameConfig.MODE_TDM and not GameConfig.include_bots_in_mp and not _both_teams_present()
+	return game_mode in [GameConfig.MODE_TDM, GameConfig.MODE_SIGNAL] and not GameConfig.include_bots_in_mp and not _both_teams_present()
 
 
 func _both_teams_present() -> bool:
@@ -534,6 +539,11 @@ func return_to_lobby() -> void:
 
 
 func _reopen_lobby() -> void:
+	# Swap the human roster only after a completed round, never a cancelled load.
+	if match_state == MatchState.POST_MATCH and GameConfig.is_signal_theft():
+		for player in players.values():
+			player.team = "biomech" if player.team == "resistance" else "resistance"
+		GameConfig.player_team = get_player_team(1)
 	_load_timer.stop()
 	_waiting_for_arena.clear()
 	_dedicated_recycle_timer.stop()
@@ -608,7 +618,7 @@ func set_include_bots(enabled: bool) -> void:
 func set_selected_map(map_id: String) -> void:
 	if match_state != MatchState.LOBBY:
 		return
-	if not MapRegistryScript.is_valid_map(map_id):
+	if GameConfig.is_signal_theft() or not MapRegistryScript.is_valid_map(map_id):
 		return
 	GameConfig.selected_map_id = map_id
 	if is_multiplayer_active() and multiplayer.is_server():
@@ -626,6 +636,8 @@ func set_game_mode(mode_id: String) -> void:
 		return
 	if is_multiplayer_active() and not multiplayer.is_server():
 		return
+	if mode_id == GameConfig.MODE_SIGNAL:
+		GameConfig.selected_map_id = "deadlock_bridge"
 	var previous_mode: String = game_mode
 	GameConfig.game_mode = mode_id
 	game_mode = mode_id
@@ -635,7 +647,7 @@ func set_game_mode(mode_id: String) -> void:
 			friendly_fire = false
 		GameConfig.player_team = GameConfig.TEAM_RESISTANCE
 		_force_all_resistance()
-	elif mode_id == GameConfig.MODE_TDM and previous_mode != mode_id and not _both_teams_present():
+	elif GameConfig.is_tdm() and previous_mode != mode_id and not _both_teams_present():
 		# FFA and Co-op often leave everyone on one side. Keep the first
 		# player's side and alternate in peer order only for an empty team.
 		var ids := players.keys()
@@ -664,7 +676,7 @@ func set_bot_difficulty(diff_id: String) -> void:
 
 ## v0.1.8: true for every game mode ID this build understands ("ffa", "tdm", "coop").
 func is_valid_mode(mode_id: String) -> bool:
-	return mode_id == GameConfig.MODE_FFA or mode_id == GameConfig.MODE_TDM or mode_id == GameConfig.MODE_COOP
+	return mode_id in [GameConfig.MODE_FFA, GameConfig.MODE_TDM, GameConfig.MODE_COOP, GameConfig.MODE_SIGNAL]
 
 
 ## v0.1.7: host-only friendly-fire toggle (Team Deathmatch). Offline it just stores the choice.
@@ -741,7 +753,7 @@ func _rpc_register_player(profile: Dictionary) -> void:
 	if game_mode == GameConfig.MODE_COOP:
 		# v0.1.8 Co-op: every operator fights on the Resistance side.
 		clean["team"] = GameConfig.TEAM_RESISTANCE
-	elif is_new_peer and game_mode == GameConfig.MODE_TDM:
+	elif is_new_peer and GameConfig.is_tdm():
 		# Auto-balance: a peer joining a Team Deathmatch lobby goes to the smaller team.
 		clean["team"] = _pick_balanced_team()
 	elif not is_new_peer:
@@ -1169,7 +1181,7 @@ func _parse_dedicated_server_args() -> void:
 				i += 1
 			"--mode":
 				var mode_arg: String = value.to_lower()
-				if is_valid_mode(mode_arg):
+				if is_valid_mode(mode_arg) and mode_arg != GameConfig.MODE_SIGNAL:
 					GameConfig.game_mode = mode_arg
 					if mode_arg == GameConfig.MODE_COOP:
 						GameConfig.friendly_fire = false

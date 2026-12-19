@@ -13,7 +13,7 @@ extends Area3D
 
 const PBR = preload("res://scripts/pbr_materials.gd")
 
-enum PickupType { RPG, VEST, AMMO }
+enum PickupType { RPG, VEST, AMMO, ROCKET_ONLY, PLASMA_ONLY }
 
 @export var pickup_type: PickupType = PickupType.AMMO
 @export var respawn_time: float = 20.0
@@ -83,7 +83,10 @@ func _build_visuals() -> void:
 	var mat := StandardMaterial3D.new()
 	var glow_color := Color(0.25, 0.85, 0.45)
 	match pickup_type:
-		PickupType.RPG:
+		PickupType.PLASMA_ONLY:
+			glow_color = Color("b480ff")
+			respawn_time = 60.0
+		PickupType.RPG, PickupType.ROCKET_ONLY:
 			glow_color = Color(1.0, 0.25, 0.18)
 			respawn_time = 60.0
 		PickupType.VEST:
@@ -120,7 +123,7 @@ func _build_visuals() -> void:
 
 
 func _type_key() -> String:
-	return ["rpg", "vest", "ammo"][pickup_type]
+	return ["rpg", "vest", "ammo", "rocket_only", "plasma_only"][pickup_type]
 
 
 func _on_body_entered(body: Node3D) -> void:

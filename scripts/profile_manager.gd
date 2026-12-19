@@ -156,6 +156,13 @@ func save_profile() -> void:
 	var cfg := ConfigFile.new()
 
 	var operator: Dictionary = GameConfig.operator_for_profile()
+	# Keep the last standard setup across trial rounds and pause-menu saves.
+	if operator.game_mode == GameConfig.MODE_SIGNAL:
+		var previous := ConfigFile.new()
+		previous.load(PROFILE_PATH)
+		var defaults := {"game_mode": "ffa", "selected_map": "sector7_ruins", "player_team": "resistance"}
+		for key in defaults:
+			operator[key] = previous.get_value("operator", key, defaults[key])
 	for key in operator:
 		cfg.set_value("operator", key, operator[key])
 
@@ -211,6 +218,8 @@ func apply_settings() -> void:
 func record_match_result(kills: int, deaths: int, won: bool, map_id: String) -> void:
 	if GameConfig.is_practice() or GameConfig.is_skirmish() or GameConfig.is_solo_warmup():
 		return
+	if GameConfig.support_enabled() or GameConfig.is_switchyard() or GameConfig.is_signal_theft():
+		return
 	if GameConfig.is_short_round():
 		short_results.kills += maxi(0, kills)
 		short_results.deaths += maxi(0, deaths)
@@ -230,7 +239,7 @@ func record_match_result(kills: int, deaths: int, won: bool, map_id: String) -> 
 
 ## v0.1.8: remember the best Co-op wave reached. Only a new record is saved.
 func record_coop_wave(wave_num: int) -> void:
-	if GameConfig.is_practice() or GameConfig.is_skirmish():
+	if GameConfig.support_enabled() or GameConfig.is_practice() or GameConfig.is_skirmish():
 		return
 	if GameConfig.is_short_round():
 		var reached := mini(wave_num, GameConfig.wave_limit())

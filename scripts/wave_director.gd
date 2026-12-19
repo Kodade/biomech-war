@@ -65,6 +65,7 @@ const WAVE_PLAN: Array[Dictionary] = [
 
 const TIER_LABELS: Dictionary = {
 	"standard": "T-800",
+	"splicer": "SPLICER",
 	"enforcer": "T-850 ENFORCER",
 	"juggernaut": "T-900 JUGGERNAUT",
 }
@@ -278,7 +279,18 @@ static func get_wave_summary(wave_num: int) -> Dictionary:
 func get_upcoming_wave_summary() -> Dictionary:
 	if _current_wave >= GameConfig.wave_limit():
 		return {}
-	return get_wave_summary(_current_wave + 1)
+	return _session_summary(_current_wave + 1)
+
+
+func _session_summary(wave_num: int) -> Dictionary:
+	var info := get_wave_summary(wave_num)
+	if wave_num == 4 and GameConfig.support_enabled(GameConfig.SupportTrial.SPLICER):
+		info.counts.standard -= 1
+		info.counts.splicer = 1
+		info.new_tier = "splicer"
+		info.title = "SPLICER"
+		info.text = "6x T-800  ·  2x ENFORCER  ·  1x SPLICER"
+	return info
 
 
 ## Returns the ordered spawn queue of bot tiers for the given wave (1..MAX_WAVES).
@@ -301,6 +313,8 @@ func _build_wave_roster(wave_num: int) -> Array[String]:
 	for k: int in range(jug_count):
 		var jslot: int = mini(2, roster.size()) if k == 0 else int(roster.size() / 2.0) + k
 		roster.insert(mini(jslot, roster.size()), "juggernaut")
+	if wave_num == 4 and GameConfig.support_enabled(GameConfig.SupportTrial.SPLICER):
+		roster[1] = "splicer"
 	return roster
 
 
@@ -317,7 +331,7 @@ func _start_wave(wave_num: int) -> void:
 	_active_bots.clear()
 
 	# Pace: breathers trickle in under a low cap, pressure / boss waves flood in.
-	var summary: Dictionary = get_wave_summary(wave_num)
+	var summary: Dictionary = _session_summary(wave_num)
 	var pace: Dictionary = get_pace_profile(String(summary["pace"]))
 	_active_cap = clampi(int(pace.get("cap", MAX_ACTIVE_BOTS)), 1, MAX_ACTIVE_BOTS)
 	_spawn_timer.wait_time = float(pace.get("feed", SPAWN_FEED_INTERVAL))
@@ -330,6 +344,8 @@ func _start_wave(wave_num: int) -> void:
 		_broadcast_banner("FINAL WAVE %d — %s" % [wave_num, title], String(summary["text"]))
 	elif bool(summary["is_boss"]):
 		_broadcast_banner("BOSS WAVE %d — %s" % [wave_num, title], String(summary["text"]))
+	elif summary.new_tier == "splicer":
+		_broadcast_banner("WAVE 4 — SPLICER", "Shoot either end of the green cable to stop repairs")
 	elif String(summary["new_tier"]) != "":
 		_broadcast_banner("WAVE %d / %d — %s" % [wave_num, GameConfig.wave_limit(), title],
 			"NEW THREAT: %s  |  %d HOSTILES" % [TIER_LABELS.get(summary["new_tier"], "?"), _total_in_wave])
@@ -506,6 +522,8 @@ func _on_bot_phase_shifted(_bot: Node3D, phase: String) -> void:
 
 
 func _make_bot_name(tier: String, index_in_wave: int) -> String:
+	if tier == "splicer":
+		return "SPLICER"
 	match tier:
 		"juggernaut":
 			return "T-900 JUGGERNAUT"
@@ -635,7 +653,7 @@ func _on_wave_cleared() -> void:
 		"+40 HP  |  +25 ARMOR  |  +1 SQUAD LIFE"
 	)
 	_sync_wave_state(_current_wave, 0, _total_in_wave, _intermission_left)
-	upcoming_wave_preview.emit(_current_wave + 1, get_wave_summary(_current_wave + 1))
+	upcoming_wave_preview.emit(_current_wave + 1, get_upcoming_wave_summary())
 	_intermission_timer.wait_time = rest
 	_intermission_timer.start()
 	_intermission_tick_timer.start()
@@ -663,7 +681,7 @@ func _on_intermission_tick() -> void:
 	# Once the "cleared" banner has had its moment, preview what's coming next.
 	if not _preview_sent and _intermission_timer.wait_time - _intermission_left >= PREVIEW_BANNER_DELAY:
 		_preview_sent = true
-		var next: Dictionary = get_wave_summary(_current_wave + 1)
+		var next: Dictionary = get_upcoming_wave_summary()
 		var tag: String = "BOSS" if bool(next["is_boss"]) else String(next["pace"]).to_upper()
 		_broadcast_banner(
 			"INCOMING: WAVE %d — %s" % [_current_wave + 1, String(next["title"])],

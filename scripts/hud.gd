@@ -448,7 +448,7 @@ func _is_combatant_dead(node: Node) -> bool:
 
 func _get_match_kill_limit(mm: Node) -> int:
 	if mm != null and mm.has_method("get_kill_limit"):
-		return int(mm.call("get_kill_limit"))
+		return 90 if GameConfig.is_signal_theft() else int(mm.call("get_kill_limit"))
 	if _is_tdm():
 		return 35
 	if mm != null:
@@ -629,7 +629,7 @@ func _connect_match_manager() -> void:
 
 
 func _on_hud_match_ended(_winner_name: String, player_won: bool) -> void:
-	if _career_recorded or GameConfig.is_practice() or GameConfig.is_skirmish():
+	if _career_recorded or GameConfig.is_practice() or GameConfig.is_skirmish() or GameConfig.is_switchyard():
 		return
 	_career_recorded = true
 	var profile_mgr: Node = get_node_or_null("/root/ProfileManager")
@@ -1576,7 +1576,16 @@ func _update_status_badges(player: Node3D, hud_visible: bool) -> void:
 
 	if _controls_hint_label != null and gamepad_active != _last_using_gamepad:
 		_last_using_gamepad = gamepad_active
-		_controls_hint_label.text = HINT_TEXT_GAMEPAD if gamepad_active else HINT_TEXT_KBM
+		_controls_hint_label.text = _controls_hint(gamepad_active)
+
+
+func _controls_hint(pad: bool) -> String:
+	var hint := HINT_TEXT_GAMEPAD if pad else HINT_TEXT_KBM
+	if GameConfig.support_enabled(GameConfig.SupportTrial.ARC):
+		if pad:
+			return hint.replace("[D-UP] LIGHT", "[D-UP] LIGHT  [D-RIGHT] ARC")
+		return hint.replace("[G] FRAG", "[G] ARC")
+	return hint
 
 
 func _make_bar_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
@@ -2187,7 +2196,7 @@ func _build_scoreboard_overlay() -> void:
 	outer.add_child(title_row)
 
 	var title := Label.new()
-	title.text = "%s — LIVE SCOREBOARD" % MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
+	title.text = "%s — LIVE SCOREBOARD" % _arena_title()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_display_font(title)
 	title.add_theme_font_size_override("font_size", 18)
@@ -2246,7 +2255,7 @@ func _build_pause_menu() -> void:
 	var heading := _readout_label(legend, 17, BRAND_CYAN)
 	heading.text = "CONTROLS"
 	_controls_hint_label = _readout_label(legend, 15, Color("deebfa"), true)
-	_controls_hint_label.text = HINT_TEXT_KBM
+	_controls_hint_label.text = _controls_hint(false)
 	_controls_hint_label.add_theme_constant_override("line_spacing", 5)
 
 	_pause_panel = PanelContainer.new()
@@ -2276,7 +2285,7 @@ func _build_pause_menu() -> void:
 	box.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
+	subtitle.text = _arena_title()
 	if GameConfig.is_short_round():
 		subtitle.text += "  /  SHORT"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2406,7 +2415,7 @@ func _make_scoreboard_header() -> HBoxContainer:
 	header.add_theme_constant_override("separation", 8)
 	var header_color := Color(0.58, 0.72, 0.86)
 	header.add_child(_make_col_label("RANK", 64, HORIZONTAL_ALIGNMENT_CENTER, header_color, 13))
-	var name_lbl := _make_col_label("COMBATANT", 220, HORIZONTAL_ALIGNMENT_LEFT, header_color, 13)
+	var name_lbl := _make_col_label("HOLD / CONTEST (s)   NAME" if GameConfig.is_signal_theft() else "COMBATANT", 220, HORIZONTAL_ALIGNMENT_LEFT, header_color, 13)
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(name_lbl)
 	header.add_child(_make_col_label("KILLS", 80, HORIZONTAL_ALIGNMENT_RIGHT, header_color, 13))
@@ -2523,6 +2532,8 @@ func _make_scoreboard_row_panel(rank: int, entry: Dictionary, local_id: String, 
 
 	var text_color: Color = Color(0.55, 0.96, 1.0) if is_player else Color(0.88, 0.92, 0.98)
 	row.add_child(_make_col_label("#%d" % rank, 64, HORIZONTAL_ALIGNMENT_CENTER, text_color, 16))
+	if GameConfig.is_signal_theft():
+		combatant_name = "%3d / %3d  %s" % [entry.get("hold", 0), entry.get("contest", 0), combatant_name]
 	var name_lbl := _make_col_label(combatant_name, 220, HORIZONTAL_ALIGNMENT_LEFT, text_color, 16)
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2612,6 +2623,12 @@ func _on_scoreboard_updated() -> void:
 		_refresh_scoreboard_rows(_scoreboard_rows_box)
 
 
+func _arena_title() -> String:
+	if GameConfig.is_switchyard():
+		return "SWITCHYARD 12"
+	return MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
+
+
 func _on_play_again_pressed() -> void:
 	if _is_multiplayer():
 		NetworkManager.return_to_lobby()
@@ -2620,7 +2637,10 @@ func _on_play_again_pressed() -> void:
 	if mm != null and mm.has_method("stop_match"):
 		mm.stop_match()
 	get_tree().paused = false
-	get_tree().change_scene_to_file(MapRegistryScript.get_scene_path(GameConfig.selected_map_id))
+	if GameConfig.is_switchyard():
+		get_tree().reload_current_scene()
+	else:
+		get_tree().change_scene_to_file(MapRegistryScript.get_scene_path(GameConfig.selected_map_id))
 
 
 func _on_main_menu_pressed() -> void:
@@ -2859,7 +2879,7 @@ func update_weapon(weapon_name: String, mag: int, reserve: int, is_reloading: bo
 
 
 func update_score() -> void:
-	var map_title: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
+	var map_title: String = _arena_title()
 	score_label.text = map_title
 
 

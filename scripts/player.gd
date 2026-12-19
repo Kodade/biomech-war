@@ -1868,6 +1868,16 @@ func collect_pickup(pickup_type: String) -> bool:
 			# v0.2.1: the host owns armor, so tell it about the vest.
 			if not _is_server_side():
 				_rpc_report_vest.rpc_id(1)
+		"rocket_only", "plasma_only":
+			if not GameConfig.is_switchyard() or not GameConfig.split_power:
+				return false
+			if pickup_type == "rocket_only":
+				weapon_manager.grant_rocket_only()
+				hud.show_toast("MAIL CAR  /  RPG-7 ACQUIRED")
+			else:
+				weapon_manager.grant_plasma_only()
+				hud.show_toast("SERVICE TRENCH  /  PHASE-40 ACQUIRED")
+			collected = true
 		"rpg":
 			weapon_manager.grant_rpg()
 			hud.show_toast("POWER WEAPONS ACQUIRED (RPG-7 + PHASE-40 PLASMA)!")

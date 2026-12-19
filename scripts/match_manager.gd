@@ -106,6 +106,8 @@ func get_local_player_team() -> String:
 
 ## Competitive countdown in seconds. Co-op and Practice use their own clocks.
 func get_round_duration() -> float:
+	if GameConfig.is_signal_theft():
+		return 300.0
 	return SKIRMISH_DURATION if GameConfig.is_skirmish() or GameConfig.is_short_round() else MATCH_DURATION
 
 
@@ -486,7 +488,7 @@ func _apply_kill_record(
 			GameConfig.kills += 1
 	if not victim_id.is_empty():
 		_scores[victim_id]["deaths"] = int(_scores[victim_id]["deaths"]) + 1
-	if scores_team_point:
+	if scores_team_point and not GameConfig.is_signal_theft():
 		team_scores[killer_team] = get_team_score(killer_team) + 1
 
 	scoreboard_updated.emit()
@@ -500,6 +502,8 @@ func _apply_kill_record(
 	if GameConfig.is_coop() or GameConfig.is_practice():
 		return
 
+	if GameConfig.is_signal_theft():
+		return
 	# TDM victory: first team to the selected limit.
 	if tdm:
 		if scores_team_point and int(team_scores[killer_team]) >= get_kill_limit():
@@ -534,8 +538,27 @@ func get_player_kills() -> int:
 	return 0
 
 
+func finish_signal_round(team: String) -> void:
+	if GameConfig.is_signal_theft() and _is_host():
+		_declare_winner("DRAW" if team.is_empty() else GameConfig.get_team_display_name(team), "")
+
+
+## Only the bridge controller publishes these snapshots, before the result RPC.
+func apply_signal_state(seconds: float, points: Dictionary, stats: Dictionary) -> void:
+	if not _active or not GameConfig.is_signal_theft():
+		return
+	time_left = seconds
+	team_scores = points.duplicate()
+	for id in stats:
+		if _scores.has(id):
+			_scores[id].hold = floori(stats[id].x + 0.001)
+			_scores[id].contest = floori(stats[id].y + 0.001)
+	timer_updated.emit(time_left)
+	scoreboard_updated.emit()
+
+
 func _process(delta: float) -> void:
-	if not _active:
+	if not _active or GameConfig.is_signal_theft():
 		return
 
 	if _is_multiplayer():
