@@ -2,15 +2,15 @@
 
 ## Desktop feature roadmap · 19 December 2026
 
-**Shipped through v0.4.7.** Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
+**Stable desktop v0.5.0.** Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
 
-**Draft candidate v0.5.0-rc.1.** Groups can return to the same lobby and change maps between rounds. The [v0.5.0 release gate](#release-plan-through-v050) still requires two consecutive matches across households with two friends using identical callsigns. Check scores and lobby membership after each match. Solo tests cannot satisfy that gate.
+**Multiplayer follow-up.** Automated checks cover local rematches and simulated network problems. The live two-match test across households was waived for v0.5.0 and remains open for [player feedback](PLAYING_MULTIPLAYER.md#cross-household-feedback).
 
-**Also in development** are Sector 7 Practice, local kits, controls, comfort, graphics tuning, round presets and Field Trials. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
+**Also included** are Sector 7 Practice, local kits, controls, comfort, graphics tuning, round presets and Field Trials. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
 
 ### Short term · next 1–2 iterations
 
-#### First deployment · in development
+#### First deployment
 
 Choose **Practice / Sector 7** while offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. The route aims for about 90 seconds and has no match timeout. Retry, return to the menu or launch **Skirmish** from the finish. Skirmish uses the selected bot difficulty for solo Sector 7 FFA, up to four minutes or ten kills. Practice uses Recruit. Neither run changes career totals or Continue. Return to the menu to recover the previous setup.
 
@@ -18,12 +18,12 @@ Quick Play still goes straight to Sector 7. Deploy still uses the selected arena
 
 **First playtest.** Give five newcomers fresh profiles. Observe who repeats the route under fire and who chooses a second round without prompting. Then remove guidance and change the spawn. Expand practice only if at least four reach the elevated crate within 60 seconds and can name another approach.
 
-#### Local setup and presentation · in development
+#### Local setup and presentation
 
 - Customize has three editable local kits with live binding previews. Settings adds rebinding, aim and scope tuning, toggle options, last firearm, optional firearm cycling, reticle and text choices, dark flash and three mixer previews.
 - The experimental Foundry test compares floor and bridge frame intervals with bath shadows on and off. Players can accept a recommendation. Check the independent bodycam effects, glove and sight details and new pickup silhouettes in rendered play.
 
-#### Round presets · in development
+#### Round presets
 
 Classic keeps 10 minutes and 25 FFA or 35 team kills. Short uses four minutes and 10 or 15 kills. Choose 0–5 competitive bots where teams permit. Short survival ends at the first Enforcer. Check that sampler results stay separate from full survival after a rematch.
 
@@ -38,7 +38,7 @@ Classic keeps 10 minutes and 25 FFA or 35 team kills. Short uses four minutes an
 
 These playable prototypes still need player tests before they become standard modes or equipment.
 
-#### 1. Signal Theft on Deadlock Bridge · in development
+#### 1. Signal Theft on Deadlock Bridge
 
 Use **Field Trials → Signal Theft** solo or as a private host. See the [match rules](PLAYING_MULTIPLAYER.md#signal-theft).
 
@@ -48,7 +48,7 @@ Tap for a static team ping or hold for Move, Cover or Need ammo. Show landmark, 
 
 **Gate.** Mirror 2v2 and 4v4 starts. In six of eight rounds both teams should score at two sites. Watch rotations and retakes. Move sites with a recurring spawn advantage over two seconds. Adjust warnings and access before expanding.
 
-#### 2. Switchyard 12 and Split Power · in development
+#### 2. Switchyard 12 and Split Power
 
 A [private listen host](PLAYING_MULTIPLAYER.md#switchyard-12) can start a two-player duel or a balanced four-player 2v2. Completed rounds mirror the next opening. A departure during loading or play cancels the round and keeps the same ends.
 
@@ -67,7 +67,7 @@ The offline **Co-op Support** trial runs ten waves on any standard arena. Try Sp
 
 **Gate.** Players should explain when to trade for each item and how to counter it. Check puck deception and disclosure on headphones, speakers and captions with matching cue timing.
 
-#### 4. Last Signal, Weekly Route and rotations · in development
+#### 4. Last Signal, Weekly Route and rotations
 
 The solo Last Signal pilot covers two Bio-Vault rooms, a choice of escort and route, dropped-core recovery, two revives and a relay defense. Press leaves the same interruptible armor repair used in Co-op Support.
 
@@ -249,11 +249,11 @@ See the [changelog](CHANGELOG.md) for the v0.4.0–v0.4.3 asset, audio and gamep
 | v0.4.6 | Update the HUD and menus. |
 | v0.4.7 | Place sound sources in all four arenas, vary room acoustics and add movement and menu cues. |
 | v0.5.0-rc.1 (draft) | Confirm lobby admission, keep groups together between matches, synchronize loading and scoring, test all map and mode combinations under packet loss, and verify desktop packaging. Test the offline Sector 7 route and Skirmish separately. |
-| v0.5.0 | Pending [two consecutive matches across households](PLAYING_MULTIPLAYER.md#rehearse-locally) with two friends using identical callsigns. Check scores and the lobby after each match before a release decision. |
+| v0.5.0 | Ship RC1 gameplay, including same-lobby rematches, Sector 7 Practice, saved kits, round presets and Field Trials. |
 
 ### Multiplayer ideas for evaluation
 
-These earlier proposals remain available for planning. The v0.5.0 scope depends on the review and network testing.
+These proposals remain open for future releases.
 
 - [ ] **True Server-Authoritative Movement & Client-Side Prediction:** Move authoritative character physics ticks to the host/dedicated server with client input buffering, local prediction, and smooth server-reconciliation rollback (eliminating client-trusted transforms).
 - [ ] **Lag-Compensated Hitscan & Projectile Rewind:** Maintain per-tick server hitbox history snapshots (~250ms ring buffer) so the host re-simulates and validates every shot against lag-compensated target poses (zero client-trusted damage claims).

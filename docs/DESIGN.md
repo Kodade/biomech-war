@@ -69,7 +69,7 @@ A compact, symmetrical-ish 2–8 player arena (~60m × 60m) with three distinct 
 
 ### Sector 7 first deployment
 
-In the development build, Practice and Skirmish are temporary offline sessions on the real arena. Practice uses normal FFA movement, weapons and pickups. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. Route progress controls completion, so players can take their time below the overpass and find the ramp. The finish offers retry, main menu and a solo Skirmish using the player's chosen difficulty.
+Practice and Skirmish are temporary offline sessions on the real arena. Practice uses normal FFA movement, weapons and pickups. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. Route progress controls completion, so players can take their time below the overpass and find the ramp. The finish offers retry, main menu and a solo Skirmish using the player's chosen difficulty.
 
 Options can hide the elapsed time and target. The experimental unguided run begins in the south courtyard and ends on collecting the power crate. It skips route markers, pickup radar, intermediate crates and the Recruit. Store only the latest unguided time locally.
 

@@ -10,6 +10,8 @@ A gritty, Terminator-inspired biomechanical first-person shooter built in **Godo
 
 [Download the latest release](https://github.com/Kodade/biomech-war/releases/latest) and follow the [installation guide](docs/DESKTOP_APPS.md). Choose the signed DMG on macOS, the ZIP on Windows or the tar.gz on Linux. Players do not need Godot.
 
+[Desktop v0.5.0](CHANGELOG.md) adds Sector 7 Practice, Field Trials and same-lobby rematches. Use the same version on every machine. See the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md) for setup and test coverage.
+
 ## Run from source
 
 ### 1. Install Godot 4.7.2
@@ -21,9 +23,9 @@ Use the [standard Godot 4.7.2 editor](https://github.com/godotengine/godot/relea
 2. Click **Import** and select `project.godot` in this folder.
 3. Press **F5** to open the start menu. Pick an arena thumbnail or use the **Arena** dropdown, then click **Deploy** for solo play. **Quick Play** always starts in Sector 7 Ruins. For a game with friends, see the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md).
 
-**First run in the development build.** Choose **Practice / Sector 7** while offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. Retry or choose **Skirmish** at the finish for a solo fight lasting four minutes or until someone reaches ten kills. Both leave your career and **Continue Last Deploy** unchanged. Use **Esc → Main Menu** to leave early.
+**First run.** Choose **Practice / Sector 7** while offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. Retry or choose **Skirmish** at the finish for a solo fight lasting four minutes or until someone reaches ten kills. Both leave your career and **Continue Last Deploy** unchanged. Use **Esc → Main Menu** to leave early.
 
-### Deployment options · development build
+### Deployment options
 
 - **Practice → Options** hides the timer and target or starts an unguided run from the opposite courtyard. Find the power crate without markers, radar blips or combat. Options shows your latest local time even when the timer is hidden.
 - **Customize → Saved Kits** previews Breach, Overwatch and Warm-up. Apply one or rename and overwrite a slot with the current setup, including preset and bot count. Field Trials stay separate. Starting Primary picks the gun in hand. You still carry all four primaries and the 1911. Lobby clients apply only the opening gun. Hosts keep the lobby’s team assignments when applying team rules.
@@ -51,7 +53,7 @@ Try stereo headphones in Bio-Vault. Walk past a server rack, turn around and fol
 
 The game includes the finished audio files. To learn how the nine positional loops and six short cues are made, see [the offline generator](assets/audio/tools/generate_detail.py) and [the arena placements](scripts/arena_soundscape.gd). Dedicated servers skip playback.
 
-## Round presets and Field Trials · development build
+## Round presets and Field Trials
 
 Open **Customize** or the host’s **Map & Match Settings**. Select the preset beside Mode and the bot count beside Bot Difficulty. Use left and right on the keyboard or D-pad to reach both selectors.
 
@@ -76,7 +78,7 @@ A listen host can also [save a three-match rotation](docs/PLAYING_MULTIPLAYER.md
 
 ## Controls
 
-Default bindings in the development build follow. Pause for your current bindings.
+These are the default bindings. Pause to see your current bindings.
 
 | Action | Input |
 | :--- | :--- |

@@ -20,6 +20,8 @@ step "Stamp release" stamp
 step "Create or update draft" create
 step "Verify signed assets" verify
 cp CHANGELOG.md export_presets.cfg "$RUNNER_TEMP"
+mkdir "$RUNNER_TEMP/docs"
+cp docs/CHANGELOG.md "$RUNNER_TEMP/docs/"
 cd "$RUNNER_TEMP"
 mkdir dist
 touch dist/BioMechWar-Linux.tar.gz
@@ -58,6 +60,21 @@ esac
 MOCK
 chmod +x gh
 
+# Compare the workflow output with the whole tagged section, excluding adjacent releases.
+check_notes() {
+  python3 - <<'PY'
+import os
+from pathlib import Path
+
+tag = os.environ["TAG"]
+heading = f"## [{tag[1:]}] - "
+section = Path("CHANGELOG.md").read_text().partition(heading)[2]
+body = section.partition("\n## ")[0].partition("\n")[2].strip()
+if not body or Path("release-notes.md").read_text() != f"## BioMech War {tag}\n\n{body}\n":
+    raise SystemExit(f"Wrong release notes for {tag}")
+PY
+}
+
 run_case() {
   export TAG="$1" GITHUB_EVENT_NAME="$2"
   rm -f state.json calls
@@ -73,11 +90,11 @@ run_case() {
   bash -e verify
   if [[ "$TAG" == v0.5.0 ]]; then
     grep -q -- '--draft=false --latest' calls
-    if grep -q 'playtest build' release-notes.md; then exit 1; fi
+    check_notes
   else
     jq -e '.isDraft and .isPrerelease' state.json
     if grep -Eq -- '--draft=false|--latest|release publish' calls; then exit 1; fi
-    if [[ "$TAG" == v0.5.0-rc.1 ]]; then grep -q 'playtest build' release-notes.md; fi
+    if [[ "$TAG" == v0.5.0-rc.1 ]]; then check_notes; fi
   fi
   echo "PASS $TAG $2"
 }

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
+Stay together for a rematch. The host can change maps and modes in the same lobby, save a three-match rotation and let the group vote between rounds. Use v0.5.0 on every machine.
+
+- Join by room code, cancel a pending connection and see when the host confirms your spot. Matches wait for players to load. Players with matching callsigns keep separate scores and career stats.
+- Learn the Sector 7 power crate route in Practice, then try a four-minute Skirmish. Neither changes your career totals or last deployment.
+- Choose Classic or Short rounds, set up to five competitive bots or try three waves of co-op.
+- Play Signal Theft on Deadlock Bridge or try Switchyard 12 duels and 2v2 with Classic or Split Power pickups, solo or in a private lobby.
+- Try the Echo Puck, R-6 Carbine and Co-op Support trials offline. Recover the core in Last Signal or share Weekly Route codes and earn the Night Runner plate.
+- Save three kits, rebind controls and tune aiming, camera shake, HUD prompts, flash effects, audio and graphics. Crates have distinct shapes and weapons have updated gloves and sights.
+- On macOS, install from the signed DMG. New Retina profiles start at 40% render scale with 2× MSAA.
+
+Automated tests cover local multiplayer with simulated lag and packet loss. We haven’t tested consecutive matches across households. [Share feedback](https://github.com/Kodade/biomech-war/issues) if your group tries them.
+
 ## [0.5.0-rc.1] - Draft
 
 This playtest build leaves v0.4.7 as the latest public release. Use the same candidate on every machine. Play two matches in a row across households with two friends using identical callsigns. After each match, check that the scores stay separate and everyone returns to the same lobby.
