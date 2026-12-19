@@ -152,6 +152,22 @@ func _run() -> void:
 	root.get_node("ProfileManager").load_profile()
 	menu.queue_free()
 	await process_frame
+	# Read the actual live HUD after its frame update, not the binding helper.
+	controls.assign("toggle_flashlight", 0, "k%d" % KEY_K)
+	controls.assign("toggle_flashlight", 2, "b%d" % JOY_BUTTON_RIGHT_STICK)
+	var operator = load("res://scenes/player.tscn").instantiate()
+	root.add_child(operator)
+	var badge: Label = operator.hud._flashlight_badge
+	for pad_active in [false, true]:
+		operator.using_gamepad = pad_active
+		await process_frame
+		await process_frame
+		if DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			await process_frame # Leave the draw callback before freeing the player.
+		var expected := "[R3] LIGHT: ON" if pad_active else "[K] LIGHT: ON"
+		check(badge.is_visible_in_tree() and badge.text == expected, "live flashlight badge " + expected)
+	operator.free()
 	var player = load("res://scripts/player.gd").new()
 	Input.action_press("ads")
 	Input.action_press("crouch")

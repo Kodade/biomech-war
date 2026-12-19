@@ -1571,8 +1571,8 @@ func _update_status_badges(player: Node3D, hud_visible: bool) -> void:
 
 	if _flashlight_badge != null and player != null and player.has_method("is_flashlight_on"):
 		var light_on: bool = bool(player.call("is_flashlight_on"))
-		var light_key: String = "[D-UP]" if gamepad_active else "[L]"
-		_flashlight_badge.text = "%s LIGHT: %s" % [light_key, "ON" if light_on else "OFF"]
+		var light_key := GameConfig.controls.label("toggle_flashlight", gamepad_active)
+		_flashlight_badge.text = "[%s] LIGHT: %s" % [light_key, "ON" if light_on else "OFF"]
 		_flashlight_badge.add_theme_color_override(
 			"font_color",
 			BRAND_CYAN if light_on else Color(0.45, 0.53, 0.64)
