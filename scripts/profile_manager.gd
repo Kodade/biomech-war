@@ -29,6 +29,8 @@ extends Node
 ## Fair PvP reminder: gender and skin are purely cosmetic — saving them changes nothing
 ## about hitbox, speed or HP.
 
+var comfort := preload("res://scripts/comfort_settings.gd").new()
+
 const PROFILE_PATH: String = "user://profile.cfg"
 
 ## Allowed ranges (the Settings panel sliders use the same limits).
@@ -73,6 +75,7 @@ func _ready() -> void:
 ## Only a missing profile gets display-specific defaults. Older profiles without
 ## a graphics section still use the settings they had before the upgrade.
 func load_profile() -> void:
+	GameConfig.controls.reset()
 	if not FileAccess.file_exists(PROFILE_PATH):
 		if DisplayServer.get_name() != "headless":
 			var screen := DisplayServer.window_get_current_screen()
@@ -86,6 +89,8 @@ func load_profile() -> void:
 		return
 
 	deployment_options.read_config(cfg)
+	GameConfig.controls.read_config(cfg)
+	comfort.read_config(cfg)
 	# --- [operator] ---
 	var callsign: String = str(cfg.get_value("operator", "callsign", GameConfig.player_name)).strip_edges()
 	GameConfig.player_name = callsign if callsign != "" else "OPERATOR"
@@ -160,7 +165,9 @@ func save_profile() -> void:
 		cfg.set_value("operator", key, operator[key])
 
 	deployment_options.write_config(cfg)
+	comfort.write_config(cfg)
 	GameConfig.graphics.write_config(cfg)
+	GameConfig.controls.write_config(cfg)
 	cfg.set_value("settings", "mouse_sensitivity", GameConfig.mouse_sensitivity)
 	cfg.set_value("settings", "master_volume", GameConfig.master_volume)
 	cfg.set_value("settings", "base_fov", GameConfig.base_fov)

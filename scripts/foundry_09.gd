@@ -46,6 +46,9 @@ var _grate_mat: Material
 var _beacons: Array = []
 var _time := 0.0
 var _mill: Kit
+var _casting: Casting
+var benchmark_only := false
+var _quality := ArenaSessionScript.DEFAULT_ATMOSPHERE_QUALITY
 
 
 ## Safe, ground-level player spawn spots (10 distinct points clear of vats, presses,
@@ -65,7 +68,10 @@ var _player_spawn_points: Array[Vector3] = [
 
 
 func _ready() -> void:
-	_session = ArenaSessionScript.attach(self, _player_spawn_points)
+	# A benchmark builds the same scenery in a separate world without a match.
+	if not benchmark_only:
+		_session = ArenaSessionScript.attach(self, _player_spawn_points)
+		_quality = _session.get_atmosphere_quality()
 	# A dedicated server builds exactly the same shapes without the dressing.
 	if DisplayServer.get_name() != "headless" and not OS.has_feature("dedicated_server"):
 		_mill = Mill.new()
@@ -79,11 +85,24 @@ func _ready() -> void:
 	_build_floor_cover()
 	if _mill != null:
 		_add_section(_mill, "Mill")
-		_add_section(Casting.new(), "Casting")
+		_casting = Casting.new()
+		_add_section(_casting, "Casting")
+		if not benchmark_only:
+			_refresh_shadows()
+			GameConfig.graphics.visuals_changed.connect(_refresh_shadows)
 		_add_section(Galleries.new(), "Galleries")
 		_add_section(Machinery.new(), "Machinery")
 		_build_beacons()
-	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
+	if not benchmark_only:
+		_session.start_session(_get_pickup_defs(), _get_bot_spawns())
+
+
+func _refresh_shadows() -> void:
+	set_bath_shadows(GameConfig.graphics.bath_shadows)
+
+
+func set_bath_shadows(enabled: bool) -> void:
+	_casting.set_bath_shadows(enabled)
 
 
 ## Public API for player.gd: safe respawn positions around Foundry 09.
@@ -109,7 +128,7 @@ func _process(delta: float) -> void:
 
 func _add_section(section: Kit, title: String) -> void:
 	section.name = title
-	section.quality = _session.get_atmosphere_quality()
+	section.quality = _quality
 	add_child(section)
 	section.build()
 
@@ -126,7 +145,7 @@ func _physics_process(_delta: float) -> void:
 # =========================================================================
 
 func _build_atmosphere() -> void:
-	var quality: String = _session.get_atmosphere_quality()
+	var quality := _quality
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()

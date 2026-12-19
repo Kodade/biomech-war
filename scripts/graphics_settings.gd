@@ -2,6 +2,9 @@ extends RefCounted
 ## Local presentation only. The window, 2D HUD and input coordinates stay at
 ## display resolution, even when Godot renders the 3D world at a smaller size.
 
+signal visuals_changed
+
+const EFFECTS := ["grain_strength", "fringe_strength", "vignette_strength"]
 const MIN_SCALE := 40
 const PRESETS := ["Performance", "Balanced", "Quality"]
 const SCALES := [50, 67, 100]
@@ -10,6 +13,10 @@ const SAMPLES := [Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X]
 var scale_percent := 100
 var msaa := Viewport.MSAA_4X
 var show_fps := false
+var grain_strength := 100
+var fringe_strength := 100
+var vignette_strength := 100
+var bath_shadows := true
 
 
 ## Only seed a brand-new profile. Retina fullscreen has substantially more
@@ -41,12 +48,21 @@ func read_config(cfg: ConfigFile) -> void:
 	scale_percent = clampi(scale, MIN_SCALE, 100) if scale is int else 100
 	msaa = samples if samples is int and samples in [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X] else Viewport.MSAA_4X
 	show_fps = fps if fps is bool else false
+	for key in EFFECTS:
+		var value: Variant = cfg.get_value("graphics", key, 100)
+		set(key, clampi(value, 0, 100) if value is int else 100)
+	var shadows: Variant = cfg.get_value("graphics", "bath_shadows", true)
+	bath_shadows = shadows if shadows is bool else true
+	visuals_changed.emit()
 
 
 func write_config(cfg: ConfigFile) -> void:
 	cfg.set_value("graphics", "scale_percent", scale_percent)
 	cfg.set_value("graphics", "msaa", msaa)
 	cfg.set_value("graphics", "show_fps", show_fps)
+	for key in EFFECTS:
+		cfg.set_value("graphics", key, get(key))
+	cfg.set_value("graphics", "bath_shadows", bath_shadows)
 
 
 func apply(view: Viewport) -> void:
@@ -54,3 +70,8 @@ func apply(view: Viewport) -> void:
 		return
 	view.msaa_3d = msaa
 	view.scaling_3d_scale = scale_percent / 100.0
+
+
+func apply_bodycam(material: ShaderMaterial) -> void:
+	for key in EFFECTS:
+		material.set_shader_parameter(key, get(key) / 100.0)

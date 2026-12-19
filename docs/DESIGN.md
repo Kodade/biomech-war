@@ -16,7 +16,7 @@
 | **Multiplayer** | Host-and-Join (2–8 players). Localhost/LAN via Godot `ENet` first; room-code relay server for zero-port-forwarding internet play in Milestone 4 |
 | **Visual Style** | Stylized Dark Industrial + Free/Mixamo 3D models. Cold blue moonlight, red optics, volumetric fog, sparks, metallic PBR shaders |
 | **Characters** | Cosmetic **Man / Woman** selector + **Human Resistance** or **Biomech Infiltrator** skins. Equal hitboxes, speed, and HP for fair PvP |
-| **Gear Economy** | **Loadout + Map Pickups Hybrid**: spawn with primary (AR-15 or MP5) + 1911 .45 + Frag + Flashbang; contest map spawns for RPG, Bulletproof Vests, and Ammo crates |
+| **Gear Economy** | **Loadout + Map Pickups Hybrid**: carry four primaries, a 1911 .45 and three grenade types. Contest power weapons, vests and ammo |
 | **Combat Feel** | Modern Tactical-Arcade: WASD + Sprint/Crouch/Jump + ADS; hitscan firearms with recoil; physical projectiles for RPG/Frag/Flashbang; 100 HP + 100 Vest Armor |
 | **First Map** | **Sector 7 Ruins (2029 Future-War Night)**: scorched concrete ruins, highway overpass, sweeping searchlights, underground bunker tunnels |
 | **Brand** | Weathered dark gunmetal biomechanical helmet with glowing amber 3-segment visor + Chakra Petch wordmark on a Sector 7 night palette (Void / Moonlight / Amber / Optic Red). Full spec, palette and asset paths in [Section 8](#8-brand-and-visual-identity) |
@@ -40,7 +40,9 @@
 ## 4. Starter Arsenal
 
 ### Spawn Loadout
-Players choose their primary (**AR-15** or **MP5**) before spawning, and always carry the **1911 .45**, **1× Frag Grenade**, and **1× Flashbang**.
+Starting Primary selects the opening gun. Every operator carries the AR-15, MP5, M870, M24, 1911 .45, frag, flash and smoke. The power crate grants the RPG-7 and Phase-40.
+
+Three local kits store the arena, mode, difficulty, opening gun and team settings. Preview uses current input bindings and round limits. Clients apply only their gun. The host owns map and rules, and lobby team allocation takes precedence over a saved solo side. Controls, mixer, comfort and graphics are local profile preferences. Dark flash preserves duration and opacity. Calibration is offline only and requires explicit acceptance to change graphics.
 
 | Weapon | Slot | Type | Damage | Fire Rate (RPM) | Mag / Reserve | Role |
 | :--- | :---: | :--- | :---: | :---: | :---: | :--- |
@@ -52,7 +54,7 @@ Players choose their primary (**AR-15** or **MP5**) before spawning, and always 
 | **Flashbang** | `6` / `Q` | Physics Throwable | 0 dmg (blind 3.5s) | 1.8s fuse | 1 (max 2) | Breaching tool for tunnels and contested pickups |
 
 ### Map Pickups (Respawn Timers)
-- **RPG Launcher Crate** (Overpass center): respawns every `60s`.
+- **Power Crate** (Overpass center): respawns every `60s`.
 - **Bulletproof Vest** (+100 Armor, 2 locations): respawns every `35s`.
 - **Ammo Crate** (+2 mags for all held weapons + 1 Frag/Flash, 3 locations): respawns every `20s`.
 
@@ -68,6 +70,8 @@ A compact, symmetrical-ish 2–8 player arena (~60m × 60m) with three distinct 
 ### Sector 7 first deployment
 
 In the development build, Practice and Skirmish are temporary offline sessions on the real arena. Practice uses normal FFA movement, weapons and pickups. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. Route progress controls completion, so players can take their time below the overpass and find the ramp. The finish offers retry, main menu and a solo Skirmish using the player's chosen difficulty.
+
+Options can hide the elapsed time and target. The experimental unguided run begins in the south courtyard and ends on collecting the power crate. It skips route markers, pickup radar, intermediate crates and the Recruit. Store only the latest unguided time locally.
 
 Keep these sessions out of career totals and Continue. Restore the previous operator, map, mode and difficulty before populating the menu. Hide Practice during joins and live lobbies. Classic deployment and network rules stay independent. See the [roadmap](ROADMAP.md) for expansion criteria.
 

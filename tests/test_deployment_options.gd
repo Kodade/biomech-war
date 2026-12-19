@@ -30,9 +30,12 @@ func _run() -> void:
 	var profile := root.get_node("ProfileManager")
 	var options = profile.deployment_options
 	var legacy := ConfigFile.new()
-	legacy.set_value("kits", "0", {"starting_primary": "RPG", "title": "  "})
+	legacy.set_value("kits", "0", {"starting_primary": "RPG", "title": "  ",
+		"selected_map": 7, "game_mode": [], "bot_difficulty": false, "friendly_fire": "yes",
+		"player_team": {"bad": true}})
 	options.read_config(legacy)
 	_check(options.kits.size() == 3 and options.kits[0].title == "Breach"
+		and options.kits[0].selected_map == "bio_vault" and not options.kits[0].friendly_fire
 		and options.kits[0].starting_primary == "M870" and options.kits[1].starting_primary == "M24"
 		and options.kits[2].bot_difficulty == "recruit", "missing and invalid values use starter kits")
 	var key := InputEventKey.new()
@@ -64,7 +67,25 @@ func _run() -> void:
 	_check(root.gui_get_focus_owner() is OptionButton and panel._body.get_global_rect().end.y <= 720, "kit preview fits")
 	panel._confirm()
 	_check(panel._rows[0][0].has_focus(), "overwrite defaults to Cancel")
-	panel._rows[0][0].pressed.emit()
+	_tap(JOY_BUTTON_B)
+	_check(panel._rows[3][0].has_focus(), "B cancels overwrite and restores focus")
+	panel._rename()
+	panel._rows[0][0].grab_focus()
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape)
+	escape.pressed = false
+	root.push_input(escape)
+	_check(panel._rows[2][0].has_focus(), "Escape leaves name entry without closing kits")
+	panel._rename()
+	_tap(JOY_BUTTON_B)
+	_check(panel._rows[2][0].has_focus(), "B leaves keyboard")
+	_tap(JOY_BUTTON_B)
+	_check(menu._kits_btn.has_focus(), "B returns from saved kits")
+	await process_frame
+	_tap(JOY_BUTTON_A)
+	panel = menu.get_child(-1)
 	panel._rename()
 	await process_frame
 	await process_frame
@@ -102,6 +123,10 @@ func _run() -> void:
 	await process_frame
 	_tap(JOY_BUTTON_A)
 	_check(not options.show_timer, "timer disabled by controller")
+	_tap(JOY_BUTTON_B)
+	_check(menu._practice_options_btn.has_focus(), "B returns from Practice Options")
+	await process_frame
+	_tap(JOY_BUTTON_A)
 	_tap(JOY_BUTTON_DPAD_DOWN)
 	_tap(JOY_BUTTON_DPAD_DOWN)
 	_tap(JOY_BUTTON_A)
@@ -115,8 +140,10 @@ func _run() -> void:
 		and not drill._crate.is_in_group("pickup"), "new start without route, radar blip or timer")
 	drill.elapsed = 62.0
 	player.global_position = drill._crate.global_position
+	# Pickup contact is reported by physics. Headless rendering can submit
+	# many process frames without a single physics tick.
 	for i in 10:
-		await process_frame
+		await physics_frame
 		if paused:
 			break
 	_check(paused and options.last_crate_seconds >= 62 and not current_scene.has_node("Bot_0"), "real pickup records time without combat")
@@ -125,7 +152,7 @@ func _run() -> void:
 		_check(result.text == "SECTOR 7   /   CRATE FOUND", "hidden timer stays hidden on completion")
 	var cfg := ConfigFile.new()
 	cfg.load(profile.PROFILE_PATH)
-	_check(cfg.get_value("practice", "last_crate_seconds") == options.last_crate_seconds
+	_check(options.last_crate_seconds >= 62 and cfg.get_value("practice", "last_crate_seconds") == options.last_crate_seconds
 		and cfg.get_value("operator", "selected_map") == original.selected_map
 		and config.operator_for_profile() == original, "record saves outside career and temporary setup")
 	paused = false

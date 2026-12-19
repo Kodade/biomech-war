@@ -7,6 +7,7 @@ var _body := VBoxContainer.new()
 var _rows: Array = []
 var _options := ProfileManager.deployment_options
 var _slot := 0
+var _return_row := -1
 
 
 func open(menu: Control, origin: Button, practice: bool) -> void:
@@ -107,6 +108,8 @@ func _start(unguided: bool) -> void:
 
 
 func _kits() -> void:
+	var focus_row := maxi(0, _return_row)
+	_return_row = -1
 	_page("CUSTOMIZE   /   SAVED KITS")
 	var selector := OptionButton.new()
 	selector.fit_to_longest_item = false
@@ -123,7 +126,7 @@ func _kits() -> void:
 	_button("Rename", _rename)
 	_button("Overwrite with current setup…", _confirm)
 	_button("Back", _close)
-	_focus(selector)
+	_focus(_rows[focus_row][0])
 
 
 func _apply() -> void:
@@ -138,6 +141,7 @@ func _apply() -> void:
 
 
 func _confirm() -> void:
+	_return_row = 3
 	_page("REPLACE SAVED KIT?")
 	_label("Replace %s with your current setup?" % _options.kits[_slot].title)
 	_label(_options.describe(_options.current_setup()))
@@ -150,6 +154,7 @@ func _confirm() -> void:
 
 
 func _rename() -> void:
+	_return_row = 2
 	_page("RENAME KIT")
 	var edit := LineEdit.new()
 	edit.max_length = _options.NAME_LIMIT
@@ -180,10 +185,16 @@ func _rename() -> void:
 	_focus(tools.get_child(0))
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
+	var pad_back: bool = event is InputEventJoypadButton and event.button_index == JOY_BUTTON_B and event.pressed
+	if event.is_action_pressed("ui_cancel") or pad_back:
 		get_viewport().set_input_as_handled()
-		_close()
+		if _return_row >= 0:
+			_kits()
+		else:
+			_close()
 
 
 func _close() -> void:

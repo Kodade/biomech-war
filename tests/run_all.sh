@@ -83,8 +83,12 @@ run_step "bash -n play.sh"               bash -n play.sh
 CHECK_GODOT_ERRORS=1 run_step "godot --import" "$GODOT" --headless --path . --import --quit
 
 for t in test_assets_and_audio test_soundscape test_character_motion test_combat_authority test_v042_p1_combat_ai test_v043_p2_polish test_hit_regions test_bot_targeting test_v022_player_feel test_menu_and_arenas \
-  test_solo_skirmish test_sector7_practice test_first_deployment test_match_results test_controls_and_dedicated; do
-  CHECK_GODOT_ERRORS=1 run_step "$t.gd" timeout 300 "$GODOT" --headless --path . -s "res://tests/$t.gd"
+  test_solo_skirmish test_sector7_practice test_first_deployment test_match_results test_controls_and_dedicated \
+  test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_deployment_options test_settings_integration; do
+  # Keep a saved kit or a rebound action from changing the next test's defaults.
+  mkdir -p "$LOG_DIR/$t"
+  CHECK_GODOT_ERRORS=1 run_step "$t.gd" env HOME="$LOG_DIR/$t" CFFIXED_USER_HOME="$LOG_DIR/$t" \
+    XDG_DATA_HOME="$LOG_DIR/$t/data" XDG_CONFIG_HOME="$LOG_DIR/$t/config" XDG_CACHE_HOME="$LOG_DIR/$t/cache" timeout 300 "$GODOT" --headless --path . -s "res://tests/$t.gd"
 done
 
 run_step "run_coop_net_test.sh" env GODOT="$GODOT" timeout 300 bash tests/run_coop_net_test.sh

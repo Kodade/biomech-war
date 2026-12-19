@@ -36,7 +36,7 @@ func _read_slot(cfg: ConfigFile, title: String, arena: String, gun: String, diff
 			"bot_difficulty": ProfileManager.VALID_DIFFICULTIES, "game_mode": ProfileManager.VALID_MODES,
 			"player_team": ProfileManager.VALID_TEAMS, "friendly_fire": [true, false]}
 		for key in allowed:
-			if saved.has(key) and saved[key] in allowed[key]:
+			if typeof(saved.get(key)) == typeof(kit[key]) and saved[key] in allowed[key]:
 				kit[key] = saved[key]
 		if saved.get("title") is String:
 			kit.title = clean_title(saved.title, title)
@@ -74,7 +74,9 @@ func apply(index: int) -> void:
 		NetworkManager.set_game_mode(kit.game_mode)
 		NetworkManager.set_bot_difficulty(kit.bot_difficulty)
 		if kit.game_mode == "tdm":
-			NetworkManager.set_local_team(kit.player_team)
+			# Preserve the host-balanced roster when converting a co-op lobby.
+			if not NetworkManager.is_multiplayer_active():
+				NetworkManager.set_local_team(kit.player_team)
 			NetworkManager.set_friendly_fire(kit.friendly_fire)
 	NetworkManager.update_local_profile()
 
@@ -82,10 +84,9 @@ func apply(index: int) -> void:
 static func bindings(action: String) -> String:
 	var names := PackedStringArray()
 	for event in InputMap.action_get_events(action):
-		var label := event.as_text().split(" (Physical)")[0]
-		if event is InputEventJoypadButton:
-			label = label.get_slice("(", 1).get_slice(")", 0) if "(" in label else label
-		names.append(label)
+		var code := GameConfig.controls.encode(event)
+		if code != "":
+			names.append(GameConfig.controls.display(code))
 	return " / ".join(names) if not names.is_empty() else "Unbound"
 
 
@@ -97,10 +98,17 @@ func describe(kit: Dictionary) -> String:
 	var rules := "FFA • %d kills" % MatchManager.KILL_LIMIT
 	if kit.game_mode == "tdm":
 		rules = "TDM • %d kills • %s • Friendly fire %s" % [MatchManager.TDM_KILL_LIMIT,
-			kit.player_team.capitalize(), "on" if kit.friendly_fire else "off"]
+			("Lobby teams" if NetworkManager.is_multiplayer_active() else kit.player_team.capitalize()), "on" if kit.friendly_fire else "off"]
 	rules += " • %d min" % (MatchManager.MATCH_DURATION / 60)
 	if kit.game_mode == "coop":
 		rules = "Co-op • %d waves • No time limit" % MatchManager.COOP_MAX_WAVES
-	return "%s   /   %s\n%s\nOpening gun   %s     •     Carry   AR-15, MP5, M870, M24 and 1911\nFrag   %s     •     Flash   %s     •     Smoke   %s" % [
-		Maps.get_display_name(kit.selected_map), GameConfig.get_difficulty_display_name(kit.bot_difficulty),
-		rules, kit.starting_primary, bindings("quick_frag"), bindings("quick_flash"), bindings("quick_smoke")]
+	var guns := PackedStringArray()
+	for action in ["slot_1", "slot_2", "slot_7", "slot_8", "slot_3"]:
+		guns.append("%s [%s]" % [GameConfig.controls.ACTIONS[action], bindings(action)])
+	return "\n".join([
+		"%s   /   %s" % [Maps.get_display_name(kit.selected_map), GameConfig.get_difficulty_display_name(kit.bot_difficulty)],
+		rules, "Opening gun   %s     •     All five firearms available" % kit.starting_primary,
+		"     ".join(guns),
+		"Cycle   %s  •  %s     Last firearm   %s" % [bindings("weapon_prev"), bindings("weapon_next"), bindings("last_firearm")],
+		"Frag   %s     •     Flash   %s     •     Smoke   %s" % [bindings("quick_frag"), bindings("quick_flash"), bindings("quick_smoke")],
+	])

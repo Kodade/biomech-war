@@ -29,6 +29,7 @@ var active_room_code: String = ""             # Room code we are currently hosti
 var mouse_sensitivity: float = 0.0022         # Radians of camera turn per pixel of mouse motion
 var master_volume: float = 1.0                # 0.0 (muted) .. 1.0 (full) — applied to the Master bus
 var base_fov: float = 78.0                    # Hip-fire camera field of view in degrees
+var controls := preload("res://scripts/control_settings.gd").new()
 var graphics := preload("res://scripts/graphics_settings.gd").new()
 var bodycam_filter: bool = true
 var fullscreen: bool = false                  # Window mode on desktop builds
@@ -167,6 +168,7 @@ func clear_solo_session() -> void:
 
 func _ready() -> void:
 	_ensure_input_actions()
+	controls.initialize()
 
 
 ## v0.2.2: the camera-motion multiplier, always clamped to 0.0 .. 1.0 (safe if a profile
@@ -284,6 +286,10 @@ func _ensure_input_actions() -> void:
 	# v0.1.6: weapon-mounted flashlight toggle.
 	_add_key_action("toggle_flashlight", [KEY_L])
 
+	_add_key_action("last_firearm", [KEY_V])
+	_add_joy_button_action("last_firearm", JOY_BUTTON_Y)
+	_add_mouse_action("weapon_next", MOUSE_BUTTON_WHEEL_DOWN)
+	_add_mouse_action("weapon_prev", MOUSE_BUTTON_WHEEL_UP)
 	_add_mouse_action("fire", MOUSE_BUTTON_LEFT)
 	_add_mouse_action("ads", MOUSE_BUTTON_RIGHT)
 

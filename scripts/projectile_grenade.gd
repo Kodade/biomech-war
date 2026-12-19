@@ -73,7 +73,9 @@ class DetonationEffects extends Node:
 		if flash:
 			var light := OmniLight3D.new()
 			light.light_color = Color(0.95, 0.98, 1.0)
-			light.light_energy = 12.0
+			# Local presentation only. Keep the same radius and 200 ms cue.
+			var comfort = get_node("/root/ProfileManager").comfort
+			light.light_energy = 0.6 if comfort.dark_flash else 12.0
 			light.omni_range = 18.0
 			scene.add_child(light)
 			light.global_position = origin
