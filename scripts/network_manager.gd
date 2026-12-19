@@ -72,6 +72,8 @@ var players: Dictionary = {}
 ## v0.1.7: lobby game mode + friendly fire, decided by the host and synced to every client
 ## together with the roster. Mirrored into GameConfig.game_mode / GameConfig.friendly_fire.
 var game_mode: String = GameConfig.MODE_FFA
+# Version 1 clients understand Short, partial bot rosters and Signal Theft.
+const ROUND_PROTOCOL := 1
 var _local_round_settings: Dictionary = {}
 var friendly_fire: bool = false
 ## v0.1.9: Biomech bot difficulty preset ("recruit" / "veteran" / "terminator"), decided by
@@ -488,6 +490,10 @@ func start_block_reason() -> String:
 		return "A match is already in progress."
 	if players.is_empty():
 		return "Waiting for a player to join."
+	if _needs_round_protocol():
+		for id in players:
+			if id != 1 and players[id].get("round_protocol", 0) != ROUND_PROTOCOL:
+				return "%s needs an update. Use Classic with bots off or set to 5." % get_player_display_name(id)
 	if game_mode == GameConfig.MODE_SIGNAL:
 		if is_public_room or is_dedicated_server or not GameConfig.is_signal_theft():
 			return "Signal Theft requires a private Deadlock Bridge room."
@@ -496,6 +502,13 @@ func start_block_reason() -> String:
 	if _needs_opposing_team():
 		return "Join opposite teams or enable bots to start Team Deathmatch."
 	return ""
+
+
+func _needs_round_protocol() -> bool:
+	if game_mode == GameConfig.MODE_SIGNAL or GameConfig.is_short_round():
+		return true
+	# Classic survival ignores the competitive bot count.
+	return game_mode != GameConfig.MODE_COOP and GameConfig.bot_count not in [0, GameConfig.MAX_BOTS]
 
 
 func _needs_opposing_team() -> bool:
@@ -726,8 +739,15 @@ func get_player_team(peer_id: int) -> String:
 func _broadcast_roster() -> void:
 	if not is_multiplayer_active() or not multiplayer.is_server():
 		return
-	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id,
-		game_mode, friendly_fire, bot_difficulty, GameConfig.round_preset, GameConfig.bot_count)
+	# Keep the original six arguments and integer peer keys. Older builds ignore
+	# extra profile fields. The lowest ID also works on a server without an avatar.
+	var wire := players.duplicate(true)
+	if not wire.is_empty():
+		wire[wire.keys().min()]["round_rules"] = {
+			"preset": GameConfig.round_preset, "count": GameConfig.bot_count,
+		}
+	_rpc_sync_roster.rpc(wire, GameConfig.include_bots_in_mp, GameConfig.selected_map_id,
+		game_mode, friendly_fire, bot_difficulty)
 	refresh_room_listing()
 
 
@@ -791,9 +811,7 @@ func _rpc_sync_roster(
 	map_id: String = "sector7_ruins",
 	mode_id: String = "ffa",
 	ff_enabled: bool = false,
-	diff_id: String = "veteran",
-	preset: String = "classic",
-	count: int = 5
+	diff_id: String = "veteran"
 ) -> void:
 	if not _sent_by_server():
 		return
@@ -801,10 +819,18 @@ func _rpc_sync_roster(
 	if awaiting_roster and not roster.has(multiplayer.get_unique_id()):
 		return
 	players = roster.duplicate(true)
-	if not multiplayer.is_server() and _local_round_settings.is_empty():
-		_local_round_settings = {"preset": GameConfig.round_preset, "count": GameConfig.bot_count}
-	GameConfig.round_preset = GameConfig.ROUND_SHORT if preset == GameConfig.ROUND_SHORT else GameConfig.ROUND_CLASSIC
-	GameConfig.bot_count = clampi(count, 1, GameConfig.MAX_BOTS) if include_bots else 0
+	var rules: Dictionary = {}
+	if not players.is_empty():
+		var carrier: Dictionary = players[players.keys().min()]
+		rules = carrier.get("round_rules", {})
+		carrier.erase("round_rules")
+	if not multiplayer.is_server():
+		if _local_round_settings.is_empty():
+			_local_round_settings = {"preset": GameConfig.round_preset, "count": GameConfig.bot_count}
+		# Legacy hosts only advertise bots on/off and always play Classic.
+		GameConfig.round_preset = GameConfig.ROUND_SHORT if rules.get("preset") == GameConfig.ROUND_SHORT else GameConfig.ROUND_CLASSIC
+		var count := int(rules.get("count", GameConfig.MAX_BOTS))
+		GameConfig.bot_count = clampi(count, 1, GameConfig.MAX_BOTS) if include_bots else 0
 	if MapRegistryScript.is_valid_map(map_id):
 		GameConfig.selected_map_id = map_id
 	else:
@@ -1354,6 +1380,7 @@ func _send_room_heartbeat() -> void:
 ## Snapshot of this machine's choices from GameConfig.
 func _build_local_profile() -> Dictionary:
 	return {
+		"round_protocol": ROUND_PROTOCOL,
 		"name": _clean_name(GameConfig.player_name, multiplayer.get_unique_id()),
 		"gender": GameConfig.character_gender,
 		"skin": GameConfig.character_skin,
@@ -1429,6 +1456,8 @@ func _sanitize_profile(profile: Dictionary, peer_id: int) -> Dictionary:
 	if not _is_valid_team(team):
 		team = GameConfig.TEAM_RESISTANCE
 	return {
+		# A peer can advertise only its own compatibility, never the lobby rules.
+		"round_protocol": ROUND_PROTOCOL if is_same(profile.get("round_protocol"), ROUND_PROTOCOL) else 0,
 		"name": _clean_name(str(profile.get("name", "")), peer_id),
 		"gender": gender,
 		"skin": skin,
