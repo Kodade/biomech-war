@@ -12,6 +12,7 @@ Stay together for a rematch. The host can change maps and modes in the same lobb
 
 - Join by room code, cancel a pending connection and see when the host confirms your spot. Matches wait for players to load. Players with matching callsigns keep separate scores and career stats.
 - Learn the Sector 7 power crate route in Practice, then try a four-minute Skirmish. Neither changes your career totals or last deployment.
+- Fixed a co-op error when a bot’s death message arrived after its body disappeared.
 - Choose Classic or Short rounds, set up to five competitive bots or try three waves of co-op.
 - Play Signal Theft on Deadlock Bridge or try Switchyard 12 duels and 2v2 with Classic or Split Power pickups, solo or in a private lobby.
 - Try the Echo Puck, R-6 Carbine and Co-op Support trials offline. Recover the core in Last Signal or share Weekly Route codes and earn the Night Runner plate.
