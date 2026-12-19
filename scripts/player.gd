@@ -1947,6 +1947,10 @@ func host_note_pickup_grant(pickup_type: String) -> void:
 	elif _host_weapons != null:
 		if pickup_type == "rpg":
 			_host_weapons.grant_rpg()
+		elif pickup_type == "rocket_only" and GameConfig.is_switchyard() and GameConfig.split_power:
+			_host_weapons.grant_rocket_only()
+		elif pickup_type == "plasma_only" and GameConfig.is_switchyard() and GameConfig.split_power:
+			_host_weapons.grant_plasma_only()
 		elif pickup_type == "ammo":
 			_host_weapons.resupply_ammo()
 

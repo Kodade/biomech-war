@@ -60,6 +60,8 @@ var _quick_customize_btn: Button
 var _gender_btn: OptionButton
 var _skin_btn: OptionButton
 var _primary_btn: OptionButton
+var _arena_label := Label.new()
+var _bots_label := Label.new()
 var _map_btn: OptionButton
 var _map_summary_label: Label
 var _deploy_btn: Button
@@ -476,9 +478,8 @@ func _build_loadout() -> PanelContainer:
 	_selectors.add_child(_primary_btn)
 
 	# Arena Map selector (synced live from Host to Clients in Multiplayer)
-	var m_label := Label.new()
-	m_label.text = "ARENA"
-	_selectors.add_child(m_label)
+	_arena_label.text = "ARENA"
+	_selectors.add_child(_arena_label)
 
 	_map_btn = OptionButton.new()
 	for map_entry: Dictionary in MapRegistryScript.MAPS:
@@ -525,9 +526,8 @@ func _build_loadout() -> PanelContainer:
 
 	# v0.1.9: Biomech bot difficulty (host-controlled in a lobby). Bots only — humans are
 	# always identical, so this never touches the Fair PvP invariant.
-	var diff_label := Label.new()
-	diff_label.text = "BOT DIFFICULTY"
-	_selectors.add_child(diff_label)
+	_bots_label.text = "BOT DIFFICULTY"
+	_selectors.add_child(_bots_label)
 
 	var bots := HBoxContainer.new()
 	_selectors.add_child(bots)
@@ -711,8 +711,12 @@ func _select_map_dropdown_by_id(map_id: String) -> void:
 func _refresh_map_info() -> void:
 	var map_info: Dictionary = MapRegistryScript.get_map(GameConfig.selected_map_id)
 	var map_name: String = str(map_info.get("name", "Sector 7 Ruins"))
+	_gallery.visible = not GameConfig.private_yard
 	_gallery.refresh(_map_btn)
 	var map_summary: String = str(map_info.get("summary", ""))
+	if GameConfig.private_yard:
+		map_name = "Switchyard 12"
+		map_summary = "Choose a standard mode to leave the trial."
 	if _subtitle_label != null:
 		_subtitle_label.text = map_name.to_upper()
 		_subtitle_label.add_theme_font_size_override("font_size", 33 if map_name.length() > 16 else 39)
@@ -763,6 +767,8 @@ func _on_mode_selected(index: int) -> void:
 	if index < 0 or index >= MODE_IDS.size():
 		return
 	AudioManager.play_menu_cue()
+	if index == 3 and GameConfig.private_yard:
+		return
 	if MODE_IDS[index] == GameConfig.MODE_SIGNAL:
 		select_signal_theft()
 		return
@@ -832,17 +838,23 @@ func _refresh_mode_widgets() -> void:
 
 	# Trial modes are entered through Field Trials. Keep the regular modes available to exit.
 	var theft := GameConfig.is_signal_theft()
-	if theft and _mode_btn.item_count == 3:
-		_mode_btn.add_item("Signal Theft")
-	elif not theft and _mode_btn.item_count > 3:
+	if theft or GameConfig.private_yard:
+		if _mode_btn.item_count == 3:
+			_mode_btn.add_item("")
+		_mode_btn.set_item_text(3, "Switchyard 12" if GameConfig.private_yard else "Signal Theft")
+	elif _mode_btn.item_count > 3:
 		_mode_btn.remove_item(3)
 	_preset_btn.visible = not theft
 	var mode_index: int = maxi(0, MODE_IDS.find(GameConfig.game_mode))
+	if GameConfig.private_yard:
+		mode_index = 3
 	if _mode_btn.selected != mode_index:
 		_mode_btn.select(mode_index)
 	_mode_btn.disabled = is_client
 	_preset_btn.disabled = is_client
 	_preset_btn.select(int(GameConfig.round_preset == GameConfig.ROUND_SHORT))
+	_bots_label.visible = not GameConfig.private_yard
+	_difficulty_btn.get_parent().visible = not GameConfig.private_yard
 	_count_btn.visible = not coop
 	_count_btn.disabled = is_client
 	_count_btn.set_item_disabled(0, tdm and not in_lobby)
@@ -965,11 +977,17 @@ func _start_support_trial(map_id: String, choice: int) -> void:
 
 
 func open_switchyard() -> void:
-	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+	if Deployment.visible or _joining() or (NetworkManager.is_multiplayer_active() and not NetworkManager.can_select_yard()):
 		return
 	var dialog := preload("res://scripts/ui/switchyard_dialog.gd").new()
-	dialog.launch.connect(_launch_switchyard)
+	dialog.launch.connect(_configure_yard if NetworkManager.is_multiplayer_active() else _launch_switchyard)
 	add_child(dialog)
+
+
+func _configure_yard(teams: bool, split: bool, reverse: bool) -> void:
+	NetworkManager.select_yard(teams, split, reverse)
+	_refresh_lobby()
+	_show_online(true)
 
 
 func _launch_switchyard(teams: bool, split: bool, reverse: bool) -> void:
@@ -1604,7 +1622,7 @@ func _on_bots_toggled(pressed: bool) -> void:
 
 
 func _on_public_room_toggled(pressed: bool) -> void:
-	if not NetworkManager.is_host():
+	if not NetworkManager.is_host() or GameConfig.private_yard:
 		return
 	NetworkManager.is_public_room = pressed
 	if GameConfig.is_signal_theft():
@@ -1685,7 +1703,7 @@ func _refresh_lobby() -> void:
 	_leave_btn.text = "CANCEL JOIN" if joining else "LEAVE LOBBY"
 	_waiting_label.visible = joining or (in_lobby and not is_host)
 	_waiting_label.text = "Joining…" if joining else "Waiting for host"
-	_rotation_editor.refresh(is_host)
+	_rotation_editor.refresh(is_host and not GameConfig.private_yard)
 	_edit_lobby_btn.visible = in_lobby and (is_host or GameConfig.is_tdm())
 	_edit_lobby_btn.text = "MAP & MATCH SETTINGS" if is_host else "CHOOSE TEAM"
 	_start_btn.visible = is_host
@@ -1699,14 +1717,16 @@ func _refresh_lobby() -> void:
 			_join_target = null
 		else:
 			_focus_multiplayer()
-	_bots_check.visible = not joining and not GameConfig.is_coop()
+	_bots_check.visible = not GameConfig.private_yard and not joining and not GameConfig.is_coop()
 	_public_room_check.visible = not joining and (not in_lobby or is_host)
 	_bots_check.disabled = in_lobby and not is_host
 	_bots_check.set_pressed_no_signal(GameConfig.include_bots_in_mp)
-	_public_room_check.disabled = in_lobby and not is_host
+	_public_room_check.disabled = GameConfig.private_yard or (in_lobby and not is_host)
 	_public_room_check.set_pressed_no_signal(NetworkManager.is_public_room)
 	if _map_btn != null:
-		_map_btn.disabled = GameConfig.is_signal_theft() or joining or (in_lobby and not is_host) or not NetworkManager.rotation.itinerary.is_empty()
+		_arena_label.visible = not GameConfig.private_yard
+		_map_btn.visible = not GameConfig.private_yard
+		_map_btn.disabled = GameConfig.private_yard or GameConfig.is_signal_theft() or joining or (in_lobby and not is_host) or not NetworkManager.rotation.itinerary.is_empty()
 		_select_map_dropdown_by_id(GameConfig.selected_map_id)
 	_refresh_map_info()
 	_refresh_mode_widgets()
@@ -1731,13 +1751,18 @@ func _refresh_lobby() -> void:
 	mode_name += " / %s / %s" % [GameConfig.round_preset.to_upper(), limits]
 	if GameConfig.is_signal_theft():
 		mode_name = "SIGNAL THEFT / 5 MIN / 90 POINTS"
+	if GameConfig.private_yard:
+		map_name = "SWITCHYARD 12 / " + ("SPLIT POWER" if GameConfig.split_power else "CLASSIC")
+		mode_name = ("2v2" if GameConfig.is_tdm() else "DUEL") + " / " + limits
 	if GameConfig.is_tdm() and GameConfig.friendly_fire:
 		mode_name += " / FF ON"
 	var diff_name := GameConfig.get_difficulty_display_name()
 	if not GameConfig.is_coop():
 		diff_name = "%d / %s" % [GameConfig.bot_count, diff_name] if GameConfig.include_bots_in_mp else "OFF"
+	if GameConfig.private_yard:
+		diff_name = "OFF / %s END %s" % ["RESISTANCE" if GameConfig.is_tdm() else "HOST", "B" if GameConfig.reverse_yard else "A"]
 	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s\nMODE: %s\nBOTS: %s" % [
-		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else "", map_name, mode_name, diff_name]
+		count, NetworkManager.get_max_players(), "  -  YOU ARE HOST" if is_host else "", map_name, mode_name, diff_name]
 
 	for child in _roster_list.get_children():
 		child.queue_free()
@@ -1775,6 +1800,9 @@ func _refresh_lobby() -> void:
 			str(entry.get("gender", "Man")), str(entry.get("skin", "Human Resistance")),
 			str(entry.get("primary", "AR-15"))]
 		info.add_theme_font_size_override("font_size", 15)
+		# Fit four two-line loadouts at 720p without shrinking text or the warning area.
+		if GameConfig.private_yard and GameConfig.is_tdm():
+			info.add_theme_constant_override("line_spacing", 0)
 		var is_biomech: bool = str(entry.get("skin", "")) == "Biomech Infiltrator"
 		info.add_theme_color_override("font_color",
 			Color(1.0, 0.55, 0.5) if is_biomech else Color(0.95, 0.85, 0.6))

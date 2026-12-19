@@ -9,11 +9,11 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-CLIENTS = {"round_presets": 1, "signal_theft": 2}
+CLIENTS = {"round_presets": 1, "signal_theft": 2, "yard_duel": 1, "yard_teams": 3}
 ERROR = re.compile(r"ERROR:|SCRIPT ERROR|Parse Error|^FAIL|Timed out", re.MULTILINE)
 
 
-def run(scenario):
+def run(scenario, prior_map="foundry_09"):
     with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         peers = {}
 
@@ -25,9 +25,12 @@ def run(scenario):
             env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home),
                        XDG_DATA_HOME=str(home / "data"), XDG_CONFIG_HOME=str(home / "config"),
                        XDG_CACHE_HOME=str(home / "cache"))
+            script = "private_yard" if scenario.startswith("yard_") else scenario
             command = [os.environ.get("GODOT", "godot"), "--headless", "--max-fps", "60",
-                       "--path", str(ROOT), "-s", f"res://tests/test_{scenario}.gd",
+                       "--path", str(ROOT), "-s", f"res://tests/test_{script}.gd",
                        "--", "host" if name == "host" else "client", str(port)]
+            if script == "private_yard":
+                command.extend([str(CLIENTS[scenario] + 1), directory, prior_map])
             process = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
             peers[name] = (process, path)
             return process, path
@@ -67,4 +70,6 @@ def run(scenario):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", choices=CLIENTS)
-    raise SystemExit(0 if run(parser.parse_args().scenario) else 1)
+    parser.add_argument("--prior-map", default="foundry_09", help="Arena selected before Switchyard")
+    args = parser.parse_args()
+    raise SystemExit(0 if run(args.scenario, args.prior_map) else 1)

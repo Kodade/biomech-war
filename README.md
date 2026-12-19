@@ -64,7 +64,7 @@ Choose 0–5 bots in competitive modes. Solo FFA with zero bots is an unscored w
 
 Choose **Field Trials** on the main menu. Use arrows or D-pad to move, Enter or A to select, and Esc or B to go back.
 
-- **Switchyard 12** offers an offline duel against one bot or 2v2 with three bots. Choose a starting end and use your selected round preset. Classic pickups put both power weapons at Dispatch. Split Power moves the RPG-7 to the mail car and the Phase-40 to the service trench.
+- **Switchyard 12** offers a duel against one bot or 2v2 with three bots offline. You can also [host a private match](docs/PLAYING_MULTIPLAYER.md#switchyard-12) with exactly two or four people. Choose a starting end and use your selected round preset. Private rematches swap ends. Listen for the sorter in the mail car and the electrical hum in the trench. Classic pickups put both power weapons at Dispatch. Split Power moves the RPG-7 to the mail car and the Phase-40 to the service trench.
 - **Co-op Support** starts ten solo waves on your chosen arena. Shoot either end of the Splicer’s green repair cable on wave four. The Arc clamp replaces frag and interrupts attacks or repairs. Choose either trial or both.
 - **Echo Puck** replaces flash in a Sector 7 skirmish. Throw it with Quick Flash (Q or D-pad left by default). Nearby bots investigate three seconds of footsteps and a reload. Shoot the blinking puck or wait for its final click.
 - **R-6 Carbine** replaces the AR-15. Tap once per shot, up to four shots per second. You have 12 rounds and deal 42 damage per body hit. Both kit trials end after four minutes or 10 kills.

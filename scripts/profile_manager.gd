@@ -166,7 +166,7 @@ func save_profile() -> void:
 
 	var operator: Dictionary = GameConfig.operator_for_profile()
 	# Keep the last standard setup across trial rounds and pause-menu saves.
-	if operator.game_mode == GameConfig.MODE_SIGNAL:
+	if GameConfig.private_yard or operator.game_mode == GameConfig.MODE_SIGNAL:
 		var previous := ConfigFile.new()
 		previous.load(PROFILE_PATH)
 		var defaults := {"game_mode": "ffa", "selected_map": "sector7_ruins", "player_team": "resistance"}

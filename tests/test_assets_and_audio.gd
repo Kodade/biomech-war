@@ -82,8 +82,10 @@ func _check_audio() -> void:
 	pack.free()
 	synth.free()
 
-	_check(AudioScript.ARENA_ACOUSTICS.size() == 4, "Expected four arena beds")
+	var beds := {}
 	for arena in AudioScript.ARENA_ACOUSTICS:
-		var path := AudioScript.AMBIENCE_PATH % arena
+		var path := AudioScript.AMBIENCE_PATH % AudioScript.ARENA_ACOUSTICS[arena].get("bed", arena)
+		beds[path] = true
 		var bed := load(path)
 		_check(bed is AudioStreamOggVorbis and bed.get_length() > 0, path)
+	_check(beds.size() == 4, "Expected four distinct arena beds")

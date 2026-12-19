@@ -97,6 +97,8 @@ run_step "run_coop_net_test.sh" env GODOT="$GODOT" timeout 300 bash tests/run_co
 
 run_step "ENet round presets" env GODOT="$GODOT" python3 tests/run_trial_peers.py round_presets
 run_step "ENet Signal Theft" env GODOT="$GODOT" python3 tests/run_trial_peers.py signal_theft
+run_step "ENet Switchyard duel" env GODOT="$GODOT" python3 tests/run_trial_peers.py yard_duel
+run_step "ENet Switchyard 2v2" env GODOT="$GODOT" python3 tests/run_trial_peers.py yard_teams
 
 run_step "Room admission and directory retries" env GODOT="$GODOT" timeout 60 python3 tests/run_admission_test.py
 run_step "Lobby and dedicated rematches" env GODOT="$GODOT" timeout 150 "$NODE" tests/playtest_lobby.js

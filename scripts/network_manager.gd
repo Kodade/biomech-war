@@ -94,6 +94,10 @@ var room_client: RoomCodeClientScript
 ## v0.2.0: async UPnP NAT port-mapping helper.
 var upnp_helper: UpnpHelperScript
 
+# A separate capability keeps older Classic peers compatible.
+const YARD_PROTOCOL := 1
+var _before_yard := {}
+
 ## v0.2.0: public server browser + UPnP state.
 var is_public_room: bool = false
 var server_display_name: String = ""
@@ -239,8 +243,10 @@ func get_player_display_name(peer_id: int) -> String:
 	return "PLAYER %d" % peer_id
 
 
-## Maximum total human players allowed in a match (always 8).
+## Switchyard caps admission at the selected roster size.
 func get_max_players() -> int:
+	if GameConfig.private_yard:
+		return 4 if GameConfig.is_tdm() else 2
 	return MAX_PLAYERS
 
 
@@ -361,7 +367,7 @@ func build_room_metadata() -> Dictionary:
 		"bot_difficulty": bot_difficulty,
 		"players": players.size(),
 		"max_players": get_max_players(),
-		"public": is_public_room,
+		"public": is_public_room and not GameConfig.private_yard,
 		"is_dedicated": is_dedicated_server,
 		"internet_ready": internet_ok,
 		"state": get_match_state_name(),
@@ -485,6 +491,51 @@ func leave_game() -> void:
 	disconnect_game()
 
 
+func can_select_yard() -> bool:
+	return is_multiplayer_active() and multiplayer.is_server() and not is_public_room \
+		and not is_dedicated_server and match_state == MatchState.LOBBY and _waiting_for_arena.is_empty()
+
+
+func select_yard(teams: bool, split: bool, reverse: bool) -> void:
+	if not can_select_yard():
+		return
+	rotation.reset()
+	_apply_yard(true, split, reverse)
+	_set_mode(GameConfig.MODE_TDM if teams else GameConfig.MODE_FFA)
+
+
+func _apply_yard(enabled: bool, split := false, reverse := false) -> void:
+	if enabled and not GameConfig.private_yard:
+		_before_yard = {"mode": GameConfig.game_mode, "team": GameConfig.player_team}
+	elif not enabled and GameConfig.private_yard:
+		GameConfig.game_mode = _before_yard.mode
+		GameConfig.player_team = _before_yard.team
+		_before_yard.clear()
+	if enabled or GameConfig.private_yard:
+		GameConfig.private_yard = enabled
+		GameConfig.split_power = enabled and split
+		GameConfig.reverse_yard = enabled and reverse
+
+
+func _yard_block_reason() -> String:
+	if multiplayer.is_server() and (is_public_room or is_dedicated_server):
+		return "Switchyard requires a private host."
+	if players.size() != get_max_players():
+		return "Switchyard needs exactly %d players." % get_max_players()
+	var resistance := 0
+	for id in players:
+		if not is_same(players[id].get("yard_protocol"), YARD_PROTOCOL):
+			return "All players need the Switchyard update."
+		var team := str(players[id].get("team", ""))
+		if GameConfig.is_tdm() and not _is_valid_team(team):
+			return "Choose a valid team."
+		if team == GameConfig.TEAM_RESISTANCE:
+			resistance += 1
+	if GameConfig.is_tdm() and resistance != 2:
+		return "Choose two players per team."
+	return ""
+
+
 ## Shared by the lobby Start button and the authoritative start command.
 func start_block_reason() -> String:
 	if not is_multiplayer_active() or not multiplayer.is_server():
@@ -493,6 +544,10 @@ func start_block_reason() -> String:
 		return "A match is already in progress."
 	if players.is_empty():
 		return "Waiting for a player to join."
+	if GameConfig.private_yard:
+		var reason := _yard_block_reason()
+		if reason != "":
+			return reason
 	if _needs_round_protocol():
 		for id in players:
 			if id != 1 and players[id].get("round_protocol", 0) != ROUND_PROTOCOL:
@@ -508,7 +563,7 @@ func start_block_reason() -> String:
 
 
 func _needs_round_protocol() -> bool:
-	if game_mode == GameConfig.MODE_SIGNAL or GameConfig.is_short_round():
+	if GameConfig.private_yard or game_mode == GameConfig.MODE_SIGNAL or GameConfig.is_short_round():
 		return true
 	# Classic survival ignores the competitive bot count.
 	return game_mode != GameConfig.MODE_COOP and GameConfig.bot_count not in [0, GameConfig.MAX_BOTS]
@@ -543,6 +598,8 @@ func start_multiplayer_match() -> void:
 	if not rotation.itinerary.is_empty():
 		GameConfig.selected_map_id = rotation.itinerary[rotation.index]
 	var target_scene: String = MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
+	if GameConfig.private_yard:
+		target_scene = GameConfig.SWITCHYARD_PATH
 	# Make sure everyone has the final roster + bot + map + mode settings before the scene loads.
 	_broadcast_roster()
 	_rpc_load_arena.rpc(_round_id + 1, target_scene)
@@ -559,7 +616,9 @@ func return_to_lobby() -> void:
 
 
 func _reopen_lobby() -> void:
-	# Swap the human roster only after a completed round, never a cancelled load.
+	# Switchyard flips the spawn ends. Signal Theft swaps the roster itself.
+	if match_state == MatchState.POST_MATCH and GameConfig.private_yard:
+		GameConfig.reverse_yard = not GameConfig.reverse_yard
 	if match_state == MatchState.POST_MATCH and GameConfig.is_signal_theft():
 		for player in players.values():
 			player.team = "biomech" if player.team == "resistance" else "resistance"
@@ -598,6 +657,15 @@ func _stop_server_match() -> void:
 		return
 	tree.paused = false
 	var current: Node = tree.current_scene
+	if GameConfig.private_yard and match_state in [MatchState.PLAYING, MatchState.POST_MATCH] and is_instance_valid(current):
+		# Freeze actors now. Keep their RPC paths alive briefly on the host for
+		# movement packets sent before guests received the return command.
+		current.process_mode = Node.PROCESS_MODE_DISABLED
+		if multiplayer.is_server():
+			var peer := multiplayer.multiplayer_peer
+			await tree.create_timer(0.25).timeout
+			if multiplayer.multiplayer_peer != peer or tree.current_scene != current or match_state != MatchState.LOBBY:
+				return
 	if current == null or current.scene_file_path != MENU_SCENE:
 		tree.call_deferred("change_scene_to_file", MENU_SCENE)
 
@@ -640,7 +708,7 @@ func set_selected_map(map_id: String) -> void:
 		return
 	if not rotation.itinerary.is_empty() and map_id != rotation.itinerary[rotation.index]:
 		return
-	if GameConfig.is_signal_theft() or not MapRegistryScript.is_valid_map(map_id):
+	if GameConfig.private_yard or GameConfig.is_signal_theft() or not MapRegistryScript.is_valid_map(map_id):
 		return
 	GameConfig.selected_map_id = map_id
 	if is_multiplayer_active() and multiplayer.is_server():
@@ -658,6 +726,11 @@ func set_game_mode(mode_id: String) -> void:
 		return
 	if is_multiplayer_active() and not multiplayer.is_server():
 		return
+	_apply_yard(false)
+	_set_mode(mode_id)
+
+
+func _set_mode(mode_id: String) -> void:
 	if not rotation.supports(mode_id):
 		rotation.reset()
 	if mode_id == GameConfig.MODE_SIGNAL:
@@ -758,6 +831,9 @@ func _broadcast_roster() -> void:
 			"rotation_protocol": rotation.PROTOCOL,
 			"preset": GameConfig.round_preset, "count": GameConfig.bot_count,
 		}
+		if GameConfig.private_yard:
+			wire[1].round_rules.yard = {"protocol": YARD_PROTOCOL, "split": GameConfig.split_power,
+				"reverse": GameConfig.reverse_yard}
 	_rpc_sync_roster.rpc(wire, GameConfig.include_bots_in_mp, GameConfig.selected_map_id,
 		game_mode, friendly_fire, bot_difficulty)
 	refresh_room_listing()
@@ -839,6 +915,9 @@ func _rpc_sync_roster(
 	if not multiplayer.is_server():
 		if _local_round_settings.is_empty():
 			_local_round_settings = {"preset": GameConfig.round_preset, "count": GameConfig.bot_count}
+		var yard: Dictionary = rules.get("yard", {})
+		var enabled := is_same(yard.get("protocol"), YARD_PROTOCOL) and mode_id in [GameConfig.MODE_FFA, GameConfig.MODE_TDM]
+		_apply_yard(enabled, is_same(yard.get("split"), true), is_same(yard.get("reverse"), true))
 		rotation.host_supports_votes = is_same(rules.get("rotation_protocol"), rotation.PROTOCOL)
 		# Legacy hosts only advertise bots on/off and always play Classic.
 		GameConfig.round_preset = GameConfig.ROUND_SHORT if rules.get("preset") == GameConfig.ROUND_SHORT else GameConfig.ROUND_CLASSIC
@@ -876,7 +955,7 @@ func _rpc_load_arena(round_id: int, scene_path: String) -> void:
 func _load_arena(round_id: int, scene_path: String) -> void:
 	if match_state != MatchState.LOADING or round_id != _round_id:
 		return
-	await Deployment.begin(MapRegistryScript.get_display_name(GameConfig.selected_map_id))
+	await Deployment.begin("Switchyard 12" if GameConfig.private_yard else MapRegistryScript.get_display_name(GameConfig.selected_map_id))
 	if match_state == MatchState.LOADING and round_id == _round_id:
 		get_tree().change_scene_to_file(scene_path)
 
@@ -930,6 +1009,8 @@ func _rpc_return_to_lobby(round_id: int) -> void:
 	if not _sent_by_server() or round_id != _round_id or match_state == MatchState.LOBBY:
 		return
 	rotation.clear_ballot()
+	if GameConfig.private_yard and match_state == MatchState.PLAYING:
+		lobby_notice = "Switchyard cancelled. A player left."
 	if match_state == MatchState.LOADING:
 		Deployment.hide()
 		lobby_notice = "Deployment cancelled. A player left or took too long to load. Check teams and try again."
@@ -947,6 +1028,8 @@ func _sent_by_server() -> bool:
 
 
 func _is_known_arena_scene(scene_path: String) -> bool:
+	if GameConfig.private_yard:
+		return scene_path == GameConfig.SWITCHYARD_PATH and _yard_block_reason().is_empty()
 	if scene_path == ARENA_SCENE:
 		return true
 	for map_id in MapRegistryScript.get_all_ids():
@@ -977,6 +1060,9 @@ func _on_peer_disconnected(id: int) -> void:
 	if removed:
 		rotation.departed(id)
 		_broadcast_roster()
+	if removed and GameConfig.private_yard and match_state in [MatchState.LOADING, MatchState.PLAYING]:
+		_reopen_lobby()
+		return
 	if removed and match_state == MatchState.LOADING:
 		# Re-check the remaining roster before releasing the barrier.
 		if players.is_empty() or _needs_opposing_team():
@@ -1309,6 +1395,7 @@ func _ensure_dedicated_autostart_poll() -> void:
 
 ## Close any existing ENet peer and fall back to offline mode.
 func _reset_peer() -> void:
+	_apply_yard(false)
 	rotation.reset()
 	# Milestone 6: a host leaving takes its room code down with it (fire-and-forget; the
 	# server would expire it anyway). Cancel any pending "host with code" request too.
@@ -1397,6 +1484,7 @@ func _send_room_heartbeat() -> void:
 func _build_local_profile() -> Dictionary:
 	return {
 		"rotation_protocol": rotation.PROTOCOL,
+		"yard_protocol": YARD_PROTOCOL,
 		"round_protocol": ROUND_PROTOCOL,
 		"name": _clean_name(GameConfig.player_name, multiplayer.get_unique_id()),
 		"gender": GameConfig.character_gender,
@@ -1475,6 +1563,7 @@ func _sanitize_profile(profile: Dictionary, peer_id: int) -> Dictionary:
 	return {
 		# A peer can advertise only its own compatibility, never the lobby rules.
 		"rotation_protocol": rotation.PROTOCOL if is_same(profile.get("rotation_protocol"), rotation.PROTOCOL) else 0,
+		"yard_protocol": YARD_PROTOCOL if is_same(profile.get("yard_protocol"), YARD_PROTOCOL) else 0,
 		"round_protocol": ROUND_PROTOCOL if is_same(profile.get("round_protocol"), ROUND_PROTOCOL) else 0,
 		"name": _clean_name(str(profile.get("name", "")), peer_id),
 		"gender": gender,

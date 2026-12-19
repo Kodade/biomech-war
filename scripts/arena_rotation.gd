@@ -25,7 +25,7 @@ static func supports(mode: String) -> bool:
 func start(order: Array) -> void:
 	if not network.is_multiplayer_active() or not multiplayer.is_server() or network.is_dedicated_server:
 		return
-	if network.get_match_state_name() != "lobby" or not supports(network.game_mode) or not valid(order):
+	if GameConfig.private_yard or network.get_match_state_name() != "lobby" or not supports(network.game_mode) or not valid(order):
 		return
 	reset()
 	itinerary = order.duplicate()

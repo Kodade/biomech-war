@@ -31,6 +31,10 @@ func _ready() -> void:
 	_build_dispatch()
 	_light_yard()
 	_session.start_session(_pickups(), _bots(side))
+	if GameConfig.private_yard:
+		# The multiplayer load barrier creates the local HUD later.
+		_next_alert = 0.0
+		return
 	if side < 0:
 		$Player.rotation.y = PI
 	if GameConfig.split_power:
@@ -53,7 +57,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _announce() -> void:
-	$Player.hud.show_toast("SPLIT POWER    /    MAIL CAR • RPG-7     |     SERVICE TRENCH • PHASE-40", 4.0)
+	var local := get_node_or_null("Player_%d" % multiplayer.get_unique_id()) if GameConfig.private_yard else $Player
+	if local == null:
+		return
+	local.hud.show_toast("SPLIT POWER    /    MAIL CAR • RPG-7     |     SERVICE TRENCH • PHASE-40", 4.0)
 
 
 func _pickups() -> Array:
@@ -160,17 +167,6 @@ func _build_signals() -> void:
 
 
 func _build_mail() -> void:
-	# A short radius keeps the sorting machinery audible inside the car.
-	if DisplayServer.get_name() != "headless":
-		var sorter := AudioStreamPlayer3D.new()
-		sorter.stream = load("res://assets/audio/detail/conveyor.ogg")
-		sorter.bus = &"Ambience"
-		sorter.position = Vector3(-7, 2, 0)
-		sorter.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
-		sorter.volume_db = -7
-		sorter.max_distance = 8
-		add_child(sorter)
-		sorter.play()
 	_box(Vector3(-7, 3.45, 0), Vector3(4.6, 0.4, 12), STEEL, "rust")
 	for s in [-1, 1]:
 		_box(Vector3(-7 + 1.95 * s, 1.65, 0), Vector3(0.3, 3.3, 12), MAIL, "rust")

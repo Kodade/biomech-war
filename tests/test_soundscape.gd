@@ -71,6 +71,15 @@ func _check_transitions() -> void:
 			_check(voice.bus == bed.bus and voice.max_distance > 0, id + " routing")
 			loops[stream.resource_path] = true
 		mix.fade_out()  # Start the next map during a fade.
+		mix.start("switchyard_12", bed, reverb, 0.06)
+		mix._process(2.0)
+		_check(mix._sources.size() == 2, "Only rail yard emitters after " + id)
+		var car := mix._sources.front() as AudioStreamPlayer3D
+		var trench := mix._sources.back() as AudioStreamPlayer3D
+		_check(car.stream.resource_path.ends_with("/conveyor.ogg") and car.position == Vector3(-7, 2, 0), "Mail car")
+		_check(trench.stream.resource_path.ends_with("/transformer.ogg") and trench.position == Vector3(10.5, -0.6, 0), "Trench")
+		_check(Soundscape.enclosure("switchyard_12", car.position) == 1.0 and Soundscape.enclosure("switchyard_12", trench.position) == 1.0, "Covered routes")
+		_check(Soundscape.enclosure("switchyard_12", Vector3.ZERO) == 0.0, "Open Dispatch")
 	_check(loops.size() == 9, "Expected nine distinct positional loops")
 	listener.position = Vector3(10, 1.6, -5)
 	mix.start("deadlock_bridge", bed, reverb, 0.03)
