@@ -6,7 +6,7 @@
 
 **In development.** Groups can return to the same lobby and change maps between rounds. The [v0.5.0 release gate](#release-plan-through-v050) still requires two consecutive matches across households with two friends using identical callsigns. Check scores and lobby membership after each match. Solo tests cannot satisfy that gate.
 
-**Also in development** are Sector 7 Practice, local kits, controls, comfort and graphics tuning. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
+**Also in development** are Sector 7 Practice, local kits, controls, comfort, graphics tuning, round presets and Field Trials. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
 
 ### Short term · next 1–2 iterations
 
@@ -23,17 +23,22 @@ Quick Play still goes straight to Sector 7. Deploy still uses the selected arena
 - Customize has three editable local kits with live binding previews. Settings adds rebinding, aim and scope tuning, toggle options, last firearm, optional firearm cycling, reticle and text choices, dark flash and three mixer previews.
 - The experimental Foundry test compares floor and bridge frame intervals with bath shadows on and off. Players can accept a recommendation. Check the independent bodycam effects, glove and sight details and new pickup silhouettes in rendered play.
 
+#### Round presets · in development
+
+Classic keeps 10 minutes and 25 FFA or 35 team kills. Short uses four minutes and 10 or 15 kills. Choose 0–5 competitive bots where teams permit. Short survival ends at the first Enforcer. Check that sampler results stay separate from full survival after a rematch.
+
 #### Follow-up proposals
 
 1. **Refine the lesson.** Expand to other maps only after the Sector 7 route passes its playtest. On Foundry 09, compare exposure with and without smoke. In Bio-Vault, follow a captioned pump or transformer cue, flash the iris and clear it with the M870. On Deadlock Bridge, mark a truck and race a previous deck time via the lower armor route.
-2. **Extend short rounds.** Try host presets, 0–5 bots where teams permit, and four-minute limits with 10 FFA or 15 team kills. Preserve classic ten-minute matches with 25/35 kills. Track a three-wave sampler ending at the first Enforcer separately from full survival.
-3. Measure cold and repeat deployments and frame intervals during first fire, switches and explosions. Evaluate warming the selected kit during loading.
+2. Measure cold and repeat deployments and frame intervals during first fire, switches and explosions. Evaluate warming the selected kit during loading.
 
 **Gates.** At least four of five newcomers should find Practice unaided, switch firearms and restore a saved setup. Repeat on a physical controller at 720p. Target repeat solo deployment under three seconds. On a physical M2 Mac and an integrated Radeon, aim for 60 FPS with 95% of frame intervals under 20 ms across ten minutes including smoke and an eight-bot wave.
 
-### Medium term · following 3–6 iterations · proposals
+### Field Trials · in development and proposed follow-ups
 
-#### 1. Signal Theft on Deadlock Bridge
+#### 1. Signal Theft on Deadlock Bridge · in development
+
+Use **Field Trials → Signal Theft** solo or as a private host. See the [match rules](PLAYING_MULTIPLAYER.md#signal-theft).
 
 Move a broadcast every 45 seconds from the outer midspan deck to the west service platform, east platform and road. Give ten seconds of radio, symbol and lamp warning. The host awards one point per second to the sole occupying team regardless of numbers. Kills, empty sites and contested sites score zero. First to 90 or the leader at five minutes wins. Break ties with five uninterrupted seconds at a neutral deck site, then declare a draw after 30 seconds.
 
@@ -41,15 +46,15 @@ Tap for a static team ping or hold for Move, Cover or Need ammo. Show landmark, 
 
 **Gate.** Mirror 2v2 and 4v4 starts. In six of eight rounds both teams should score at two sites. Watch rotations and retakes. Move sites with a recurring spawn advantage over two seconds. Adjust warnings and access before expanding.
 
-#### 2. Switchyard 12, then Split Power
+#### 2. Switchyard 12 and Split Power · in development
 
-Block out a 36 × 32 m yard for 2–4 players, with staggered entrances and sheltered ends. Give the loud mail car two exits, put a blind turn and combined power crate at Dispatch, and screen a longer flank in the service trench. Aim for first contact in 4–8 seconds in duels.
+The offline trial supports duels against one bot and 2v2 with three bots in a 36 × 32 m yard, with staggered entrances and sheltered ends. Give the loud mail car two exits, put a blind turn and combined power crate at Dispatch, and screen a longer flank in the service trench. Aim for first contact in 4–8 seconds in duels.
 
-Then test private **Split Power** with the RPG in the mail car, Phase-40 in the trench and ammo at Dispatch. Announce both caches every 60 seconds and retain classic pickups. Mirror ten paired 2v2 openings. Each cache should draw at least three first pushes. Adjust cover before damage.
+Test **Split Power** with the RPG in the mail car, Phase-40 in the trench and ammo at Dispatch. Announce both caches every 60 seconds and retain classic pickups. Mirror ten paired 2v2 openings. Each cache should draw at least three first pushes. Adjust cover before damage.
 
 #### 3. Equipment and a support enemy
 
-Test one replacement at a time in private games or co-op with classic pickups and the original kit available.
+The offline **Co-op Support** trial runs ten waves on any standard arena. Try Splicer and Arc clamp separately or together. Echo and R-6 remain proposals.
 
 - **Echo puck** replaces flash. Play three seconds of surface-specific footsteps and a reload. A blink and final click reveal it. Bots investigate once. Players can shoot it or wait.
 - **R-6 carbine** replaces the AR-15. Try a modest optic, 12 rounds, 42 damage and 0.25 seconds between semi-auto shots. Even an 84-damage headshot needs a follow-up.

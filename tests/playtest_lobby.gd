@@ -92,6 +92,7 @@ func _check_lobby_kits() -> void:
 	if host:
 		network.set_game_mode("coop")
 		options.kits[2].game_mode = "tdm"
+		options.kits[2].bot_count = 0
 		options.kits[2].player_team = "biomech"
 		options.apply(2)
 		var guest: int = root.multiplayer.get_peers()[0]

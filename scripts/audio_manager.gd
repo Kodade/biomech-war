@@ -663,6 +663,19 @@ func play_menu_cue(deploy := false) -> void:
 	_play_2d("engage" if deploy else "select", -14.0 if deploy else -19.0, 1.0)
 
 
+## Two short radio tones with a squelch tail. Build once, only for the trial.
+func play_signal_warning() -> void:
+	if _clips_skipped_headless:
+		return
+	if not _clips.has("signal_warning"):
+		var b := _new_buffer(0.5)
+		_add_noise(b, 0.0, 0.48, 0.13, 0.22, 3200.0, 1100.0)
+		_add_tone(b, 0.04, 0.14, 820.0, 820.0, 1.0, 0.6, 0.005, 0.09)
+		_add_tone(b, 0.23, 0.16, 1200.0, 1200.0, 1.0, 0.55, 0.005, 0.09)
+		_clips["signal_warning"] = [_to_wav(b, 0.6, 1.0)]
+	_play_2d("signal_warning", -12.0, 1.0)
+
+
 ## Human footstep clip for a surface name (aliases like "grate"/"gravel" accepted).
 static func _surface_clip(surface: String) -> String:
 	match surface.to_lower():

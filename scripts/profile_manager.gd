@@ -62,6 +62,8 @@ var total_kills: int = 0
 var total_deaths: int = 0
 var matches_played: int = 0
 var matches_won: int = 0
+# Short rounds never advance Classic career records or Continue.
+var short_results := {"kills": 0, "deaths": 0, "played": 0, "wins": 0, "best_wave": 0}
 var last_map_id: String = ""  # "" until the first solo/multiplayer match is recorded
 var highest_wave: int = 0     # v0.1.8: best Co-op Wave Survival wave ever reached (0 = never played)
 
@@ -154,6 +156,8 @@ func load_profile() -> void:
 	matches_won = maxi(0, int(cfg.get_value("career", "matches_won", 0)))
 	last_map_id = str(cfg.get_value("career", "last_map_id", ""))
 	highest_wave = maxi(0, int(cfg.get_value("career", "highest_wave", 0)))
+	for key in short_results:
+		short_results[key] = maxi(0, int(cfg.get_value("short", key, 0)))
 
 
 ## Writes the current GameConfig values + career stats to user://profile.cfg.
@@ -161,6 +165,13 @@ func save_profile() -> void:
 	var cfg := ConfigFile.new()
 
 	var operator: Dictionary = GameConfig.operator_for_profile()
+	# Keep the last standard setup across trial rounds and pause-menu saves.
+	if operator.game_mode == GameConfig.MODE_SIGNAL:
+		var previous := ConfigFile.new()
+		previous.load(PROFILE_PATH)
+		var defaults := {"game_mode": "ffa", "selected_map": "sector7_ruins", "player_team": "resistance"}
+		for key in defaults:
+			operator[key] = previous.get_value("operator", key, defaults[key])
 	for key in operator:
 		cfg.set_value("operator", key, operator[key])
 
@@ -184,6 +195,8 @@ func save_profile() -> void:
 	cfg.set_value("career", "matches_won", matches_won)
 	cfg.set_value("career", "last_map_id", last_map_id)
 	cfg.set_value("career", "highest_wave", highest_wave)
+	for key in short_results:
+		cfg.set_value("short", key, short_results[key])
 
 	var err: Error = cfg.save(PROFILE_PATH)
 	if err != OK:
@@ -215,7 +228,16 @@ func apply_settings() -> void:
 
 ## Adds one finished match to the lifetime career totals and saves immediately.
 func record_match_result(kills: int, deaths: int, won: bool, map_id: String) -> void:
-	if GameConfig.is_practice() or GameConfig.is_skirmish():
+	if GameConfig.is_practice() or GameConfig.is_skirmish() or GameConfig.is_solo_warmup():
+		return
+	if GameConfig.support_enabled() or GameConfig.is_switchyard() or GameConfig.is_signal_theft():
+		return
+	if GameConfig.is_short_round():
+		short_results.kills += maxi(0, kills)
+		short_results.deaths += maxi(0, deaths)
+		short_results.played += 1
+		short_results.wins += int(won)
+		save_profile()
 		return
 	total_kills += maxi(0, kills)
 	total_deaths += maxi(0, deaths)
@@ -229,6 +251,14 @@ func record_match_result(kills: int, deaths: int, won: bool, map_id: String) -> 
 
 ## v0.1.8: remember the best Co-op wave reached. Only a new record is saved.
 func record_coop_wave(wave_num: int) -> void:
+	if GameConfig.support_enabled() or GameConfig.is_practice() or GameConfig.is_skirmish():
+		return
+	if GameConfig.is_short_round():
+		var reached := mini(wave_num, GameConfig.wave_limit())
+		if reached > short_results.best_wave:
+			short_results.best_wave = reached
+			save_profile()
+		return
 	if wave_num > highest_wave:
 		highest_wave = wave_num
 		save_profile()

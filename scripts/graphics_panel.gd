@@ -164,7 +164,7 @@ func _on_visibility_changed() -> void:
 
 func refresh() -> void:
 	# Calibration replaces the 3D view. A network match keeps running in its menu.
-	_test.disabled = NetworkManager.is_multiplayer_active()
+	_test.disabled = NetworkManager.is_multiplayer_active() or NetworkManager.is_join_pending()
 	_test.text = "Performance test • offline only" if _test.disabled else "Run Foundry performance test"
 	var graphics := GameConfig.graphics
 	shake.set_value_no_signal(GameConfig.get_camera_shake_scale() * 100.0)
@@ -294,7 +294,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _start_test() -> void:
-	if NetworkManager.is_multiplayer_active():
+	if NetworkManager.is_multiplayer_active() or NetworkManager.is_join_pending():
 		return
 	if not _settle.is_stopped():
 		_commit()

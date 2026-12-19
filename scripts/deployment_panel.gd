@@ -124,7 +124,8 @@ func _kits() -> void:
 		preview.text = _options.preview(index))
 	_button("Apply kit" if NetworkManager.is_host() else "Apply opening gun only   /   Host controls rules", _apply)
 	_button("Rename", _rename)
-	_button("Overwrite with current setup…", _confirm)
+	if not GameConfig.is_signal_theft():
+		_button("Overwrite with current setup…", _confirm)
 	_button("Back", _close)
 	_focus(_rows[focus_row][0])
 

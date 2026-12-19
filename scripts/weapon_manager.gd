@@ -5,6 +5,7 @@ extends Node3D
 
 const RocketScript := preload("res://scripts/projectile_rocket.gd")
 const GrenadeScript := preload("res://scripts/projectile_grenade.gd")
+const ArcClamp := preload("res://scripts/arc_clamp.gd")
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
 const WeaponModelsScript := preload("res://scripts/weapon_models.gd")
 
@@ -375,6 +376,8 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	camera = p_camera
 	_previous_view = camera.global_basis
 	owner_player = p_player
+	if GameConfig.support_enabled(GameConfig.SupportTrial.ARC):
+		weapons[5].name = "ARC CLAMP"
 	# Weapon managers are local-only. Give every playing peer the same arena RPC path.
 	_install_detonation_effects.call_deferred()
 
@@ -1115,7 +1118,8 @@ func _fire_rocket() -> void:
 
 func _throw_grenade(is_flash: bool) -> void:
 	var nade := RigidBody3D.new()
-	nade.set_script(GrenadeScript)
+	var arc := not is_flash and GameConfig.support_enabled(GameConfig.SupportTrial.ARC)
+	nade.set_script(ArcClamp if arc else GrenadeScript)
 	nade.is_flashbang = is_flash
 	nade.fuse_time = 1.8 if is_flash else 2.5
 	nade.thrower = owner_player
@@ -1127,15 +1131,29 @@ func _throw_grenade(is_flash: bool) -> void:
 
 ## Contested Power Crate: grants the RPG-7 AND the Phase-40 Plasma Rifle (heat reset to 0).
 func grant_rpg() -> void:
+	_unlock_plasma()
+	grant_rocket_only()
+
+
+func grant_rocket_only() -> void:
 	weapons[4]["unlocked"] = true
 	weapons[4]["mag"] = 1
 	weapons[4]["reserve"] = min(2, weapons[4]["reserve"] + 2)
+	switch_slot(4)
+	_emit_state()
+
+
+func grant_plasma_only() -> void:
+	_unlock_plasma()
+	switch_slot(SLOT_PLASMA)
+	_emit_state()
+
+
+func _unlock_plasma() -> void:
 	var p: Dictionary = weapons[SLOT_PLASMA]
 	p["unlocked"] = true
 	p["heat"] = 0.0
 	p["overheated"] = false
-	switch_slot(4)
-	_emit_state()
 
 
 func resupply_ammo() -> void:
@@ -1160,6 +1178,8 @@ func _refresh_viewmodel() -> void:
 	var w: Dictionary = weapons[current_slot]
 	var model_id: String = w["model_id"]
 	var model: Node3D = WeaponModelsScript.build_weapon_model(model_id)
+	if current_slot == 5 and GameConfig.support_enabled(GameConfig.SupportTrial.ARC):
+		ArcClamp.add_coils(model)
 	_viewmodel_root.add_child(model)
 	_reload_pose = WeaponModelsScript.ReloadPose.new(model)
 	_port = model.find_child("CaseExit", true, false) as Node3D

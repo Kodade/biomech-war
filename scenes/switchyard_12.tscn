@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/switchyard_12.gd" id="1_yard"]
+
+[node name="Switchyard12" type="Node3D"]
+script = ExtResource("1_yard")

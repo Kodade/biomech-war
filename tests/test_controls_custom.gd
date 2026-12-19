@@ -32,13 +32,82 @@ func pad(button: JoyButton) -> void:
 	send(event)
 
 
+# Simulate a pre-trials profile, then move a conflicting binding into the
+# vacant Ping slot. The vacancy moves to Frag and must survive a restart.
+func _check_ping_upgrade(controls, column: int) -> void:
+	controls.reset()
+	var legacy := ConfigFile.new()
+	var layout: Dictionary = controls.bindings.duplicate(true)
+	layout.erase("team_ping")
+	layout.jump[0] = "k%d" % KEY_K
+	if column == 0:
+		layout.reload[0] = "k%d" % KEY_T
+	else:
+		layout.jump[2] = "b%d" % JOY_BUTTON_RIGHT_STICK
+	legacy.set_value("controls", "bindings", layout)
+	controls.read_config(legacy)
+	var device := "keyboard" if column == 0 else "pad"
+	check(controls.bindings.team_ping[column] == "" and controls.label("jump") == "K",
+		"occupied Ping default on " + device)
+	var code: String = layout.quick_frag[column]
+	check(controls.assign("team_ping", column, code) and controls.bindings.quick_frag[column] == "",
+		"move Frag to Ping on " + device)
+	var expected: Dictionary = controls.bindings.duplicate(true)
+	var saved := ConfigFile.new()
+	controls.write_config(saved)
+	var file := "user://ping_upgrade_%d.cfg" % Time.get_ticks_usec()
+	check(saved.save(file) == OK, "save upgraded " + device)
+	controls.reset()
+	var restored := ConfigFile.new()
+	check(restored.load(file) == OK, "load upgraded " + device)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	controls.read_config(restored)
+	check(controls.bindings == expected, "Ping conflict move survives restart on " + device)
+	var prior_build := ConfigFile.new()
+	prior_build.set_value("controls", "bindings", expected.duplicate(true))
+	controls.read_config(prior_build)
+	check(controls.bindings == expected, "recover prior trial save without counts on " + device)
+	restored.get_value("controls", "bindings").fire[2 - column] = ""
+	controls.read_config(restored)
+	check(controls.label("jump") == "Space" and controls.label("fire") == "LMB",
+		"truncated migrated layout rejected on " + device)
+
+
 func _run() -> void:
 	var path := "user://profile.cfg"
 	var had_file := FileAccess.file_exists(path)
 	var backup := FileAccess.get_file_as_bytes(path) if had_file else PackedByteArray()
 	var controls = root.get_node("GameConfig").controls
+	for column in [0, 2]:
+		_check_ping_upgrade(controls, column)
 	controls.reset()
-	for action in ["fire", "ads", "move_left", "sprint", "crouch", "scoreboard"]:
+	var truncated := ConfigFile.new()
+	var missing: Dictionary = controls.bindings.duplicate(true)
+	missing.jump[0] = "k%d" % KEY_K
+	missing.fire[0] = ""
+	truncated.set_value("controls", "bindings", missing)
+	controls.read_config(truncated)
+	check(controls.label("jump") == "Space", "reject incomplete trial layout without counts")
+	var legacy := ConfigFile.new()
+	controls.assign("reload", 0, "k%d" % KEY_K)
+	controls.write_config(legacy)
+	legacy.erase_section_key("controls", "binding_counts")
+	legacy.get_value("controls", "bindings").erase("team_ping")
+	controls.read_config(legacy)
+	check(controls.label("reload") == "K" and controls.label("team_ping") == "T"
+		and controls.label("team_ping", true) == "R3", "old layouts gain free defaults")
+	controls.assign("jump", 2, "b%d" % JOY_BUTTON_RIGHT_STICK)
+	controls.assign("reload", 0, "k%d" % KEY_T)
+	controls.write_config(legacy)
+	legacy.erase_section_key("controls", "binding_counts")
+	legacy.get_value("controls", "bindings").erase("team_ping")
+	controls.read_config(legacy)
+	controls.write_config(legacy)
+	controls.read_config(legacy)
+	check(controls.label("reload") == "T" and controls.label("jump", true) == "R3"
+		and controls.bindings.team_ping == ["", "", ""], "old assignments survive migration and reload")
+	controls.reset()
+	for action in ["fire", "ads", "move_left", "sprint", "crouch", "scoreboard", "team_ping"]:
 		check(not controls.assign(action, 0, "m4"), "reject wheel on " + action)
 	check(not controls.assign("weapon_prev", 0, "m1") and controls.label("fire") == "LMB",
 		"reverse wheel swap cannot break fire")
@@ -89,6 +158,9 @@ func _run() -> void:
 		check(panel.page == (i + 1) % 4, "controller changes page")
 		await process_frame
 		check(bounds.encloses(panel.get_global_rect()), panel.title.text)
+		if panel.page == 2:
+			check(panel.cells[-1].is_visible_in_tree() and panel.cells[-1].text == "R3"
+				and bounds.encloses(panel.cells[-1].get_global_rect()), "Equipment exposes Team Ping at 720p")
 	pad(JOY_BUTTON_DPAD_DOWN)
 	key(KEY_ENTER)
 	key(KEY_R)
@@ -111,6 +183,8 @@ func _run() -> void:
 	check(controls.label("jump", true) == "A", "Start cancels capture")
 	panel.cells[17].pressed.emit()
 	pad(JOY_BUTTON_RIGHT_STICK)
+	check(panel.pending != "", "R3 conflicts with Team Ping")
+	panel._confirm()
 	check(controls.label("jump", true) == "R3", "controller capture")
 	panel._page(1)
 	panel.cells[0].pressed.emit()

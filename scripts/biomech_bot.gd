@@ -40,6 +40,11 @@ const FxManagerScript := preload("res://scripts/fx_manager.gd")
 
 ## Emitted immediately on death when no_respawn is true (used by WaveDirector).
 signal bot_eliminated(bot: Node3D)
+signal disrupted
+
+const Splicer := preload("res://scripts/splicer.gd")
+var repair: Splicer
+var arc_immunity := 0.0
 ## v0.2.1: emitted on the host right before a no_respawn bot's corpse is freed, so
 ## WaveDirector can replicate the despawn to every client.
 signal despawning(bot: Node3D)
@@ -169,6 +174,7 @@ var state: State = State.PATROL
 var last_known_player_pos: Vector3 = Vector3.ZERO
 
 var _gravity: float = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+var objective: Node = null
 var _start_pos: Vector3
 var _route: Array[Vector3] = []   # resolved patrol loop (waypoints or legacy fallback)
 var _route_index: int = 0
@@ -264,6 +270,9 @@ func _ready() -> void:
 		_spawn_counter += 1
 	_apply_tier_config()
 	_build_bot_nodes()
+	if bot_tier == "splicer" and GameConfig.support_enabled(GameConfig.SupportTrial.SPLICER):
+		repair = Splicer.new()
+		add_child(repair)
 	_build_route()
 	# Desync bots so they don't all strafe / fire in lock-step.
 	_strafe_dir = 1.0 if randf() < 0.5 else -1.0
@@ -521,6 +530,10 @@ func _physics_process(delta: float) -> void:
 		_tick_host_sync(delta, 0.0)
 		return
 
+	if arc_immunity > 0.0:
+		arc_immunity = maxf(0.0, arc_immunity - delta)
+		if arc_immunity == 0.0:
+			_set_boss_glow(_overclocked)
 	# Gravity keeps bots grounded on ramps, the overpass deck, and after respawn.
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
@@ -529,6 +542,8 @@ func _physics_process(delta: float) -> void:
 
 	# Match over? Freeze in place (still fall / animate idle) and stop firing.
 	if not _match_running():
+		if repair != null and repair.cable.visible:
+			repair.cancel()
 		velocity.x = 0.0
 		velocity.z = 0.0
 		_burst_shots_left = 0
@@ -541,7 +556,7 @@ func _physics_process(delta: float) -> void:
 	_tick_boss_visuals(delta)
 
 	# Boss entry telegraph / overclock roar: plant the feet, hold fire, let players react.
-	if _entry_timer > 0.0 or _phase_shift_timer > 0.0:
+	if _entry_timer > 0.0 or _phase_shift_timer > 0.0 or (repair != null and repair.tick(delta)):
 		_entry_timer = maxf(0.0, _entry_timer - delta)
 		_phase_shift_timer = maxf(0.0, _phase_shift_timer - delta)
 		velocity.x = 0.0
@@ -558,7 +573,8 @@ func _physics_process(delta: float) -> void:
 	var desired := Vector3.ZERO  # horizontal velocity this frame
 	match state:
 		State.PATROL:
-			desired = _tick_patrol(delta)
+			if objective == null:
+				desired = _tick_patrol(delta)
 		State.CHASE:
 			desired = _tick_chase(delta)
 		State.ATTACK:
@@ -566,6 +582,12 @@ func _physics_process(delta: float) -> void:
 		State.STUNNED:
 			desired = Vector3.ZERO
 
+	# Keep normal target sensing, smoke checks, firing and stuns. Only steer feet.
+	if objective != null and state != State.STUNNED:
+		var direction: Vector3 = objective.routes.direction(self, objective.SITES[objective.site])
+		desired = direction * _chase_speed
+		if state == State.PATROL and not direction.is_zero_approx():
+			_face_direction(direction, delta)
 	velocity.x = desired.x
 	velocity.z = desired.z
 	move_and_slide()
@@ -1283,11 +1305,17 @@ func _apply_overclock_visuals(on: bool) -> void:
 		rig.play_entry_telegraph(OVERCLOCK_ROAR_TIME)  # roar pose
 		rig.flash_color(OVERCLOCK_COLOR, 0.5)
 		_spawn_shockwave(OVERCLOCK_COLOR, 0.6, 5.0)
+	_set_boss_glow(on)
+
+
+func _set_boss_glow(on: bool) -> void:
+	var immune := arc_immunity > 0.0
+	var cyan := Color(0.1, 0.85, 1.0)
 	if _boss_light != null:
-		_boss_light.light_color = OVERCLOCK_COLOR if on else Color(1.0, 0.14, 0.10)
+		_boss_light.light_color = cyan if immune else (OVERCLOCK_COLOR if on else Color(1.0, 0.14, 0.10))
 		_boss_light.light_energy = 6.0 if on else 2.8
 	if _aura_mat != null:
-		var col: Color = OVERCLOCK_COLOR if on else Color(1.0, 0.165, 0.122)
+		var col: Color = cyan if immune else (OVERCLOCK_COLOR if on else Color(1.0, 0.165, 0.122))
 		_aura_mat.albedo_color = col
 		_aura_mat.emission = col
 		_aura_mat.emission_energy_multiplier = 7.0 if on else 4.5
@@ -1440,6 +1468,7 @@ func _apply_local_bot_damage(
 	attacker_name: String,
 	weapon_name: String
 ) -> void:
+	disrupted.emit()
 	var dmg: float = amount * (2.0 if is_headshot else 1.0)
 	if not is_headshot and armor > 0.0:
 		var absorb_ratio: float = 0.40 if is_explosive else 0.65
@@ -1476,9 +1505,31 @@ func _apply_local_bot_damage(
 			_memory_timer = MEMORY_TIME
 
 
+## Arc only cancels a telegraphed attack or repair, never a boss phase.
+func can_clamp() -> bool:
+	return no_respawn and not _dead and arc_immunity <= 0.0 and _match_running() \
+		and GameConfig.support_enabled(GameConfig.SupportTrial.ARC) \
+		and (_windup_timer > 0.0 or (repair != null and repair.cable.visible))
+
+
+func apply_clamp() -> void:
+	if not can_clamp():
+		return
+	disrupted.emit()
+	_windup_timer = 0.0
+	_burst_shots_left = 0
+	_burst_cooldown = _burst_cooldown_duration
+	rig.start_recovery(RECOVERY_TIME)
+	if _is_juggernaut():
+		arc_immunity = 4.0
+		_set_boss_glow(_overclocked)
+	rig.flash_color(Color(0.2, 0.85, 1.0), 0.45)
+
+
 func apply_flashbang(_origin: Vector3, _intensity: float) -> void:
 	if _dead or not _is_host():
 		return
+	disrupted.emit()
 	_stun_timer = STUN_TIME
 	_set_state(State.STUNNED)
 	rig.flash_stun()
@@ -1491,6 +1542,8 @@ func _die(
 	was_headshot: bool = false
 ) -> void:
 	_dead = true
+	if repair != null:
+		repair.cancel()
 	_stun_timer = 0.0
 	_burst_shots_left = 0
 	velocity = Vector3.ZERO
@@ -1585,6 +1638,8 @@ func _respawn() -> void:
 	armor = _max_armor
 	velocity = Vector3.ZERO
 	global_position = _start_pos
+	if objective != null:
+		objective.routes.respawn(self)
 	state = State.PATROL
 	_memory_timer = 0.0
 	_has_los = false

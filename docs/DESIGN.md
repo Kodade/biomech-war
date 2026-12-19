@@ -42,7 +42,7 @@
 ### Spawn Loadout
 Starting Primary selects the opening gun. Every operator carries the AR-15, MP5, M870, M24, 1911 .45, frag, flash and smoke. The power crate grants the RPG-7 and Phase-40.
 
-Three local kits store the arena, mode, difficulty, opening gun and team settings. Preview uses current input bindings and round limits. Clients apply only their gun. The host owns map and rules, and lobby team allocation takes precedence over a saved solo side. Controls, mixer, comfort and graphics are local profile preferences. Dark flash preserves duration and opacity. Calibration is offline only and requires explicit acceptance to change graphics.
+Three local kits store the arena, mode, preset, competitive bot count, difficulty, opening gun and team settings. Preview uses current input bindings and round limits. Clients apply only their gun. The host owns map and rules, and lobby team allocation takes precedence over a saved solo side. Controls, mixer, comfort and graphics are local profile preferences. Dark flash preserves duration and opacity. Calibration is offline only and requires explicit acceptance to change graphics.
 
 | Weapon | Slot | Type | Damage | Fire Rate (RPM) | Mag / Reserve | Role |
 | :--- | :---: | :--- | :---: | :---: | :---: | :--- |
@@ -76,6 +76,12 @@ Options can hide the elapsed time and target. The experimental unguided run begi
 Keep these sessions out of career totals and Continue. Restore the previous operator, map, mode and difficulty before populating the menu. Hide Practice during joins and live lobbies. Classic deployment and network rules stay independent. See the [roadmap](ROADMAP.md) for expansion criteria.
 
 ---
+
+### Match presets and experimental rules
+
+The host owns the preset, competitive bot count and mode. Keep the six-argument roster RPC. Only the host adds round settings to the outgoing roster. Guest profiles advertise protocol support and cannot supply match settings. Classic accepts older development peers with bots off or all five enabled. Block unsupported starts before loading.
+
+Keep short-round statistics and highest wave separate from Classic. Field Trials never update either record set or Continue. Switchyard uses the selected competitive clock and score limit with fixed one- or three-bot rosters. Support trials use full survival so the wave-four Splicer is reachable. [Signal Theft](PLAYING_MULTIPLAYER.md#signal-theft) uses a separate host clock and objective score. Publish hold and contest times before the result, then swap sides when reopening the lobby.
 
 ## 6. Character & Asset Pipeline
 

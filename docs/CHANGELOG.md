@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tune bodycam effects and Foundry bath shadows. Try an experimental offline graphics test and decide whether to apply its recommendation.
 - Distinguish power, armor and ammo crates by shape. Updated gloves and sights reuse weapon geometry across equips.
 
+- Choose Classic or Short in solo play and hosted matches. Set up to five competitive bots. Short rounds have separate records, including a three-wave co-op sampler.
+- Open Field Trials for solo Switchyard 12 duels and 2v2, Split Power pickups, and ten-wave solo co-op with the Splicer, Arc clamp or both.
+- Play Signal Theft solo or in a private lobby on Deadlock Bridge. Mark positions, send team orders and compare hold and contest times. Teams swap sides on return to the lobby.
+- Keep playing Classic with guests on the previous development build. Hosts see an update warning before starting incompatible rules.
+
 - Learn the Sector 7 power crate route in offline Practice, then try a four-minute solo Skirmish. Both preserve career totals and Continue.
 - Join by code, cancel a pending connection and see the roster once the host confirms your place. Team Deathmatch checks for an opponent before starting.
 - Wait for the group to load, then return to the same lobby after a match. The host can change arenas and modes between rounds.

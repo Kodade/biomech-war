@@ -71,6 +71,8 @@ func configure(arena: Node3D, player_spawn_points: Array[Vector3]) -> void:
 func start_session(pickup_defs: Array, bot_spawns: Array) -> void:
 	# Validate before the match clock, scoring, HUD and spawns read the rules.
 	GameConfig.validate_solo_session(_arena.scene_file_path)
+	if GameConfig.game_mode == GameConfig.MODE_SIGNAL and get_map_id() != "deadlock_bridge":
+		GameConfig.game_mode = GameConfig.MODE_FFA
 	connect_network_signals()
 	if is_multiplayer():
 		# Only the host releases this barrier. A timeout returns us to the lobby.
@@ -115,6 +117,10 @@ func _begin_match(pickup_defs: Array, bot_spawns: Array) -> void:
 		spawn_pickups(pickup_defs)
 		spawn_bots(bot_spawns)
 		spawn_players()
+		if GameConfig.is_signal_theft():
+			var objective := preload("res://scripts/signal_theft/controller.gd").new()
+			objective.name = "SignalTheft"
+			_arena.add_child(objective)
 	apply_arena_acoustics()
 	Deployment.finish()
 
@@ -291,8 +297,17 @@ func add_pickup(pos: Vector3, p_type: int, idx: int) -> Area3D:
 	return p
 
 
-## Spawns either the Co-op WaveDirector or deterministic arena bots ("Bot_0" .. "Bot_N")
-## from [name, spawn_pos, patrol_waypoints] definitions.
+## Mirrored starts beside the unobstructed outer lane. Bots and players share slots.
+var _signal_slots := {"resistance": 0, "biomech": 0}
+
+
+func _signal_spawn(team: String) -> Vector3:
+	var slot: int = _signal_slots[team]
+	_signal_slots[team] += 1
+	var side := 1 if team == "resistance" else -1
+	return Vector3(-6.55 + (slot % 3 - 1) * 1.25, 0.5, side * (24 + 1.5 * floori(slot / 3.0)))
+
+
 func spawn_bots(bot_spawns: Array) -> void:
 	if _arena == null:
 		return
@@ -311,19 +326,14 @@ func spawn_bots(bot_spawns: Array) -> void:
 		director.call("setup", bot_spawn_points, patrol_routes, _arena)
 		return
 
-	# In multiplayer, only spawn Biomech AI bots if include_bots_in_mp is enabled.
-	if is_multiplayer():
-		var raw_include: Variant = GameConfig.get("include_bots_in_mp")
-		var include_bots: bool = bool(raw_include) if raw_include != null else false
-		if not include_bots:
-			return
-
+	# All peers take the same prefix so bot IDs and patrol routes agree.
+	var count := mini(GameConfig.competitive_bot_count(), bot_spawns.size())
 	var tdm_active: bool = is_tdm()
 	var tdm_assignments: Array[Dictionary] = []
 	if tdm_active:
-		tdm_assignments = build_tdm_bot_assignments(bot_spawns.size())
+		tdm_assignments = build_tdm_bot_assignments(count)
 
-	for idx: int in range(bot_spawns.size()):
+	for idx: int in range(count):
 		var info: Array = bot_spawns[idx]
 		var bot := BotScene.instantiate()
 		# Deterministic node name & host authority so RPCs match across host and clients.
@@ -336,7 +346,7 @@ func spawn_bots(bot_spawns: Array) -> void:
 		else:
 			bot.team_id = ""
 			bot.bot_name = String(info[0])
-		bot.position = info[1] as Vector3
+		bot.position = _signal_spawn(bot.team_id) if GameConfig.is_signal_theft() else info[1] as Vector3
 		var waypoints: Array[Vector3] = []
 		waypoints.assign(info[2])
 		bot.patrol_waypoints = waypoints
@@ -416,6 +426,9 @@ func spawn_players() -> void:
 		var player := PlayerScene.instantiate()
 		player.team_id = "resistance" if coop_active else (get_local_player_team() if tdm_active else "")
 		player.position = _player_spawn_points[0]
+		if GameConfig.is_signal_theft():
+			player.position = _signal_spawn(player.team_id)
+			player.rotation.y = PI if player.position.z < 0 else 0.0
 		_arena.add_child(player)
 		return
 
@@ -454,5 +467,5 @@ func spawn_players() -> void:
 		else:
 			player.team_id = ""
 		player.set_multiplayer_authority(pid)
-		player.position = _player_spawn_points[idx % _player_spawn_points.size()]
+		player.position = _signal_spawn(player.team_id) if GameConfig.is_signal_theft() else _player_spawn_points[idx % _player_spawn_points.size()]
 		_arena.add_child(player)

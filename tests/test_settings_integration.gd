@@ -52,6 +52,7 @@ func _run() -> void:
 	audio.sliders.UI.value = 40
 	audio._dark.button_pressed = true
 	audio._large.button_pressed = true
+	var expected_reticle: int = (profile.comfort.reticle + 1) % profile.comfort.COLORS.size()
 	audio._color.pressed.emit()
 	audio._dark.grab_focus()
 	await _pad(JOY_BUTTON_DPAD_DOWN)
@@ -96,6 +97,7 @@ func _run() -> void:
 	network.set_include_bots(false)
 	network.players[22] = {"name": "Guest", "team": "resistance"}
 	options.kits[1].game_mode = "tdm"
+	options.kits[1].bot_count = 0
 	options.kits[1].player_team = "biomech"
 	options.apply(1)
 	_check(network.start_block_reason().is_empty() and network.get_player_team(1) != network.get_player_team(22),
@@ -129,5 +131,5 @@ func _run() -> void:
 	_check(options.kits[0].title == "Test kit" and not options.show_timer and config.selected_map_id == "bio_vault"
 		and config.starting_primary == "M870" and config.graphics.grain_strength == 35, "kit, timer and graphics survive Practice save")
 	_check(profile.comfort.levels.UI == 40 and profile.comfort.dark_flash and profile.comfort.large_text
-		and profile.comfort.reticle == 1, "mixer and comfort survive Practice save")
+		and profile.comfort.reticle == expected_reticle, "mixer and comfort survive Practice save")
 	quit(int(failures > 0))

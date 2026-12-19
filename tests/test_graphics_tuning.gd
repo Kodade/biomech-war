@@ -56,6 +56,12 @@ func _run() -> void:
 	panel._shadows.button_pressed = true
 	panel.preset.item_selected.emit(2)
 	if DisplayServer.get_name() != "headless":
+		var config := root.get_node("GameConfig")
+		var profile := root.get_node("ProfileManager")
+		var career: Dictionary = profile.get_career_stats()
+		var records: Dictionary = profile.short_results.duplicate()
+		config.begin_support_setup("bio_vault")
+		config.support_trial = config.SupportTrial.BOTH
 		panel._test.pressed.emit()
 		await process_frame
 		panel.more.pressed.emit()
@@ -68,6 +74,10 @@ func _run() -> void:
 			if panel._run == null:
 				break
 		check(not panel._proposal.is_empty(), "rendered test completed")
+		check(config.support_enabled() and config.selected_map_id == "bio_vault"
+			and not root.get_node("MatchManager").is_match_active(), "calibration leaves trial session intact")
+		check(profile.get_career_stats() == career and profile.short_results == records, "no calibration credit")
+		config.clear_solo_session()
 		print(panel._result.text)
 		panel.more.pressed.emit()
 		await process_frame

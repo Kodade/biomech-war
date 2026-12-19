@@ -9,7 +9,7 @@ const ACTIONS := {
 	"quick_frag":"Throw frag", "quick_flash":"Throw flash", "quick_smoke":"Throw smoke",
 	"scoreboard":"Scoreboard", "slot_1":"AR-15", "slot_2":"MP5", "slot_3":"1911",
 	"slot_4":"RPG-7", "slot_5":"Frag", "slot_6":"Flash", "slot_7":"M870",
-	"slot_8":"M24", "slot_9":"Phase-40", "slot_0":"Smoke",
+	"slot_8":"M24", "slot_9":"Phase-40", "slot_0":"Smoke", "team_ping":"Team Ping",
 }
 const DEFAULTS := {
 	"mouse_ads":1.0, "mouse_scope":0.35, "stick_ads":0.6, "stick_scope":0.35,
@@ -115,7 +115,7 @@ func _compatible(action: String, code: String) -> bool:
 	if code not in ["m4", "m5", "m6", "m7"]:
 		return true
 	return action not in ["fire", "ads", "move_forward", "move_back", "move_left",
-		"move_right", "sprint", "crouch", "scoreboard"]
+		"move_right", "sprint", "crouch", "scoreboard", "team_ping"]
 
 
 func can_assign(action: String, column: int, code: String) -> bool:
@@ -162,7 +162,19 @@ func movement(pad: bool) -> String:
 	return " ".join([label("move_forward"), label("move_left"), label("move_back"), label("move_right")])
 
 
+# A conflict move preserves the number of bindings on each device, even
+# when the empty slot moves from Team Ping to a different action.
+func _binding_counts(layout: Dictionary) -> Vector2i:
+	var counts := Vector2i.ZERO
+	for action in ACTIONS:
+		var row: Array = layout[action]
+		counts.x += int(row[0] != "") + int(row[1] != "")
+		counts.y += int(row[2] != "")
+	return counts
+
+
 func write_config(cfg: ConfigFile) -> void:
+	cfg.set_value("controls", "binding_counts", _binding_counts(bindings))
 	cfg.set_value("controls", "bindings", bindings.duplicate(true))
 	for key in options:
 		cfg.set_value("controls", key, options[key])
@@ -181,6 +193,17 @@ func read_config(cfg: ConfigFile) -> void:
 	var saved: Variant = cfg.get_value("controls", "bindings", {})
 	if not saved is Dictionary:
 		return
+	# Pre-trials layouts may already use T or R3. Keep those assignments.
+	var migrating: bool = not saved.has("team_ping")
+	if migrating:
+		saved = saved.duplicate(true)
+		var ping: Array = _defaults.team_ping.duplicate()
+		for row in saved.values():
+			if row is Array:
+				for i in [0, 2]:
+					if ping[i] in row:
+						ping[i] = ""
+		saved.team_ping = ping
 	var seen := {}
 	for action in ACTIONS:
 		var row: Variant = saved.get(action)
@@ -195,12 +218,23 @@ func read_config(cfg: ConfigFile) -> void:
 			if seen.has(code) or is_pad(code) != (i == 2) or _decode(code) == null or not _compatible(action, code):
 				return
 			seen[code] = true
-	# Rebinding can add a new input or move one, but never silently
-	# discard part of the existing layout.
-	var minimum := 0
-	for row in _defaults.values():
-		minimum += row.size() - row.count("")
-	if seen.size() < minimum:
+	# Older profiles have no recorded counts. They must still contain at
+	# least the pre-Ping layout on each device. New saves also detect any
+	# deleted binding, including extras added after migration.
+	var counts := _binding_counts(saved)
+	var minimum := _binding_counts(_defaults) - Vector2i.ONE
+	if not cfg.has_section_key("controls", "binding_counts"):
+		# Count free defaults added on upgrade. Earlier trial builds also
+		# saved layouts without counts after players moved a conflicting key.
+		minimum.x += int(saved.team_ping[0] == _defaults.team_ping[0])
+		minimum.y += int(saved.team_ping[2] == _defaults.team_ping[2])
+	elif migrating:
+		# Only pre-trials profiles can legitimately omit the whole row.
+		return
+	if counts.x < minimum.x or counts.y < minimum.y:
+		return
+	var recorded: Variant = cfg.get_value("controls", "binding_counts", counts)
+	if not recorded is Vector2i or recorded != counts:
 		return
 	for action in ACTIONS:
 		bindings[action] = saved[action].duplicate()
@@ -218,6 +252,10 @@ func legend(pad: bool) -> String:
 			label("weapon_prev", pad), label("weapon_next", pad), label("last_firearm", pad),
 			label("quick_frag", pad), label("quick_flash", pad), label("quick_smoke", pad)],
 	]
+	if GameConfig.support_enabled(GameConfig.SupportTrial.ARC):
+		lines[2] = lines[2].replace(" Frag ", " Arc ")
+	if GameConfig.is_signal_theft():
+		lines[0] += "  [%s] Ping" % label("team_ping", pad)
 	if not pad:
 		var guns := PackedStringArray()
 		for action in ["slot_1", "slot_2", "slot_3", "slot_4", "slot_7", "slot_8", "slot_9"]:

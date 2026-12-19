@@ -72,6 +72,9 @@ var players: Dictionary = {}
 ## v0.1.7: lobby game mode + friendly fire, decided by the host and synced to every client
 ## together with the roster. Mirrored into GameConfig.game_mode / GameConfig.friendly_fire.
 var game_mode: String = GameConfig.MODE_FFA
+# Version 1 clients understand Short, partial bot rosters and Signal Theft.
+const ROUND_PROTOCOL := 1
+var _local_round_settings: Dictionary = {}
 var friendly_fire: bool = false
 ## v0.1.9: Biomech bot difficulty preset ("recruit" / "veteran" / "terminator"), decided by
 ## the host and synced to every client with the roster. Mirrored into GameConfig.bot_difficulty.
@@ -487,14 +490,30 @@ func start_block_reason() -> String:
 		return "A match is already in progress."
 	if players.is_empty():
 		return "Waiting for a player to join."
+	if _needs_round_protocol():
+		for id in players:
+			if id != 1 and players[id].get("round_protocol", 0) != ROUND_PROTOCOL:
+				return "%s needs an update. Use Classic with bots off or set to 5." % get_player_display_name(id)
+	if game_mode == GameConfig.MODE_SIGNAL:
+		if is_public_room or is_dedicated_server or not GameConfig.is_signal_theft():
+			return "Signal Theft requires a private Deadlock Bridge room."
+		if _needs_opposing_team():
+			return "Join opposite teams or enable bots for Signal Theft."
 	if _needs_opposing_team():
 		return "Join opposite teams or enable bots to start Team Deathmatch."
 	return ""
 
 
+func _needs_round_protocol() -> bool:
+	if game_mode == GameConfig.MODE_SIGNAL or GameConfig.is_short_round():
+		return true
+	# Classic survival ignores the competitive bot count.
+	return game_mode != GameConfig.MODE_COOP and GameConfig.bot_count not in [0, GameConfig.MAX_BOTS]
+
+
 func _needs_opposing_team() -> bool:
 	# ArenaSession assigns the first bot to the smaller side on every map.
-	return game_mode == GameConfig.MODE_TDM and not GameConfig.include_bots_in_mp and not _both_teams_present()
+	return game_mode in [GameConfig.MODE_TDM, GameConfig.MODE_SIGNAL] and not GameConfig.include_bots_in_mp and not _both_teams_present()
 
 
 func _both_teams_present() -> bool:
@@ -533,6 +552,11 @@ func return_to_lobby() -> void:
 
 
 func _reopen_lobby() -> void:
+	# Swap the human roster only after a completed round, never a cancelled load.
+	if match_state == MatchState.POST_MATCH and GameConfig.is_signal_theft():
+		for player in players.values():
+			player.team = "biomech" if player.team == "resistance" else "resistance"
+		GameConfig.player_team = get_player_team(1)
 	_load_timer.stop()
 	_waiting_for_arena.clear()
 	_dedicated_recycle_timer.stop()
@@ -584,20 +608,30 @@ func update_local_profile() -> void:
 		_rpc_register_player.rpc_id(1, profile)
 
 
-## Host-only: toggle "Include Biomech AI Bots" and tell every client.
-func set_include_bots(enabled: bool) -> void:
-	if match_state != MatchState.LOBBY:
+## Apply both selectors as one roster update, including between rounds.
+func set_round_settings(preset: String, count: int) -> void:
+	if not is_host() or match_state != MatchState.LOBBY or not _waiting_for_arena.is_empty():
 		return
-	GameConfig.include_bots_in_mp = enabled
-	if is_multiplayer_active() and multiplayer.is_server():
-		_broadcast_roster()
+	if preset not in [GameConfig.ROUND_CLASSIC, GameConfig.ROUND_SHORT]:
+		return
+	if count < 0 or count > GameConfig.MAX_BOTS:
+		return
+	GameConfig.round_preset = preset
+	GameConfig.bot_count = count
+	_broadcast_roster()
+
+
+## Compatibility for existing lobby callers.
+func set_include_bots(enabled: bool) -> void:
+	var count := GameConfig.bot_count if GameConfig.bot_count > 0 else GameConfig.MAX_BOTS
+	set_round_settings(GameConfig.round_preset, count if enabled else 0)
 
 
 ## Select the arena map by registry ID; if hosting in multiplayer, sync live to all clients.
 func set_selected_map(map_id: String) -> void:
 	if match_state != MatchState.LOBBY:
 		return
-	if not MapRegistryScript.is_valid_map(map_id):
+	if GameConfig.is_signal_theft() or not MapRegistryScript.is_valid_map(map_id):
 		return
 	GameConfig.selected_map_id = map_id
 	if is_multiplayer_active() and multiplayer.is_server():
@@ -615,6 +649,8 @@ func set_game_mode(mode_id: String) -> void:
 		return
 	if is_multiplayer_active() and not multiplayer.is_server():
 		return
+	if mode_id == GameConfig.MODE_SIGNAL:
+		GameConfig.selected_map_id = "deadlock_bridge"
 	var previous_mode: String = game_mode
 	GameConfig.game_mode = mode_id
 	game_mode = mode_id
@@ -624,7 +660,7 @@ func set_game_mode(mode_id: String) -> void:
 			friendly_fire = false
 		GameConfig.player_team = GameConfig.TEAM_RESISTANCE
 		_force_all_resistance()
-	elif mode_id == GameConfig.MODE_TDM and previous_mode != mode_id and not _both_teams_present():
+	elif GameConfig.is_tdm() and previous_mode != mode_id and not _both_teams_present():
 		# FFA and Co-op often leave everyone on one side. Keep the first
 		# player's side and alternate in peer order only for an empty team.
 		var ids := players.keys()
@@ -653,7 +689,7 @@ func set_bot_difficulty(diff_id: String) -> void:
 
 ## v0.1.8: true for every game mode ID this build understands ("ffa", "tdm", "coop").
 func is_valid_mode(mode_id: String) -> bool:
-	return mode_id == GameConfig.MODE_FFA or mode_id == GameConfig.MODE_TDM or mode_id == GameConfig.MODE_COOP
+	return mode_id in [GameConfig.MODE_FFA, GameConfig.MODE_TDM, GameConfig.MODE_COOP, GameConfig.MODE_SIGNAL]
 
 
 ## v0.1.7: host-only friendly-fire toggle (Team Deathmatch). Offline it just stores the choice.
@@ -703,7 +739,15 @@ func get_player_team(peer_id: int) -> String:
 func _broadcast_roster() -> void:
 	if not is_multiplayer_active() or not multiplayer.is_server():
 		return
-	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id, game_mode, friendly_fire, bot_difficulty)
+	# Keep the original six arguments and integer peer keys. Older builds ignore
+	# extra profile fields. The lowest ID also works on a server without an avatar.
+	var wire := players.duplicate(true)
+	if not wire.is_empty():
+		wire[wire.keys().min()]["round_rules"] = {
+			"preset": GameConfig.round_preset, "count": GameConfig.bot_count,
+		}
+	_rpc_sync_roster.rpc(wire, GameConfig.include_bots_in_mp, GameConfig.selected_map_id,
+		game_mode, friendly_fire, bot_difficulty)
 	refresh_room_listing()
 
 
@@ -729,7 +773,7 @@ func _rpc_register_player(profile: Dictionary) -> void:
 	if game_mode == GameConfig.MODE_COOP:
 		# v0.1.8 Co-op: every operator fights on the Resistance side.
 		clean["team"] = GameConfig.TEAM_RESISTANCE
-	elif is_new_peer and game_mode == GameConfig.MODE_TDM:
+	elif is_new_peer and GameConfig.is_tdm():
 		# Auto-balance: a peer joining a Team Deathmatch lobby goes to the smaller team.
 		clean["team"] = _pick_balanced_team()
 	elif not is_new_peer:
@@ -775,7 +819,18 @@ func _rpc_sync_roster(
 	if awaiting_roster and not roster.has(multiplayer.get_unique_id()):
 		return
 	players = roster.duplicate(true)
-	GameConfig.include_bots_in_mp = include_bots
+	var rules: Dictionary = {}
+	if not players.is_empty():
+		var carrier: Dictionary = players[players.keys().min()]
+		rules = carrier.get("round_rules", {})
+		carrier.erase("round_rules")
+	if not multiplayer.is_server():
+		if _local_round_settings.is_empty():
+			_local_round_settings = {"preset": GameConfig.round_preset, "count": GameConfig.bot_count}
+		# Legacy hosts only advertise bots on/off and always play Classic.
+		GameConfig.round_preset = GameConfig.ROUND_SHORT if rules.get("preset") == GameConfig.ROUND_SHORT else GameConfig.ROUND_CLASSIC
+		var count := int(rules.get("count", GameConfig.MAX_BOTS))
+		GameConfig.bot_count = clampi(count, 1, GameConfig.MAX_BOTS) if include_bots else 0
 	if MapRegistryScript.is_valid_map(map_id):
 		GameConfig.selected_map_id = map_id
 	else:
@@ -1152,7 +1207,7 @@ func _parse_dedicated_server_args() -> void:
 				i += 1
 			"--mode":
 				var mode_arg: String = value.to_lower()
-				if is_valid_mode(mode_arg):
+				if is_valid_mode(mode_arg) and mode_arg != GameConfig.MODE_SIGNAL:
 					GameConfig.game_mode = mode_arg
 					if mode_arg == GameConfig.MODE_COOP:
 						GameConfig.friendly_fire = false
@@ -1276,6 +1331,10 @@ func _reset_peer() -> void:
 		peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	players.clear()
+	if not _local_round_settings.is_empty():
+		GameConfig.round_preset = _local_round_settings.preset
+		GameConfig.bot_count = _local_round_settings.count
+		_local_round_settings.clear()
 	# Back offline: the lobby settings follow this machine's own menu choices again.
 	game_mode = GameConfig.game_mode
 	friendly_fire = GameConfig.friendly_fire
@@ -1321,6 +1380,7 @@ func _send_room_heartbeat() -> void:
 ## Snapshot of this machine's choices from GameConfig.
 func _build_local_profile() -> Dictionary:
 	return {
+		"round_protocol": ROUND_PROTOCOL,
 		"name": _clean_name(GameConfig.player_name, multiplayer.get_unique_id()),
 		"gender": GameConfig.character_gender,
 		"skin": GameConfig.character_skin,
@@ -1396,6 +1456,8 @@ func _sanitize_profile(profile: Dictionary, peer_id: int) -> Dictionary:
 	if not _is_valid_team(team):
 		team = GameConfig.TEAM_RESISTANCE
 	return {
+		# A peer can advertise only its own compatibility, never the lobby rules.
+		"round_protocol": ROUND_PROTOCOL if is_same(profile.get("round_protocol"), ROUND_PROTOCOL) else 0,
 		"name": _clean_name(str(profile.get("name", "")), peer_id),
 		"gender": gender,
 		"skin": skin,

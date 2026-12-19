@@ -13,7 +13,7 @@ extends Area3D
 
 const PBR = preload("res://scripts/pbr_materials.gd")
 
-enum PickupType { RPG, VEST, AMMO }
+enum PickupType { RPG, VEST, AMMO, ROCKET_ONLY, PLASMA_ONLY }
 
 @export var pickup_type: PickupType = PickupType.AMMO
 @export var respawn_time: float = 20.0
@@ -82,7 +82,10 @@ func _build_visuals() -> void:
 	var mat := StandardMaterial3D.new()
 	var glow_color := Color(0.25, 0.85, 0.45)
 	match pickup_type:
-		PickupType.RPG:
+		PickupType.PLASMA_ONLY:
+			glow_color = Color("b480ff")
+			respawn_time = 60.0
+		PickupType.RPG, PickupType.ROCKET_ONLY:
 			glow_color = Color(1.0, 0.25, 0.18)
 			respawn_time = 60.0
 		PickupType.VEST:
@@ -103,7 +106,11 @@ func _build_visuals() -> void:
 	# visible from every side, even when the silhouette turns edge-on.
 	var shell := _mesh.material_override
 	match pickup_type:
-		PickupType.RPG:
+		PickupType.PLASMA_ONLY:
+			mesh_box.size = Vector3(0.38, 0.7, 0.38)
+			for y in [-0.24, 0.0, 0.24]:
+				_trim(_box(Vector3(0.52, 0.07, 0.52)), Vector3(0, y, 0), shell)
+		PickupType.RPG, PickupType.ROCKET_ONLY:
 			mesh_box.size = Vector3(0.4, 0.62, 0.4)
 			var nose := CylinderMesh.new()
 			nose.radial_segments = 8
@@ -152,7 +159,7 @@ func _trim(mesh: Mesh, offset: Vector3, material: Material) -> void:
 
 
 func _type_key() -> String:
-	return ["rpg", "vest", "ammo"][pickup_type]
+	return ["rpg", "vest", "ammo", "rocket_only", "plasma_only"][pickup_type]
 
 
 func _on_body_entered(body: Node3D) -> void:

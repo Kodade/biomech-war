@@ -26,7 +26,7 @@ Use the [standard Godot 4.7.2 editor](https://github.com/godotengine/godot/relea
 ### Deployment options · development build
 
 - **Practice → Options** hides the timer and target or starts an unguided run from the opposite courtyard. Find the power crate without markers, radar blips or combat. Options shows your latest local time even when the timer is hidden.
-- **Customize → Saved Kits** previews Breach, Overwatch and Warm-up. Apply one or rename and overwrite a slot with the current setup. Starting Primary picks the gun in hand. You still carry all four primaries and the 1911. Lobby clients apply only the opening gun. Hosts keep the lobby’s team assignments when applying team rules.
+- **Customize → Saved Kits** previews Breach, Overwatch and Warm-up. Apply one or rename and overwrite a slot with the current setup, including preset and bot count. Field Trials stay separate. Starting Primary picks the gun in hand. You still carry all four primaries and the 1911. Lobby clients apply only the opening gun. Hosts keep the lobby’s team assignments when applying team rules.
 - **Settings → Controls** lets you change keyboard, mouse and controller bindings, confirm swaps, tune aim and scope speeds, toggle aim or crouch and limit controller cycling to firearms. Esc or Start cancels input capture. Use arrows or the D-pad to move, Enter or A to select and Esc or B to go back.
 - **Settings → Audio & Comfort** lets you sample ambience, feedback and UI sounds separately. Preview reticle color and weight, enlarge HUD prompts or choose a dark flashbang effect with the same duration and obscuration.
 - **Graphics → Bodycam, shadows & performance** adjusts grain, color fringing, vignette and Foundry bath shadows. The experimental offline test compares floor and bridge views with shadows on and off. Choose **Apply recommendation** to accept a change. Results describe those views only.
@@ -50,6 +50,23 @@ Turn on **Show FPS in match** and move through a busy area to compare. Fine-tune
 Try stereo headphones in Bio-Vault. Walk past a server rack, turn around and follow the change in fan noise. On Deadlock Bridge, compare the burning convoy on the roadway with the sound of the river below. The active camera controls the mix, even at reduced render scale.
 
 The game includes the finished audio files. To learn how the nine positional loops and six short cues are made, see [the offline generator](assets/audio/tools/generate_detail.py) and [the arena placements](scripts/arena_soundscape.gd). Dedicated servers skip playback.
+
+## Round presets and Field Trials · development build
+
+Open **Customize** or the host’s **Map & Match Settings**. Select the preset beside Mode and the bot count beside Bot Difficulty. Use left and right on the keyboard or D-pad to reach both selectors.
+
+| Preset | Free-for-All | Team Deathmatch | Co-op |
+| --- | --- | --- | --- |
+| Classic (default) | 25 kills or 10 minutes | 35 kills or 10 minutes | 10 waves |
+| Short | 10 kills or 4 minutes | 15 kills or 4 minutes | 3 waves through the first Enforcer |
+
+Choose 0–5 bots in competitive modes. Solo FFA with zero bots is an unscored warm-up. Solo team play needs one opposing bot. Short results have their own records. Warm-ups, Short and Field Trials leave Classic career totals, best wave and Continue unchanged.
+
+Choose **Field Trials** on the main menu. Use arrows or D-pad to move, Enter or A to select, and Esc or B to go back.
+
+- **Switchyard 12** offers an offline duel against one bot or 2v2 with three bots. Choose a starting end and use your selected round preset. Classic pickups put both power weapons at Dispatch. Split Power moves the RPG-7 to the mail car and the Phase-40 to the service trench.
+- **Co-op Support** starts ten solo waves on your chosen arena. Shoot either end of the Splicer’s green repair cable on wave four. The Arc clamp replaces frag and interrupts attacks or repairs. Choose either trial or both.
+- **Signal Theft** selects Deadlock Bridge. Choose a team and Deploy, or start from a [private lobby](docs/PLAYING_MULTIPLAYER.md#signal-theft). Hold the moving site uncontested to score. Tap T or R3 to mark, or hold and release to send an order. Rebind Team Ping in Controls → Equipment.
 
 ## Controls
 

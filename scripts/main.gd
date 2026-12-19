@@ -42,7 +42,7 @@ const SKIN_INFO := {
 	"Biomech Infiltrator": "Chrome/titanium endoskeleton, battle-damaged synthetic plating, crimson optics + power core.",
 }
 ## v0.1.7: _mode_btn item index -> GameConfig mode ID; _team_btn item index -> team ID.
-const MODE_IDS: Array[String] = ["ffa", "tdm", "coop"]  # v0.1.8: + Co-op Wave Survival
+const MODE_IDS: Array[String] = ["ffa", "tdm", "coop", GameConfig.MODE_SIGNAL]  # v0.1.8: + Co-op Wave Survival
 const COOP_MODE_HINT: String = "All operators defend together vs. 10 escalating Biomech waves"
 const TEAM_IDS: Array[String] = ["resistance", "biomech"]
 ## v0.1.9: _difficulty_btn item index -> GameConfig.DIFF_* ID (order must match add_item calls).
@@ -69,6 +69,9 @@ var _menu_scroll: ScrollContainer
 var _mp_scroll: ScrollContainer
 # v0.1.7 game mode / team widgets
 var _mode_btn: OptionButton
+var _preset_btn: OptionButton
+var _count_btn: OptionButton
+var _rules_label: Label
 var _team_label: Label
 var _team_btn: OptionButton
 var _mode_hint_label: Label  # v0.1.8: Co-op explanation under the Game Mode dropdown
@@ -137,6 +140,7 @@ var _heading_font: Font
 var _mono_font: Font
 
 # v0.1.6 profile / update / settings widgets
+var _trials_btn: Button
 var _practice_btn: Button
 var _practice_options_btn: Button
 var _kits_btn: Button
@@ -167,7 +171,10 @@ var _save_timer: Timer
 
 func _ready() -> void:
 	Deployment.hide()
+	GameConfig.support_trial = GameConfig.SupportTrial.CLASSIC
 	GameConfig.clear_solo_session()
+	if not NetworkManager.is_multiplayer_active():
+		_restore_standard_rules()
 	ProfileManager.deployment_options.unguided = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -297,18 +304,19 @@ func _build_menu() -> void:
 	_career_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_quick_play_btn = _nav_button("QUICK PLAY     /     SECTOR 7", 108, _on_quick_play_pressed)
 	_quick_play_btn.tooltip_text = "Play Sector 7 Ruins with your saved loadout"
-	_quick_customize_btn = _nav_button("CUSTOMIZE", 162, _on_quick_customize_pressed)
-	_quick_mp_btn = _nav_button("MULTIPLAYER", 216, _on_quick_multiplayer_pressed)
-	_settings_btn = _nav_button("SETTINGS", 270, _open_settings)
-	_practice_btn = _nav_button("PRACTICE  /  SECTOR 7", 324, _on_practice_pressed)
+	_quick_customize_btn = _nav_button("CUSTOMIZE", 155, _on_quick_customize_pressed)
+	_quick_mp_btn = _nav_button("MULTIPLAYER", 202, _on_quick_multiplayer_pressed)
+	_settings_btn = _nav_button("SETTINGS", 249, _open_settings)
+	_practice_btn = _nav_button("PRACTICE  /  SECTOR 7", 296, _on_practice_pressed)
 	_apply_heading_font(_practice_btn, 17)
 	_practice_btn.size.x = 230
-	_practice_options_btn = _nav_button("OPTIONS", 324, _open_deployment_panel.bind(true))
+	_practice_options_btn = _nav_button("OPTIONS", 296, _open_deployment_panel.bind(true))
 	_apply_heading_font(_practice_options_btn, 17)
 	_practice_options_btn.position.x = 284
 	_practice_options_btn.size.x = 110
 	_practice_btn.tooltip_text = "Learn the power crate route, then try a four-minute solo Skirmish"
-	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 378, _on_continue_pressed)
+	_continue_btn = _nav_button("CONTINUE LAST DEPLOY", 343, _on_continue_pressed)
+	_trials_btn = _nav_button("FIELD TRIALS", 390, open_field_trials)
 	_subtitle_label = _label_at("", Vector2(46, 462), 39, COLOR_TEXT)
 	_map_summary_label = _label_at("", Vector2(48, 517), 15, Color("bdcddd"))
 	_map_summary_label.size.x = 378
@@ -386,7 +394,7 @@ func _nav_button(title: String, y: float, action: Callable) -> Button:
 	button.text = "    " + title
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.position = Vector2(48, y)
-	button.size = Vector2(346, 48)
+	button.size = Vector2(346, 43)
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_apply_heading_font(button, 20)
 	for state in ["normal", "hover", "focus", "pressed"]:
@@ -477,15 +485,21 @@ func _build_loadout() -> PanelContainer:
 	_selectors.add_child(_map_btn)
 
 	# v0.1.7: Game Mode (host-controlled in a lobby) + Team / Friendly Fire (TDM only).
-	var mode_label := Label.new()
-	mode_label.text = "MODE"
-	_selectors.add_child(mode_label)
-
+	_rules_label = Label.new()
+	_selectors.add_child(_rules_label)
+	var rules := HBoxContainer.new()
+	_selectors.add_child(rules)
 	_mode_btn = OptionButton.new()
-	_mode_btn.add_item("Free-For-All (25 Kills)")
-	_mode_btn.add_item("Team Deathmatch (35 Kills)")
-	_mode_btn.add_item("Co-op Wave Survival (10 Waves)")
-	_selectors.add_child(_mode_btn)
+	_mode_btn.add_item("Free-For-All")
+	_mode_btn.add_item("Team Deathmatch")
+	_mode_btn.add_item("Co-op Survival")
+	_mode_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rules.add_child(_mode_btn)
+	_preset_btn = OptionButton.new()
+	_preset_btn.add_item("Classic")
+	_preset_btn.add_item("Short")
+	_preset_btn.item_selected.connect(_on_round_selected)
+	rules.add_child(_preset_btn)
 
 	_mode_hint_label = Label.new()
 	_mode_hint_label.text = COOP_MODE_HINT
@@ -514,11 +528,19 @@ func _build_loadout() -> PanelContainer:
 	diff_label.text = "BOT DIFFICULTY"
 	_selectors.add_child(diff_label)
 
+	var bots := HBoxContainer.new()
+	_selectors.add_child(bots)
 	_difficulty_btn = OptionButton.new()
+	_difficulty_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_difficulty_btn.add_item("Recruit (Easy)")
 	_difficulty_btn.add_item("Veteran (Standard)")
 	_difficulty_btn.add_item("Terminator (Brutal)")
-	_selectors.add_child(_difficulty_btn)
+	bots.add_child(_difficulty_btn)
+	_count_btn = OptionButton.new()
+	for count in range(GameConfig.MAX_BOTS + 1):
+		_count_btn.add_item("1 bot" if count == 1 else "%d bots" % count)
+	_count_btn.item_selected.connect(_on_round_selected.bind(true))
+	bots.add_child(_count_btn)
 
 	# Persistent sticky footer: always visible regardless of mode or scroll position.
 	var footer_vbox := VBoxContainer.new()
@@ -698,7 +720,7 @@ func _refresh_map_info() -> void:
 	if _deploy_btn != null:
 		var deploy_tag: String = "SOLO"
 		if GameConfig.is_tdm():
-			deploy_tag = "SOLO TDM"
+			deploy_tag = "SIGNAL THEFT" if GameConfig.is_signal_theft() else "SOLO TDM"
 		elif GameConfig.is_coop():
 			deploy_tag = "SOLO CO-OP"
 		_deploy_btn.text = "DEPLOY   /   " + deploy_tag
@@ -716,12 +738,33 @@ func _on_map_selected(index: int) -> void:
 	_save_profile_now()
 
 
-## v0.1.7: Free-For-All / Team Deathmatch (v0.1.8: + Co-op Wave Survival). NetworkManager
-## ignores this on lobby clients. The choice is saved to the profile right away.
+func _on_round_selected(_index: int, changing_count := false) -> void:
+	AudioManager.play_menu_cue()
+	var preset := GameConfig.ROUND_SHORT if _preset_btn.selected == 1 else GameConfig.ROUND_CLASSIC
+	NetworkManager.set_round_settings(preset, _index if changing_count else GameConfig.bot_count)
+	_refresh_lobby()
+
+
+## Field Trials entry. Use the normal Deploy or lobby Start after choosing sides.
+func select_signal_theft() -> void:
+	if _joining() or not NetworkManager.is_host() or Deployment.visible:
+		return
+	NetworkManager.set_game_mode(GameConfig.MODE_SIGNAL)
+	_refresh_lobby()
+	if NetworkManager.is_multiplayer_active():
+		_edit_lobby()
+	else:
+		_show_online(false)
+	_team_btn.grab_focus()
+
+
 func _on_mode_selected(index: int) -> void:
 	if index < 0 or index >= MODE_IDS.size():
 		return
 	AudioManager.play_menu_cue()
+	if MODE_IDS[index] == GameConfig.MODE_SIGNAL:
+		select_signal_theft()
+		return
 	NetworkManager.set_game_mode(MODE_IDS[index])
 	_refresh_map_info()
 	_refresh_lobby()
@@ -786,10 +829,31 @@ func _refresh_mode_widgets() -> void:
 	var tdm: bool = GameConfig.is_tdm()
 	var coop: bool = GameConfig.is_coop()
 
+	# Trial modes are entered through Field Trials. Keep the regular modes available to exit.
+	var theft := GameConfig.is_signal_theft()
+	if theft and _mode_btn.item_count == 3:
+		_mode_btn.add_item("Signal Theft")
+	elif not theft and _mode_btn.item_count > 3:
+		_mode_btn.remove_item(3)
+	_preset_btn.visible = not theft
 	var mode_index: int = maxi(0, MODE_IDS.find(GameConfig.game_mode))
 	if _mode_btn.selected != mode_index:
 		_mode_btn.select(mode_index)
 	_mode_btn.disabled = is_client
+	_preset_btn.disabled = is_client
+	_preset_btn.select(int(GameConfig.round_preset == GameConfig.ROUND_SHORT))
+	_count_btn.visible = not coop
+	_count_btn.disabled = is_client
+	_count_btn.set_item_disabled(0, tdm and not in_lobby)
+	_count_btn.select(GameConfig.competitive_bot_count())
+	if theft:
+		_rules_label.text = "SIGNAL THEFT   /   5 MIN   /   90 POINTS"
+	elif coop:
+		_rules_label.text = "MODE   /   %d WAVES" % GameConfig.wave_limit()
+		_mode_hint_label.text = "Survive through the first Enforcer. Separate short stats." if GameConfig.is_short_round() else COOP_MODE_HINT
+	else:
+		var minutes := int(MatchManager.get_round_duration() / 60)
+		_rules_label.text = "MODE   /   %d MIN   /   %d KILLS" % [minutes, MatchManager.get_kill_limit()]
 
 	var team_index: int = maxi(0, TEAM_IDS.find(GameConfig.player_team))
 	if _team_btn.selected != team_index:
@@ -800,7 +864,9 @@ func _refresh_mode_widgets() -> void:
 	_team_btn.visible = tdm
 	_team_btn.disabled = not tdm
 	if _mode_hint_label != null:
-		_mode_hint_label.visible = coop
+		_mode_hint_label.visible = coop or GameConfig.is_solo_warmup()
+		if GameConfig.is_solo_warmup():
+			_mode_hint_label.text = "Solo warm-up · No opponents or career credit"
 	_team_btn.add_theme_color_override("font_color", GameConfig.get_team_color(GameConfig.player_team))
 
 	_ff_check.visible = tdm
@@ -825,6 +891,50 @@ func _on_loadout_changed() -> void:
 	NetworkManager.update_local_profile()
 
 
+func open_field_trials() -> void:
+	if Deployment.visible or _joining() or not NetworkManager.is_host() or has_node("FieldTrials"):
+		return
+	_trials_btn.grab_focus()
+	var trials := preload("res://scripts/ui/field_trials.gd").new()
+	trials.name = "FieldTrials"
+	trials.switchyard.connect(open_switchyard)
+	trials.support.connect(_start_support_trial)
+	trials.signal_theft.connect(select_signal_theft)
+	add_child(trials)
+
+
+func _start_support_trial(map_id: String, choice: int) -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	if not MapRegistryScript.is_valid_map(map_id) or choice < GameConfig.SupportTrial.SPLICER or choice > GameConfig.SupportTrial.BOTH:
+		return
+	_apply_selections_to_config()
+	GameConfig.begin_support_setup(map_id)
+	_select_map_dropdown_by_id(map_id)
+	launch_support_trial(choice)
+
+
+func open_switchyard() -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	var dialog := preload("res://scripts/ui/switchyard_dialog.gd").new()
+	dialog.launch.connect(_launch_switchyard)
+	add_child(dialog)
+
+
+func _launch_switchyard(teams: bool, split: bool, reverse: bool) -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	_apply_selections_to_config()
+	if not GameConfig.begin_switchyard(teams, split, reverse):
+		return
+	GameConfig.kills = 0
+	GameConfig.deaths = 0
+	AudioManager.play_menu_cue(true)
+	await Deployment.begin("Switchyard 12")
+	get_tree().change_scene_to_file(GameConfig.SWITCHYARD_PATH)
+
+
 ## Practice is offline only. Recheck on activation in case a join just started.
 func _open_deployment_panel(practice: bool) -> void:
 	if Deployment.visible or _joining() or (practice and NetworkManager.is_multiplayer_active()):
@@ -843,6 +953,18 @@ func _on_practice_pressed(unguided := false) -> void:
 	_load_solo_arena(GameConfig.selected_map_id)
 
 
+## Quick Play and Continue keep the last standard mode across a trial.
+func _restore_standard_rules() -> void:
+	if not GameConfig.is_signal_theft():
+		return
+	var saved := ConfigFile.new()
+	saved.load(ProfileManager.PROFILE_PATH)
+	GameConfig.selected_map_id = saved.get_value("operator", "selected_map", MapRegistryScript.DEFAULT_MAP_ID)
+	var mode: String = saved.get_value("operator", "game_mode", GameConfig.MODE_FFA)
+	NetworkManager.set_game_mode(mode if mode in ProfileManager.VALID_MODES else GameConfig.MODE_FFA)
+	NetworkManager.set_local_team(saved.get_value("operator", "player_team", GameConfig.TEAM_RESISTANCE))
+
+
 ## v0.2.3: 1-click Quick Play — deploys immediately into Sector 7 Ruins solo
 ## with the player's saved/default loadout.
 func _on_quick_play_pressed() -> void:
@@ -851,6 +973,7 @@ func _on_quick_play_pressed() -> void:
 	NetworkManager.disconnect_game()
 	_apply_selections_to_config()
 	var default_map: String = MapRegistryScript.DEFAULT_MAP_ID
+	_restore_standard_rules()
 	GameConfig.selected_map_id = default_map
 	_deploy_solo(default_map)
 
@@ -884,7 +1007,9 @@ func _edit_lobby() -> void:
 	_deploy_btn.hide()
 	_back_to_lobby_btn.show()
 	_wire_menu_focus_neighbors()
-	var target := _map_btn if NetworkManager.is_host() else _team_btn
+	var target := _team_btn
+	if NetworkManager.is_host():
+		target = _mode_btn if _map_btn.disabled else _map_btn
 	target.grab_focus()
 
 
@@ -898,6 +1023,17 @@ func _on_quick_customize_pressed() -> void:
 		if _is_control_navigable(ctrl):
 			ctrl.grab_focus()
 			return
+
+
+## Field Trials entry. The caller selects the co-op mode and arena first.
+func launch_support_trial(choice: int) -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active() or not GameConfig.is_coop():
+		return
+	if choice < GameConfig.SupportTrial.SPLICER or choice > GameConfig.SupportTrial.BOTH:
+		return
+	_apply_selections_to_config()
+	GameConfig.support_trial = choice as GameConfig.SupportTrial
+	_load_solo_arena(GameConfig.selected_map_id)
 
 
 func _on_deploy_pressed() -> void:
@@ -918,6 +1054,7 @@ func _on_continue_pressed() -> void:
 		return
 	NetworkManager.disconnect_game()
 	_apply_selections_to_config()
+	_restore_standard_rules()
 	GameConfig.selected_map_id = map_id
 	_deploy_solo(map_id)
 
@@ -959,7 +1096,8 @@ func _deploy_solo(map_id: String) -> void:
 	if Deployment.visible:
 		return
 	_cancel_pending_room_lookup()
-	ProfileManager.last_map_id = map_id
+	if not GameConfig.is_signal_theft() and not GameConfig.is_short_round() and not GameConfig.is_solo_warmup():
+		ProfileManager.last_map_id = map_id
 	_save_profile_now()
 	_load_solo_arena(map_id)
 
@@ -1401,6 +1539,7 @@ func _on_leave_pressed() -> void:
 	var cancelled := _joining()
 	_cancel_pending_room_lookup()
 	NetworkManager.disconnect_game()
+	_restore_standard_rules()
 	_set_status("Join cancelled. Try again when ready." if cancelled else "Left the lobby. You are offline.", STATUS_INFO)
 	_refresh_lobby()
 
@@ -1416,6 +1555,8 @@ func _on_public_room_toggled(pressed: bool) -> void:
 	if not NetworkManager.is_host():
 		return
 	NetworkManager.is_public_room = pressed
+	if GameConfig.is_signal_theft():
+		_refresh_lobby()
 	NetworkManager.refresh_room_listing()
 
 
@@ -1459,6 +1600,7 @@ func _on_connection_failed(reason: String) -> void:
 
 
 func _on_server_disconnected() -> void:
+	_restore_standard_rules()
 	_set_status(NetworkManager.last_disconnect_reason, STATUS_ERROR)
 	NetworkManager.last_disconnect_reason = ""
 	_refresh_lobby()
@@ -1482,6 +1624,7 @@ func _refresh_lobby() -> void:
 	var is_host := in_lobby and NetworkManager.is_host()
 	var setup := not in_lobby and not joining
 	_practice_btn.visible = setup
+	_trials_btn.visible = setup or is_host
 	_practice_options_btn.visible = setup
 	var changed_view := _lobby_box.visible != in_lobby or _setup_box.visible != setup
 	_setup_box.visible = setup
@@ -1510,7 +1653,7 @@ func _refresh_lobby() -> void:
 	_public_room_check.disabled = in_lobby and not is_host
 	_public_room_check.set_pressed_no_signal(NetworkManager.is_public_room)
 	if _map_btn != null:
-		_map_btn.disabled = joining or (in_lobby and not is_host)
+		_map_btn.disabled = GameConfig.is_signal_theft() or joining or (in_lobby and not is_host)
 		_select_map_dropdown_by_id(GameConfig.selected_map_id)
 	_refresh_map_info()
 	_refresh_mode_widgets()
@@ -1526,15 +1669,20 @@ func _refresh_lobby() -> void:
 
 	var count: int = NetworkManager.players.size()
 	var map_name: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
-	var mode_name: String = "FREE-FOR-ALL (25)"
-	if GameConfig.is_tdm():
-		mode_name = "TEAM DEATHMATCH (35)"
-	elif GameConfig.is_coop():
-		mode_name = "CO-OP WAVE SURVIVAL (10 WAVES)"
+	var mode_name := "TDM" if GameConfig.is_tdm() else "FFA"
+	var length := "%d MIN" % (MatchManager.get_round_duration() / 60)
+	var limits := "%s / %d KILLS" % [length, MatchManager.get_kill_limit()]
+	if GameConfig.is_coop():
+		mode_name = "CO-OP"
+		limits = "%d WAVES" % GameConfig.wave_limit()
+	mode_name += " / %s / %s" % [GameConfig.round_preset.to_upper(), limits]
+	if GameConfig.is_signal_theft():
+		mode_name = "SIGNAL THEFT / 5 MIN / 90 POINTS"
 	if GameConfig.is_tdm() and GameConfig.friendly_fire:
-		mode_name += "  -  FRIENDLY FIRE"
-	var bots := GameConfig.include_bots_in_mp or GameConfig.is_coop()
-	var diff_name := GameConfig.get_difficulty_display_name() if bots else "OFF"
+		mode_name += " / FF ON"
+	var diff_name := GameConfig.get_difficulty_display_name()
+	if not GameConfig.is_coop():
+		diff_name = "%d / %s" % [GameConfig.bot_count, diff_name] if GameConfig.include_bots_in_mp else "OFF"
 	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s\nMODE: %s\nBOTS: %s" % [
 		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else "", map_name, mode_name, diff_name]
 
@@ -1590,13 +1738,18 @@ func _wire_menu_focus_neighbors() -> void:
 		return
 
 	var left_rows: Array = []
-	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _practice_btn, _continue_btn]:
+	for button in [_quick_play_btn, _quick_customize_btn, _quick_mp_btn, _settings_btn, _practice_btn, _continue_btn, _trials_btn]:
 		if _is_control_navigable(button):
 			left_rows.append([button, _practice_options_btn] if button == _practice_btn else [button])
 	var right_rows: Array = []
 	for field in [_kits_btn, _gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn, _back_to_lobby_btn]:
 		if _is_control_navigable(field):
-			right_rows.append([field])
+			var row := [field]
+			if field == _mode_btn and _is_control_navigable(_preset_btn):
+				row.append(_preset_btn)
+			if field == _difficulty_btn and _is_control_navigable(_count_btn):
+				row.append(_count_btn)
+			right_rows.append(row)
 	if _setup_box != null and _setup_box.visible:
 		if _is_control_navigable(_callsign_edit):
 			right_rows.append([_callsign_edit])
@@ -1878,6 +2031,11 @@ func _refresh_career() -> void:
 		# v0.1.8: best Co-op Wave Survival wave, once one has been reached.
 		if best_wave > 0:
 			career_text += "  BEST WAVE: %d" % best_wave
+		var short := ProfileManager.short_results
+		if short.played > 0 or short.best_wave > 0:
+			career_text += "\nSHORT   KILLS %d   DEATHS %d   WINS %d   MATCHES %d   BEST WAVE %d" % [
+				short.kills, short.deaths, short.wins, short.played, short.best_wave]
+			_career_label.position.y = 23
 		_career_label.text = career_text
 		_career_label.tooltip_text = career_text
 
@@ -1885,6 +2043,7 @@ func _refresh_career() -> void:
 		var last_map: String = str(stats.get("last_map_id", ""))
 		var has_last: bool = last_map != "" and MapRegistryScript.is_valid_map(last_map)
 		_continue_btn.visible = has_last
+		_trials_btn.position.y = 390 if has_last else 343
 		if has_last:
 			_continue_btn.tooltip_text = "Solo vs bots on %s" % MapRegistryScript.get_display_name(last_map)
 		_wire_menu_focus_neighbors()

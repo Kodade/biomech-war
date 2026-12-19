@@ -55,7 +55,7 @@ func _ready() -> void:
 		caption.text = heading
 		caption.modulate = Color("8cd9ff")
 		grid.add_child(caption)
-	for row in ROWS:
+	for row in ROWS + 1:
 		var caption := Label.new()
 		caption.custom_minimum_size.x = 160
 		names.append(caption)
@@ -133,12 +133,16 @@ func _page(direction: int) -> void:
 
 
 func _action(index: int) -> String:
+	if index >= ROWS * 3:
+		return "team_ping"
 	return settings.ACTIONS.keys()[page * ROWS + floori(index / 3.0)]
 
 
 func _refresh() -> void:
 	title.text = "CONTROLS   /   %d of 4    •    %s" % [page + 1, PAGES[page]]
 	for i in cells.size():
+		cells[i].visible = i < ROWS * 3 or page == 2
+		names[floori(i / 3.0)].visible = cells[i].visible
 		var action := _action(i)
 		names[floori(i / 3.0)].text = settings.ACTIONS[action]
 		var full_name := settings.display(settings.bindings[action][i % 3])
