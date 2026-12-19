@@ -172,6 +172,7 @@ func _network(role: String, port: int) -> void:
 		peer.set_bind_ip("127.0.0.1")
 		check(peer.create_server(port, 3) == OK, "loopback server")
 		root.multiplayer.multiplayer_peer = peer
+		print("PORT ", root.multiplayer.multiplayer_peer.host.get_local_port())
 		nm.update_local_profile()
 		nm.set_include_bots(false)
 		nm.set_game_mode("signal_theft")

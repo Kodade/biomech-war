@@ -73,6 +73,12 @@ Keep these sessions out of career totals and Continue. Restore the previous oper
 
 ---
 
+### Match presets and experimental rules
+
+The host owns the preset, competitive bot count and mode. Keep the six-argument roster RPC. Only the host adds round settings to the outgoing roster. Guest profiles advertise protocol support and cannot supply match settings. Classic accepts older development peers with bots off or all five enabled. Block unsupported starts before loading.
+
+Keep short-round statistics and highest wave separate from Classic. Field Trials never update either record set or Continue. Switchyard uses the selected competitive clock and score limit with fixed one- or three-bot rosters. Support trials use full survival so the wave-four Splicer is reachable. [Signal Theft](PLAYING_MULTIPLAYER.md#signal-theft) uses a separate host clock and objective score. Publish hold and contest times before the result, then swap sides when reopening the lobby.
+
 ## 6. Character & Asset Pipeline
 
 - **Player Rig:** Free rigged male & female humanoid models from **Mixamo** (`.fbx` → Godot `.glb`) with idle, run, crouch, aim, and death animations.

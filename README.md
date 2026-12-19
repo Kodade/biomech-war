@@ -43,6 +43,23 @@ Try stereo headphones in Bio-Vault. Walk past a server rack, turn around and fol
 
 The game includes the finished audio files. To learn how the nine positional loops and six short cues are made, see [the offline generator](assets/audio/tools/generate_detail.py) and [the arena placements](scripts/arena_soundscape.gd). Dedicated servers skip playback.
 
+## Round presets and Field Trials · development build
+
+Open **Customize** or the host’s **Map & Match Settings**. Select the preset beside Mode and the bot count beside Bot Difficulty. Use left and right on the keyboard or D-pad to reach both selectors.
+
+| Preset | Free-for-All | Team Deathmatch | Co-op |
+| --- | --- | --- | --- |
+| Classic (default) | 25 kills or 10 minutes | 35 kills or 10 minutes | 10 waves |
+| Short | 10 kills or 4 minutes | 15 kills or 4 minutes | 3 waves through the first Enforcer |
+
+Choose 0–5 bots in competitive modes. Solo FFA with zero bots is an unscored warm-up. Solo team play needs one opposing bot. Short results have their own records. Warm-ups, Short and Field Trials leave Classic career totals, best wave and Continue unchanged.
+
+Choose **Field Trials** on the main menu. Use arrows or D-pad to move, Enter or A to select, and Esc or B to go back.
+
+- **Switchyard 12** opens a solo duel or 2v2. Choose a starting end. Classic pickups put both power weapons at Dispatch. Split Power moves the RPG-7 to the mail car and the Phase-40 to the service trench.
+- **Co-op Support** starts ten solo waves on your chosen arena. Shoot either end of the Splicer’s green repair cable on wave four. The Arc clamp replaces frag and interrupts attacks or repairs. Choose either trial or both.
+- **Signal Theft** selects Deadlock Bridge. Choose a team and Deploy, or start from a [private lobby](docs/PLAYING_MULTIPLAYER.md#signal-theft). Hold the moving site uncontested to score. Tap T or R3 to mark, or hold and release to send an order.
+
 ## Controls
 
 | Action | Input |

@@ -19,7 +19,8 @@ func _ready() -> void:
 	add_child(center)
 	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_stack = VBoxContainer.new()
-	_stack.custom_minimum_size.x = 720
+	# Seven single-line entries plus Back fit in the 720p design viewport.
+	_stack.custom_minimum_size.x = 780
 	_stack.add_theme_constant_override("separation", 6)
 	center.add_child(_stack)
 	_catalog()
@@ -32,6 +33,7 @@ func _page(title: String, note: String) -> void:
 	_controls.clear()
 	_label(title, 32, Color("e6f2ff"))
 	_label(note, 15, Color("ffc759"))
+	_stack.add_child(HSeparator.new())
 
 
 func _catalog() -> void:
@@ -40,7 +42,7 @@ func _catalog() -> void:
 	_page("FIELD TRIALS", "PRIVATE LOBBY   /   HOST SETTINGS" if online else "EXPERIMENTAL   /   NO CAREER CREDIT")
 	if not online:
 		_trial("Switchyard", "SWITCHYARD 12    /    SOLO", "Duel or 2v2 in a rail yard. Choose your side and try Split Power.", _open_yard)
-		_trial("Support", "SPLICER + ARC CLAMP    /    SOLO CO-OP", "Fight a repair bot, replace frag with an Arc clamp, or try both.", _support_page)
+		_trial("Support", "CO-OP SUPPORT    /    SOLO", "Face the Splicer, replace frag with an Arc clamp, or try both.", _support_page)
 	if online and NetworkManager.is_public_room:
 		_label("Turn off public listing in the lobby to play Signal Theft.", 17, Color("b8d8ff"))
 	else:
@@ -78,7 +80,8 @@ func _trial(id: String, title: String, detail: String, action: Callable) -> void
 	var button := Button.new()
 	button.name = id
 	button.text = title
-	button.custom_minimum_size.y = 42
+	button.custom_minimum_size.y = 40
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.pressed.connect(action)
 	_stack.add_child(button)
 	_controls.append(button)
@@ -87,7 +90,8 @@ func _trial(id: String, title: String, detail: String, action: Callable) -> void
 
 
 func _finish_page() -> void:
-	_trial("Back", "BACK", "", _back)
+	_stack.add_child(HSeparator.new())
+	_trial("Back", "BACK    /    ESC  ·  B", "", _back)
 	for i in _controls.size():
 		var control := _controls[i]
 		control.focus_previous = control.get_path_to(_controls[i - 1])

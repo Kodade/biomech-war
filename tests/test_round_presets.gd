@@ -136,6 +136,7 @@ func _load(path: String) -> void:
 func _online(host: bool, port: int) -> void:
 	if host:
 		_check(network.host_game(port) == OK, "Host listening")
+		print("PORT ", root.multiplayer.multiplayer_peer.host.get_local_port())
 		network.set_game_mode("tdm")
 		network.set_round_settings("short", 2)
 	else:

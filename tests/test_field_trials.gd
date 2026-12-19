@@ -55,6 +55,20 @@ func _run() -> void:
 	await _tap(KEY_ENTER, false)
 	var picker := menu.get_node("FieldTrials")
 	_check(_fits(picker) and root.gui_get_focus_owner().name == "Switchyard", "Catalog fits 720p")
+	# Exercise the complete seven-entry footprint before adding more live modes.
+	picker._page("FIELD TRIALS", "EXPERIMENTAL   /   NO CAREER CREDIT")
+	for i in 7:
+		picker._trial("Trial%d" % i, "TRIAL %d" % i, "Single-line trial description", picker._back)
+	picker._finish_page()
+	await process_frame
+	await process_frame
+	_check(_fits(picker), "Seven trials and Back fit at 720p")
+	picker._catalog()
+	await process_frame
+	await _tap(KEY_UP, false)
+	_check(root.gui_get_focus_owner().name == "Back", "Keyboard wraps to Back")
+	await _tap(JOY_BUTTON_DPAD_DOWN)
+	_check(root.gui_get_focus_owner().name == "Switchyard", "Pad wraps inside catalog")
 	await _tap(JOY_BUTTON_A)
 	_check(root.gui_get_focus_owner().text.contains("DUEL"), "Switchyard dialog")
 	await _tap(JOY_BUTTON_B)
