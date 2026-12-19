@@ -311,19 +311,14 @@ func spawn_bots(bot_spawns: Array) -> void:
 		director.call("setup", bot_spawn_points, patrol_routes, _arena)
 		return
 
-	# In multiplayer, only spawn Biomech AI bots if include_bots_in_mp is enabled.
-	if is_multiplayer():
-		var raw_include: Variant = GameConfig.get("include_bots_in_mp")
-		var include_bots: bool = bool(raw_include) if raw_include != null else false
-		if not include_bots:
-			return
-
+	# All peers take the same prefix so bot IDs and patrol routes agree.
+	var count := mini(GameConfig.competitive_bot_count(), bot_spawns.size())
 	var tdm_active: bool = is_tdm()
 	var tdm_assignments: Array[Dictionary] = []
 	if tdm_active:
-		tdm_assignments = build_tdm_bot_assignments(bot_spawns.size())
+		tdm_assignments = build_tdm_bot_assignments(count)
 
-	for idx: int in range(bot_spawns.size()):
+	for idx: int in range(count):
 		var info: Array = bot_spawns[idx]
 		var bot := BotScene.instantiate()
 		# Deterministic node name & host authority so RPCs match across host and clients.

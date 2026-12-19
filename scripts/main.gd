@@ -69,6 +69,9 @@ var _menu_scroll: ScrollContainer
 var _mp_scroll: ScrollContainer
 # v0.1.7 game mode / team widgets
 var _mode_btn: OptionButton
+var _preset_btn: OptionButton
+var _count_btn: OptionButton
+var _rules_label: Label
 var _team_label: Label
 var _team_btn: OptionButton
 var _mode_hint_label: Label  # v0.1.8: Co-op explanation under the Game Mode dropdown
@@ -464,15 +467,21 @@ func _build_loadout() -> PanelContainer:
 	_selectors.add_child(_map_btn)
 
 	# v0.1.7: Game Mode (host-controlled in a lobby) + Team / Friendly Fire (TDM only).
-	var mode_label := Label.new()
-	mode_label.text = "MODE"
-	_selectors.add_child(mode_label)
-
+	_rules_label = Label.new()
+	_selectors.add_child(_rules_label)
+	var rules := HBoxContainer.new()
+	_selectors.add_child(rules)
 	_mode_btn = OptionButton.new()
-	_mode_btn.add_item("Free-For-All (25 Kills)")
-	_mode_btn.add_item("Team Deathmatch (35 Kills)")
-	_mode_btn.add_item("Co-op Wave Survival (10 Waves)")
-	_selectors.add_child(_mode_btn)
+	_mode_btn.add_item("Free-For-All")
+	_mode_btn.add_item("Team Deathmatch")
+	_mode_btn.add_item("Co-op Survival")
+	_mode_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rules.add_child(_mode_btn)
+	_preset_btn = OptionButton.new()
+	_preset_btn.add_item("Classic")
+	_preset_btn.add_item("Short")
+	_preset_btn.item_selected.connect(_on_round_selected)
+	rules.add_child(_preset_btn)
 
 	_mode_hint_label = Label.new()
 	_mode_hint_label.text = COOP_MODE_HINT
@@ -501,11 +510,19 @@ func _build_loadout() -> PanelContainer:
 	diff_label.text = "BOT DIFFICULTY"
 	_selectors.add_child(diff_label)
 
+	var bots := HBoxContainer.new()
+	_selectors.add_child(bots)
 	_difficulty_btn = OptionButton.new()
+	_difficulty_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_difficulty_btn.add_item("Recruit (Easy)")
 	_difficulty_btn.add_item("Veteran (Standard)")
 	_difficulty_btn.add_item("Terminator (Brutal)")
-	_selectors.add_child(_difficulty_btn)
+	bots.add_child(_difficulty_btn)
+	_count_btn = OptionButton.new()
+	for count in range(GameConfig.MAX_BOTS + 1):
+		_count_btn.add_item("1 bot" if count == 1 else "%d bots" % count)
+	_count_btn.item_selected.connect(_on_round_selected)
+	bots.add_child(_count_btn)
 
 	# Persistent sticky footer: always visible regardless of mode or scroll position.
 	var footer_vbox := VBoxContainer.new()
@@ -703,6 +720,13 @@ func _on_map_selected(index: int) -> void:
 	_save_profile_now()
 
 
+func _on_round_selected(_index: int) -> void:
+	AudioManager.play_menu_cue()
+	var preset := GameConfig.ROUND_SHORT if _preset_btn.selected == 1 else GameConfig.ROUND_CLASSIC
+	NetworkManager.set_round_settings(preset, _count_btn.selected)
+	_refresh_lobby()
+
+
 ## v0.1.7: Free-For-All / Team Deathmatch (v0.1.8: + Co-op Wave Survival). NetworkManager
 ## ignores this on lobby clients. The choice is saved to the profile right away.
 func _on_mode_selected(index: int) -> void:
@@ -777,6 +801,18 @@ func _refresh_mode_widgets() -> void:
 	if _mode_btn.selected != mode_index:
 		_mode_btn.select(mode_index)
 	_mode_btn.disabled = is_client
+	_preset_btn.disabled = is_client
+	_preset_btn.select(int(GameConfig.is_short_round()))
+	_count_btn.visible = not coop
+	_count_btn.disabled = is_client
+	_count_btn.set_item_disabled(0, tdm and not in_lobby)
+	_count_btn.select(GameConfig.competitive_bot_count())
+	if coop:
+		_rules_label.text = "MODE   /   %d WAVES" % GameConfig.wave_limit()
+		_mode_hint_label.text = "Survive through the first Enforcer. Separate short stats." if GameConfig.is_short_round() else COOP_MODE_HINT
+	else:
+		var minutes := int(MatchManager.get_round_duration() / 60)
+		_rules_label.text = "MODE   /   %d MIN   /   %d KILLS" % [minutes, MatchManager.get_kill_limit()]
 
 	var team_index: int = maxi(0, TEAM_IDS.find(GameConfig.player_team))
 	if _team_btn.selected != team_index:
@@ -787,7 +823,9 @@ func _refresh_mode_widgets() -> void:
 	_team_btn.visible = tdm
 	_team_btn.disabled = not tdm
 	if _mode_hint_label != null:
-		_mode_hint_label.visible = coop
+		_mode_hint_label.visible = coop or GameConfig.is_solo_warmup()
+		if GameConfig.is_solo_warmup():
+			_mode_hint_label.text = "Solo warm-up · No opponents or career credit"
 	_team_btn.add_theme_color_override("font_color", GameConfig.get_team_color(GameConfig.player_team))
 
 	_ff_check.visible = tdm
@@ -938,7 +976,8 @@ func _deploy_solo(map_id: String) -> void:
 	if Deployment.visible:
 		return
 	_cancel_pending_room_lookup()
-	ProfileManager.last_map_id = map_id
+	if not GameConfig.is_short_round() and not GameConfig.is_solo_warmup():
+		ProfileManager.last_map_id = map_id
 	_save_profile_now()
 	_load_solo_arena(map_id)
 
@@ -1504,15 +1543,18 @@ func _refresh_lobby() -> void:
 
 	var count: int = NetworkManager.players.size()
 	var map_name: String = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
-	var mode_name: String = "FREE-FOR-ALL (25)"
-	if GameConfig.is_tdm():
-		mode_name = "TEAM DEATHMATCH (35)"
-	elif GameConfig.is_coop():
-		mode_name = "CO-OP WAVE SURVIVAL (10 WAVES)"
+	var mode_name := "TDM" if GameConfig.is_tdm() else "FFA"
+	var length := "%d MIN" % (MatchManager.get_round_duration() / 60)
+	var limits := "%s / %d KILLS" % [length, MatchManager.get_kill_limit()]
+	if GameConfig.is_coop():
+		mode_name = "CO-OP"
+		limits = "%d WAVES" % GameConfig.wave_limit()
+	mode_name += " / %s / %s" % [GameConfig.round_preset.to_upper(), limits]
 	if GameConfig.is_tdm() and GameConfig.friendly_fire:
-		mode_name += "  -  FRIENDLY FIRE"
-	var bots := GameConfig.include_bots_in_mp or GameConfig.is_coop()
-	var diff_name := GameConfig.get_difficulty_display_name() if bots else "OFF"
+		mode_name += " / FF ON"
+	var diff_name := GameConfig.get_difficulty_display_name()
+	if not GameConfig.is_coop():
+		diff_name = "%d / %s" % [GameConfig.bot_count, diff_name] if GameConfig.include_bots_in_mp else "OFF"
 	_lobby_header.text = "LOBBY ROSTER  (%d / %d)%s\nMAP: %s\nMODE: %s\nBOTS: %s" % [
 		count, NetworkManager.MAX_PLAYERS, "  -  YOU ARE HOST" if is_host else "", map_name, mode_name, diff_name]
 
@@ -1574,7 +1616,12 @@ func _wire_menu_focus_neighbors() -> void:
 	var right_rows: Array = []
 	for field in [_gender_btn, _skin_btn, _primary_btn, _map_btn, _mode_btn, _team_btn, _ff_check, _difficulty_btn, _deploy_btn, _back_to_lobby_btn]:
 		if _is_control_navigable(field):
-			right_rows.append([field])
+			var row := [field]
+			if field == _mode_btn and _is_control_navigable(_preset_btn):
+				row.append(_preset_btn)
+			if field == _difficulty_btn and _is_control_navigable(_count_btn):
+				row.append(_count_btn)
+			right_rows.append(row)
 	if _setup_box != null and _setup_box.visible:
 		if _is_control_navigable(_callsign_edit):
 			right_rows.append([_callsign_edit])
@@ -1856,6 +1903,11 @@ func _refresh_career() -> void:
 		# v0.1.8: best Co-op Wave Survival wave, once one has been reached.
 		if best_wave > 0:
 			career_text += "  BEST WAVE: %d" % best_wave
+		var short := ProfileManager.short_results
+		if short.played > 0 or short.best_wave > 0:
+			career_text += "\nSHORT   KILLS %d   DEATHS %d   WINS %d   MATCHES %d   BEST WAVE %d" % [
+				short.kills, short.deaths, short.wins, short.played, short.best_wave]
+			_career_label.position.y = 23
 		_career_label.text = career_text
 		_career_label.tooltip_text = career_text
 

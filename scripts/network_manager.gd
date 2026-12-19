@@ -72,6 +72,7 @@ var players: Dictionary = {}
 ## v0.1.7: lobby game mode + friendly fire, decided by the host and synced to every client
 ## together with the roster. Mirrored into GameConfig.game_mode / GameConfig.friendly_fire.
 var game_mode: String = GameConfig.MODE_FFA
+var _local_round_settings: Dictionary = {}
 var friendly_fire: bool = false
 ## v0.1.9: Biomech bot difficulty preset ("recruit" / "veteran" / "terminator"), decided by
 ## the host and synced to every client with the roster. Mirrored into GameConfig.bot_difficulty.
@@ -584,13 +585,23 @@ func update_local_profile() -> void:
 		_rpc_register_player.rpc_id(1, profile)
 
 
-## Host-only: toggle "Include Biomech AI Bots" and tell every client.
-func set_include_bots(enabled: bool) -> void:
-	if match_state != MatchState.LOBBY:
+## Apply both selectors as one roster update, including between rounds.
+func set_round_settings(preset: String, count: int) -> void:
+	if not is_host() or match_state != MatchState.LOBBY or not _waiting_for_arena.is_empty():
 		return
-	GameConfig.include_bots_in_mp = enabled
-	if is_multiplayer_active() and multiplayer.is_server():
-		_broadcast_roster()
+	if preset not in [GameConfig.ROUND_CLASSIC, GameConfig.ROUND_SHORT]:
+		return
+	if count < 0 or count > GameConfig.MAX_BOTS:
+		return
+	GameConfig.round_preset = preset
+	GameConfig.bot_count = count
+	_broadcast_roster()
+
+
+## Compatibility for existing lobby callers.
+func set_include_bots(enabled: bool) -> void:
+	var count := GameConfig.bot_count if GameConfig.bot_count > 0 else GameConfig.MAX_BOTS
+	set_round_settings(GameConfig.round_preset, count if enabled else 0)
 
 
 ## Select the arena map by registry ID; if hosting in multiplayer, sync live to all clients.
@@ -703,7 +714,8 @@ func get_player_team(peer_id: int) -> String:
 func _broadcast_roster() -> void:
 	if not is_multiplayer_active() or not multiplayer.is_server():
 		return
-	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id, game_mode, friendly_fire, bot_difficulty)
+	_rpc_sync_roster.rpc(players, GameConfig.include_bots_in_mp, GameConfig.selected_map_id,
+		game_mode, friendly_fire, bot_difficulty, GameConfig.round_preset, GameConfig.bot_count)
 	refresh_room_listing()
 
 
@@ -767,7 +779,9 @@ func _rpc_sync_roster(
 	map_id: String = "sector7_ruins",
 	mode_id: String = "ffa",
 	ff_enabled: bool = false,
-	diff_id: String = "veteran"
+	diff_id: String = "veteran",
+	preset: String = "classic",
+	count: int = 5
 ) -> void:
 	if not _sent_by_server():
 		return
@@ -775,7 +789,10 @@ func _rpc_sync_roster(
 	if awaiting_roster and not roster.has(multiplayer.get_unique_id()):
 		return
 	players = roster.duplicate(true)
-	GameConfig.include_bots_in_mp = include_bots
+	if not multiplayer.is_server() and _local_round_settings.is_empty():
+		_local_round_settings = {"preset": GameConfig.round_preset, "count": GameConfig.bot_count}
+	GameConfig.round_preset = GameConfig.ROUND_SHORT if preset == GameConfig.ROUND_SHORT else GameConfig.ROUND_CLASSIC
+	GameConfig.bot_count = clampi(count, 1, GameConfig.MAX_BOTS) if include_bots else 0
 	if MapRegistryScript.is_valid_map(map_id):
 		GameConfig.selected_map_id = map_id
 	else:
@@ -1276,6 +1293,10 @@ func _reset_peer() -> void:
 		peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	players.clear()
+	if not _local_round_settings.is_empty():
+		GameConfig.round_preset = _local_round_settings.preset
+		GameConfig.bot_count = _local_round_settings.count
+		_local_round_settings.clear()
 	# Back offline: the lobby settings follow this machine's own menu choices again.
 	game_mode = GameConfig.game_mode
 	friendly_fire = GameConfig.friendly_fire

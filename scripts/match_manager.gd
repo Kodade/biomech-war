@@ -1,14 +1,14 @@
 extends Node
 ## Global Arena Match Loop Manager (Autoload: MatchManager).
-## Tracks the 10-minute match timer, first-to-25 kills win condition,
+## Tracks the selected round clock, score limit,
 ## and live scoreboard across player and Biomech AI combatants.
 ##
 ## v0.1.7: Team Deathmatch. When GameConfig.is_tdm() each combatant carries a team
 ## ("resistance" / "biomech"), kills on the other team add to `team_scores`, and the first
-## team to TDM_KILL_LIMIT wins. Team kills (friendly fire) never score for anyone.
+## team to reach the selected limit wins. Team kills (friendly fire) never score for anyone.
 ##
 ## v0.1.8: Co-op Wave Survival. When GameConfig.is_coop() every human fights on the
-## Resistance side against 10 Biomech waves. This manager only stores + syncs the wave state
+## Resistance side against Biomech waves. This manager only stores + syncs the wave state
 ## (wave number, enemies left, intermission countdown, shared squad lives); the waves
 ## themselves are spawned and judged by WaveDirector, which calls sync_wave_state(),
 ## broadcast_wave_banner(), consume_squad_life() and end_coop_match() on the host.
@@ -22,6 +22,7 @@ extends Node
 
 const SKIRMISH_DURATION: float = 240.0
 const SKIRMISH_KILL_LIMIT: int = 10
+const SHORT_TDM_KILL_LIMIT := 15
 const MATCH_DURATION: float = 600.0  # 10 minutes
 const KILL_LIMIT: int = 25      # Free-For-All: first operator to 25 kills
 const TDM_KILL_LIMIT: int = 35  # Team Deathmatch: first team to 35 kills
@@ -103,17 +104,18 @@ func get_local_player_team() -> String:
 	return GameConfig.player_team
 
 
+## Competitive countdown in seconds. Co-op and Practice use their own clocks.
+func get_round_duration() -> float:
+	return SKIRMISH_DURATION if GameConfig.is_skirmish() or GameConfig.is_short_round() else MATCH_DURATION
+
+
 func start_match() -> void:
 	# Ensure scene tree is not stuck paused from a previous match or pause menu
 	if get_tree() != null:
 		get_tree().paused = false
 
 	# Co-op counts upward. Practice owns its own training clock.
-	time_left = MATCH_DURATION
-	if GameConfig.is_coop() or GameConfig.is_practice():
-		time_left = 0.0
-	elif GameConfig.is_skirmish():
-		time_left = SKIRMISH_DURATION
+	time_left = 0.0 if GameConfig.is_coop() or GameConfig.is_practice() else get_round_duration()
 	_scores.clear()
 	team_scores = { GameConfig.TEAM_RESISTANCE: 0, GameConfig.TEAM_BIOMECH: 0 }
 	_winner_name = ""
@@ -377,8 +379,8 @@ func get_team_score(team_id: String) -> int:
 
 ## Kills needed to win a scored round.
 func get_kill_limit() -> int:
-	if GameConfig.is_skirmish():
-		return SKIRMISH_KILL_LIMIT
+	if GameConfig.is_skirmish() or GameConfig.is_short_round():
+		return SHORT_TDM_KILL_LIMIT if GameConfig.is_tdm() else SKIRMISH_KILL_LIMIT
 	return TDM_KILL_LIMIT if GameConfig.is_tdm() else KILL_LIMIT
 
 
@@ -498,9 +500,9 @@ func _apply_kill_record(
 	if GameConfig.is_coop() or GameConfig.is_practice():
 		return
 
-	# TDM victory: first team to TDM_KILL_LIMIT.
+	# TDM victory: first team to the selected limit.
 	if tdm:
-		if scores_team_point and int(team_scores[killer_team]) >= TDM_KILL_LIMIT:
+		if scores_team_point and int(team_scores[killer_team]) >= get_kill_limit():
 			_declare_winner(GameConfig.get_team_display_name(killer_team), "")
 		return
 

@@ -1,7 +1,7 @@
 extends Node
 ## Co-op Wave Survival Director (v0.1.8) for BioMech War.
 ##
-## Drives 10 escalating waves of Biomech units across any arena map:
+## Drives up to 10 escalating waves of Biomech units across any arena map:
 ##   - T-800 ("standard"), T-850 ENFORCER ("enforcer"), and T-900 JUGGERNAUT BOSS ("juggernaut")
 ##   - Caps simultaneous active bots at MAX_ACTIVE_BOTS (8), feeding from a spawn queue as bots fall
 ##   - Runs 5-9s resupply intermissions between waves (heals living players, grants +1 squad life)
@@ -269,14 +269,14 @@ static func get_wave_summary(wave_num: int) -> Dictionary:
 		"total": int(counts["standard"]) + int(counts["enforcer"]) + int(counts["juggernaut"]),
 		"new_tier": String(plan.get("new", "")),
 		"is_boss": int(counts["juggernaut"]) > 0,
-		"is_final": wave_num >= MAX_WAVES,
+		"is_final": wave_num >= GameConfig.wave_limit(),
 		"text": "  ·  ".join(parts),
 	}
 
 
 ## Summary of the wave that comes next (empty once the final wave has started).
 func get_upcoming_wave_summary() -> Dictionary:
-	if _current_wave >= MAX_WAVES:
+	if _current_wave >= GameConfig.wave_limit():
 		return {}
 	return get_wave_summary(_current_wave + 1)
 
@@ -326,16 +326,16 @@ func _start_wave(wave_num: int) -> void:
 	_record_coop_wave(_current_wave)
 
 	var title: String = String(summary["title"])
-	if wave_num == MAX_WAVES:
+	if summary["is_final"]:
 		_broadcast_banner("FINAL WAVE %d — %s" % [wave_num, title], String(summary["text"]))
 	elif bool(summary["is_boss"]):
 		_broadcast_banner("BOSS WAVE %d — %s" % [wave_num, title], String(summary["text"]))
 	elif String(summary["new_tier"]) != "":
-		_broadcast_banner("WAVE %d / %d — %s" % [wave_num, MAX_WAVES, title],
+		_broadcast_banner("WAVE %d / %d — %s" % [wave_num, GameConfig.wave_limit(), title],
 			"NEW THREAT: %s  |  %d HOSTILES" % [TIER_LABELS.get(summary["new_tier"], "?"), _total_in_wave])
 	else:
 		var pace_tag: String = "BREATHER" if summary["pace"] == "breather" else "HIGH PRESSURE"
-		_broadcast_banner("WAVE %d / %d — %s" % [wave_num, MAX_WAVES, title],
+		_broadcast_banner("WAVE %d / %d — %s" % [wave_num, GameConfig.wave_limit(), title],
 			"%s  |  %d HOSTILES INBOUND" % [pace_tag, _total_in_wave])
 
 	# Spawn an initial batch immediately so action starts right away, then feed remaining via timer.
@@ -607,14 +607,14 @@ func _on_wave_cleared() -> void:
 
 	_spawn_timer.stop()
 
-	if _current_wave >= MAX_WAVES:
+	if _current_wave >= GameConfig.wave_limit():
 		_finished = true
-		_sync_wave_state(MAX_WAVES, 0, _total_in_wave, 0.0)
-		_record_coop_wave(MAX_WAVES)
-		_broadcast_banner("RESISTANCE SURVIVED", "ALL 10 BIOMECH WAVES REPELLED")
+		_sync_wave_state(_current_wave, 0, _total_in_wave, 0.0)
+		_record_coop_wave(_current_wave)
+		_broadcast_banner("RESISTANCE SURVIVED", "ALL %d BIOMECH WAVES REPELLED" % _current_wave)
 		var mm: Node = get_node_or_null("/root/MatchManager")
 		if mm != null and mm.has_method("end_coop_match"):
-			mm.call("end_coop_match", true, MAX_WAVES)
+			mm.call("end_coop_match", true, _current_wave)
 		return
 
 	# Resupply living players and grant +1 Squad Life between waves.

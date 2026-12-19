@@ -19,7 +19,19 @@ var selected_map_id: String = "sector7_ruins" # Arena map ID from scripts/map_re
 
 # Milestone 5 multiplayer lobby settings (used by NetworkManager + main menu).
 var player_name: String = "OPERATOR"          # Callsign shown in the lobby roster / scoreboard
-var include_bots_in_mp: bool = true           # Host choice: fill multiplayer matches with Biomech AI bots
+# Session choices. A remote host temporarily overrides these until disconnect.
+const ROUND_CLASSIC := "classic"
+const ROUND_SHORT := "short"
+const MAX_BOTS := 5
+var round_preset := ROUND_CLASSIC
+var bot_count := MAX_BOTS
+# Compatibility for existing server scripts and the multiplayer toggle.
+var include_bots_in_mp: bool:
+	get:
+		return bot_count > 0
+	set(enabled):
+		if enabled != (bot_count > 0):
+			bot_count = MAX_BOTS if enabled else 0
 
 # Milestone 6 internet room codes (used by NetworkManager + RoomCodeClient + main menu).
 var room_server_url: String = "https://biomechwar.kodade.com"  # Default public room-code server URL
@@ -87,6 +99,27 @@ var camera_shake_scale: float = 1.0           # 0.0 (off) .. 1.0 (full camera mo
 enum SoloSession { NONE, PRACTICE, SKIRMISH }
 var _solo_session := SoloSession.NONE
 var _previous_operator: Dictionary = {}
+
+
+func is_short_round() -> bool:
+	return round_preset == ROUND_SHORT and not is_practice() and not is_skirmish()
+
+
+func wave_limit() -> int:
+	return 3 if is_short_round() else 10
+
+
+func competitive_bot_count() -> int:
+	if is_skirmish():
+		return MAX_BOTS
+	# A host may wait for a human opponent. Solo TDM needs an opposing bot.
+	var minimum := 1 if is_tdm() and not NetworkManager.is_multiplayer_active() else 0
+	return clampi(bot_count, minimum, MAX_BOTS)
+
+
+## Empty solo FFA is useful for learning routes, but has no opponent to beat.
+func is_solo_warmup() -> bool:
+	return game_mode == MODE_FFA and not NetworkManager.is_multiplayer_active() and competitive_bot_count() == 0
 
 
 func operator_for_profile() -> Dictionary:

@@ -60,7 +60,6 @@ const SCOPE_FRAME_COLOR: Color = Color(0.01, 0.015, 0.02, 0.97)
 const SCOPE_RETICLE_COLOR: Color = Color(0.02, 0.03, 0.04, 0.95)
 const SCOPE_ACCENT_COLOR: Color = Color(0.35, 0.9, 1.0, 0.85)
 const WAVE_BANNER_DURATION: float = 3.2
-const COOP_MAX_WAVES: int = 10
 
 var _font_display: Font = null
 var _font_mono: Font = null
@@ -637,7 +636,7 @@ func _on_hud_match_ended(_winner_name: String, player_won: bool) -> void:
 	if profile_mgr == null:
 		return
 	if _is_coop() and profile_mgr.has_method("record_coop_wave"):
-		var wave_to_record: int = COOP_MAX_WAVES if player_won else maxi(1, _coop_wave_num)
+		var wave_to_record: int = GameConfig.wave_limit() if player_won else maxi(1, _coop_wave_num)
 		profile_mgr.call("record_coop_wave", wave_to_record)
 	if not profile_mgr.has_method("record_match_result"):
 		return
@@ -1601,7 +1600,7 @@ func _build_match_bar() -> void:
 	var coop_active: bool = _is_coop()
 
 	# Classic FFA top-center Match Bar (timer + personal kill limit progress + solo AI pill)
-	var show_solo_diff: bool = not _is_multiplayer() or bool(GameConfig.get("include_bots_in_mp"))
+	var show_solo_diff: bool = GameConfig.competitive_bot_count() > 0
 	_ffa_match_bar = PanelContainer.new()
 	_ffa_match_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	var half_width := 192 if show_solo_diff else 165
@@ -1781,7 +1780,7 @@ func _build_coop_wave_hud(coop_active: bool) -> void:
 	coop_vbox.add_child(coop_row)
 
 	_coop_wave_label = Label.new()
-	_coop_wave_label.text = "WAVE 1 / %d" % COOP_MAX_WAVES
+	_coop_wave_label.text = "WAVE 1 / %d" % GameConfig.wave_limit()
 	_apply_display_font(_coop_wave_label)
 	_coop_wave_label.add_theme_font_size_override("font_size", 17)
 	_coop_wave_label.add_theme_color_override("font_color", BRAND_BLUE)
@@ -1862,7 +1861,7 @@ func _build_coop_wave_hud(coop_active: bool) -> void:
 	_wave_banner_panel.add_child(banner_vbox)
 
 	_wave_banner_title = Label.new()
-	_wave_banner_title.text = "WAVE 1 / 10"
+	_wave_banner_title.text = "WAVE 1 / %d" % GameConfig.wave_limit()
 	_wave_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_display_font(_wave_banner_title)
 	_wave_banner_title.add_theme_font_size_override("font_size", 28)
@@ -1898,8 +1897,8 @@ func _on_wave_changed(
 	_coop_wave_bar.visible = _is_coop()
 	if _coop_wave_label != null:
 		var shown_wave: int = maxi(1, wave_num)
-		_coop_wave_label.text = "WAVE %d / %d" % [shown_wave, COOP_MAX_WAVES]
-		var is_boss_wave: bool = shown_wave == 5 or shown_wave == COOP_MAX_WAVES
+		_coop_wave_label.text = "WAVE %d / %d" % [shown_wave, GameConfig.wave_limit()]
+		var is_boss_wave: bool = shown_wave == 5 or shown_wave == MatchManager.COOP_MAX_WAVES
 		_coop_wave_label.add_theme_color_override("font_color", BRAND_CRIMSON if is_boss_wave else BRAND_BLUE)
 	if _coop_hostiles_label != null:
 		if _coop_intermission_left > 0.05:
@@ -1928,7 +1927,7 @@ func _update_coop_wave_hint() -> void:
 		_coop_hint_label.visible = false
 		_coop_wave_bar.offset_bottom = 58
 		return
-	var next_wave: int = mini(COOP_MAX_WAVES, _coop_wave_num + 1)
+	var next_wave: int = mini(GameConfig.wave_limit(), _coop_wave_num + 1)
 	var hint: String = _fetch_upcoming_wave_hint(next_wave)
 	_coop_wave_hint_text = hint
 	if hint != "":
@@ -2278,6 +2277,8 @@ func _build_pause_menu() -> void:
 
 	var subtitle := Label.new()
 	subtitle.text = MapRegistryScript.get_display_name(GameConfig.selected_map_id).to_upper()
+	if GameConfig.is_short_round():
+		subtitle.text += "  /  SHORT"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_apply_mono_font(subtitle)
 	subtitle.add_theme_font_size_override("font_size", 12)
@@ -2752,18 +2753,18 @@ func show_end_of_match(winner_name: String, player_won: bool, scoreboard: Array[
 		_scoreboard_panel.visible = false
 
 	if _is_coop():
-		var reached_wave: int = COOP_MAX_WAVES if player_won else maxi(1, _coop_wave_num)
+		var reached_wave: int = GameConfig.wave_limit() if player_won else maxi(1, _coop_wave_num)
 		var pm: Node = get_node_or_null("/root/ProfileManager")
 		if pm != null and pm.has_method("record_coop_wave"):
 			pm.call("record_coop_wave", reached_wave)
 		if player_won:
-			_end_title_label.text = "RESISTANCE SURVIVED (WAVE 10)"
+			_end_title_label.text = "RESISTANCE SURVIVED (WAVE %d)" % reached_wave
 			_end_title_label.add_theme_color_override("font_color", TEAM_BLUE)
-			_end_winner_label.text = "ALL 10 BIOMECH WAVES REPELLED"
+			_end_winner_label.text = "ALL %d BIOMECH WAVES REPELLED" % reached_wave
 		else:
 			_end_title_label.text = "OVERRUN ON WAVE %d" % reached_wave
 			_end_title_label.add_theme_color_override("font_color", BRAND_CRIMSON)
-			_end_winner_label.text = "SQUAD ELIMINATED — WAVE %d / %d" % [reached_wave, COOP_MAX_WAVES]
+			_end_winner_label.text = "SQUAD ELIMINATED — WAVE %d / %d" % [reached_wave, GameConfig.wave_limit()]
 	elif _is_tdm():
 		var res_score: int = _get_team_score("resistance", scoreboard)
 		var bio_score: int = _get_team_score("biomech", scoreboard)
