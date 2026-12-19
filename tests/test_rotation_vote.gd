@@ -18,6 +18,7 @@ func _run() -> void:
 	manager = root.get_node("MatchManager")
 	profile = root.get_node("ProfileManager")
 	series = network.rotation
+	profile.comfort.large_text = true
 	config.include_bots_in_mp = false
 	change_scene_to_file("res://scenes/main.tscn")
 	await scene_changed
@@ -55,7 +56,17 @@ func _run() -> void:
 		_check(current_scene._mp_scroll.get_global_rect().encloses(editor.save.get_global_rect()), "save clipped")
 		editor.save.pressed.emit()
 		_check(profile.load_rotation() == ORDER, "save failed")
-		network.set_selected_map(ORDER[1])
+		var options = profile.deployment_options
+		options.kits[0].merge(options.current_setup(), true)
+		options.kits[0].selected_map = ORDER[1]
+		options.kits[0].starting_primary = "M24"
+		current_scene._open_deployment_panel(false)
+		var panel = current_scene.get_child(-1)
+		await process_frame
+		_check(panel._rows[1][0].text.contains("Keep rotation arena"), "host sees kit restriction")
+		panel._rows[1][0].pressed.emit()
+		await process_frame
+		_check(config.selected_map_id == ORDER[0] and config.starting_primary == "M24", "saved kit honors rotation lock")
 		current_scene._select_map_dropdown_by_id(ORDER[1])
 		current_scene._apply_selections_to_config()
 		_check(config.selected_map_id == ORDER[0], "kit and selector cannot override rotation")

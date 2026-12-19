@@ -6,7 +6,7 @@
 
 **In development.** Groups can return to the same lobby and change maps between rounds. The [v0.5.0 release gate](#release-plan-through-v050) still requires two consecutive matches across households with two friends using identical callsigns. Check scores and lobby membership after each match. Solo tests cannot satisfy that gate.
 
-**Also in development** are Sector 7 Practice, round presets and Field Trials. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
+**Also in development** are Sector 7 Practice, local kits, controls, comfort, graphics tuning, round presets and Field Trials. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
 
 ### Short term · next 1–2 iterations
 
@@ -14,24 +14,29 @@
 
 Choose **Practice / Sector 7** while offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. The route aims for about 90 seconds and has no match timeout. Retry, return to the menu or launch **Skirmish** from the finish. Skirmish uses the selected bot difficulty for solo Sector 7 FFA, up to four minutes or ten kills. Practice uses Recruit. Neither run changes career totals or Continue. Return to the menu to recover the previous setup.
 
-Quick Play still goes straight to Sector 7. Deploy still uses the selected arena and rules. See the [session design](DESIGN.md#sector-7-first-deployment).
+Quick Play still goes straight to Sector 7. Deploy still uses the selected arena and rules. Practice Options can hide timing or start an unguided run from the south courtyard. Check the latest crate time there. See the [session design](DESIGN.md#sector-7-first-deployment).
 
 **First playtest.** Give five newcomers fresh profiles. Observe who repeats the route under fire and who chooses a second round without prompting. Then remove guidance and change the spawn. Expand practice only if at least four reach the elevated crate within 60 seconds and can name another approach.
+
+#### Local setup and presentation · in development
+
+- Customize has three editable local kits with live binding previews. Settings adds rebinding, aim and scope tuning, toggle options, last firearm, optional firearm cycling, reticle and text choices, dark flash and three mixer previews.
+- The experimental Foundry test compares floor and bridge frame intervals with bath shadows on and off. Players can accept a recommendation. Check the independent bodycam effects, glove and sight details and new pickup silhouettes in rendered play.
 
 #### Round presets · in development
 
 Classic keeps 10 minutes and 25 FFA or 35 team kills. Short uses four minutes and 10 or 15 kills. Choose 0–5 competitive bots where teams permit. Short survival ends at the first Enforcer. Check that sampler results stay separate from full survival after a rematch.
 
-#### Follow-up proposals, in order
+#### Follow-up proposals
 
-1. **Refine the lesson.** Test an option to hide the elapsed time and target. Expand to other maps only after the Sector 7 route passes its playtest. On Foundry 09, compare exposure with and without smoke. In Bio-Vault, follow a captioned pump or transformer cue, flash the iris and clear it with the M870. On Deadlock Bridge, mark a truck and race a previous deck time via the lower armor route.
-2. **Save three local setups in Customize.** Start with Breach (Bio-Vault, M870), Overwatch (Deadlock, M24) and Warm-up (Sector 7, AR-15, Recruit). Allow renaming and overwriting. Preview rules, difficulty, round length, opening gun and grenade bindings. Starting Primary only selects the gun in hand. Keep all four primaries and the 1911 available. In lobbies the host controls rules and map, and character choices stay cosmetic.
-3. **Adapt controls and feedback.** Offer keyboard and pad rebinding with conflict prompts, separate aim and scope sensitivity, hold or toggle aim and crouch, a last-firearm button and optional firearm-only bumper cycling. Preserve default cycling and D-pad throws. Add reticle preview, text sizing, a dark flash effect with equal obscuration and duration, and separate ambience, feedback and UI levels with sample sounds.
-4. **Measure Foundry first.** Compare bath lights with and without local shadows from the floor and bridge. Check silhouettes and bath edges before offering a separate setting. Try independent grain, color fringing and vignette controls while keeping sights, smoke, enemy cues and HUD readable. Prioritize gloves, sight wear and distinct pickup silhouettes. Let players accept a graphics test recommendation. Measure cold and repeat deployments and frame intervals during first fire, switches and explosions. Try warming the selected kit during loading.
+1. **Refine the lesson.** Expand to other maps only after the Sector 7 route passes its playtest. On Foundry 09, compare exposure with and without smoke. In Bio-Vault, follow a captioned pump or transformer cue, flash the iris and clear it with the M870. On Deadlock Bridge, mark a truck and race a previous deck time via the lower armor route.
+2. Measure cold and repeat deployments and frame intervals during first fire, switches and explosions. Evaluate warming the selected kit during loading.
 
 **Gates.** At least four of five newcomers should find Practice unaided, switch firearms and restore a saved setup. Repeat on a physical controller at 720p. Target repeat solo deployment under three seconds. On a physical M2 Mac and an integrated Radeon, aim for 60 FPS with 95% of frame intervals under 20 ms across ten minutes including smoke and an eight-bot wave.
 
-### Field Trials · in development and proposed follow-ups
+### Medium term · Field Trials and proposed follow-ups
+
+These playable prototypes still need player tests before they become standard modes or equipment.
 
 #### 1. Signal Theft on Deadlock Bridge · in development
 

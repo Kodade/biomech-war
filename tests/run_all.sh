@@ -84,6 +84,7 @@ CHECK_GODOT_ERRORS=1 run_step "godot --import" "$GODOT" --headless --path . --im
 
 for t in test_assets_and_audio test_soundscape test_character_motion test_combat_authority test_v042_p1_combat_ai test_v043_p2_polish test_hit_regions test_bot_targeting test_v022_player_feel test_menu_and_arenas \
   test_solo_skirmish test_sector7_practice test_first_deployment test_match_results test_controls_and_dedicated \
+  test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_deployment_options test_settings_integration \
   test_round_presets test_round_compatibility test_field_trials test_switchyard_12 test_splicer test_signal_theft \
   test_field_kit_trials test_last_signal test_local_challenge; do
   # Settings, arena choices and records must not carry over to another test.

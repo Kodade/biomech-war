@@ -89,6 +89,11 @@ func _run() -> void:
 	await physics_frame
 	await physics_frame
 	check(gun.current_slot == 1 and gun.weapons[1].mag == 12 and gun.weapons[6].name == "FLASHBANG", "R-6 only")
+	check(config.controls.legend(false).contains("R-6"), "R-6 pause legend")
+	gun.cycle_weapon(1, true)
+	check(gun.current_slot != 1, "gun cycle leaves carbine")
+	gun.select_last_firearm()
+	check(gun.current_slot == 1 and gun.weapons[1].name == "R-6", "Last Firearm restores carbine")
 	check(gun._viewmodel_root.has_node("WeaponModel_r6") and gun.weapons[1].ads_fov == 44.0, "Carbine optic")
 	await process_frame
 	player.camera.look_at(bot._head_area.global_position)
@@ -135,6 +140,8 @@ func _run() -> void:
 	_tap(JOY_BUTTON_A)
 	await scene_changed
 	await process_frame
+	check(config.controls.assign("quick_flash", 0, "k%d" % KEY_H), "remap Echo")
+	check(config.controls.legend(false).contains("[H] Echo") and config.controls.legend(true).contains(" Echo "), "Echo pause legend")
 	await _test_echo()
 	profile.record_match_result(10, 1, true, config.selected_map_id)
 	check(profile.get_career_stats() == career and profile.last_map_id == "bio_vault", "Career and Continue untouched")
@@ -205,7 +212,16 @@ func _test_echo() -> void:
 	await physics_frame
 	player._spawn_protect_timer = 0.0
 	player.camera.look_at(Vector3(0, 30, -3))
-	gun._quick_tactical(6)
+	await process_frame
+	var key := InputEventKey.new()
+	key.keycode = KEY_H
+	key.pressed = true
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	gun._handle_quick_throws()
+	key.pressed = false
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
 	var puck := current_scene.get_child(-1)
 	puck.set_physics_process(false)
 	for i in 90:

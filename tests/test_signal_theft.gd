@@ -70,6 +70,15 @@ func _solo() -> void:
 	check(enemy.position.z > before, "live bot advances")
 	game.set_physics_process(false)
 	check(mm.time_left <= 300 and game.site == 0 and game.display.lamps[0].visible, "live deck")
+	player._set_paused(true)
+	await process_frame
+	await process_frame
+	check(not game.display.visible, "markers stay off pause menu")
+	player._set_paused(false)
+	await process_frame
+	await process_frame
+	check(game.display.visible and game.display.header.get_rect().end.y < player.hud._spawn_shield_panel.position.y,
+		"resume restores markers above spawn badge")
 	mm.record_kill_by_id("peer:1", enemy.get_entity_id(), "AR-15", false)
 	check(mm.get_player_kills() == 1 and mm.get_team_score("resistance") == 0, "kills only affect personal stats")
 	game._physics_process(1.0)
@@ -98,6 +107,21 @@ func _solo() -> void:
 		check(game.site == i and game.rotate_in == 45, "rotation %d" % i)
 	game.send_ping(2, game.SITES[1])
 	check(game.display.pings[1].label.text.contains("WEST SERVICE LOWER"), "landmark and floor")
+	var overlay = game.display
+	var camera: Camera3D = overlay.player.camera
+	config.controls.assign("team_ping", 0, "k%d" % KEY_K)
+	overlay._process(0.0)
+	check("K / R3" in overlay.prompt.text and "[K] Ping" in config.controls.legend(false), "live rebound ping hints")
+	config.controls.assign("team_ping", 0, "k%d" % KEY_T)
+	var filter_before: bool = config.bodycam_filter
+	for enabled in [true, false]:
+		config.bodycam_filter = enabled
+		for label in [overlay.marker, overlay.next_marker, overlay.pings[1].label]:
+			check(label.get_parent() == overlay and overlay.layer > overlay.player.hud.layer, "marker above bodycam")
+			for side in [-1, 1]:
+				overlay._place(label, camera.to_global(Vector3(side * 100, 0, -1)), Vector2(1280, 720))
+				check(Rect2(15, 0, 1250, 720).encloses(label.get_rect()), "edge marker inside viewport")
+	config.bodycam_filter = filter_before
 	game._last_ping.clear()
 	game.send_ping(3, game.SITES[3])
 	game._last_ping.clear()

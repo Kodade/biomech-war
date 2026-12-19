@@ -62,7 +62,7 @@ func _build_labels() -> void:
 		add_child(label)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		label.add_theme_font_size_override("font_size", 17)
+		label.add_theme_font_size_override("font_size", ProfileManager.comfort.text_size(17))
 		label.add_theme_constant_override("outline_size", 6)
 		label.add_theme_color_override("font_outline_color", Color("#0A0F1A"))
 
@@ -84,5 +84,6 @@ func _show_marker() -> void:
 		pixel.y = view.y / 2 + 65
 	_marker.text = caption
 	_marker.reset_size()
-	_marker.position = pixel.clamp(Vector2(60, 120), view - Vector2(60, 135)) - _marker.size / 2
+	var edge := maxf(60, _marker.size.x / 2 + 8)
+	_marker.position = pixel.clamp(Vector2(edge, 120), view - Vector2(edge, 135)) - _marker.size / 2
 	_marker.show()

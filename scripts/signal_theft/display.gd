@@ -20,6 +20,11 @@ var _target := Vector3.ZERO
 
 
 func setup(controller: Node) -> void:
+	# The bodycam pass lives in the player HUD at layer 1. Project once,
+	# then draw every marker above that pass so the lens cannot crop it.
+	layer = 2
+	# Solo pauses the tree before the overlay gets its next visibility update.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	game = controller
 	var online := NetworkManager.is_multiplayer_active()
 	player = game.get_parent().get_node_or_null("Player_%d" % multiplayer.get_unique_id() if online else "Player")
@@ -125,6 +130,8 @@ func _process(delta: float) -> void:
 	visible = MatchManager.is_match_active() and is_instance_valid(player) and not player._paused
 	if not visible or player.is_dead():
 		_held = -1.0
+	if get_tree().paused:
+		return
 	for pid in pings.keys():
 		pings[pid].left -= delta
 		if pings[pid].left <= 0:
@@ -137,11 +144,15 @@ func _process(delta: float) -> void:
 		return
 	if _held >= 0:
 		_held += delta
-	prompt.text = "T / R3   Tap to mark • Hold to cycle orders" if _held < 0.35 else "Release for  %s" % PINGS[_choice()]
+	if _held < 0.35:
+		prompt.text = "%s / %s   Tap to mark • Hold for orders" % [
+			GameConfig.controls.label("team_ping"), GameConfig.controls.label("team_ping", true)]
+	else:
+		prompt.text = "Release for  %s" % PINGS[_choice()]
 	var view := get_viewport().get_visible_rect().size
 	header.reset_size()
 	prompt.reset_size()
-	header.position = Vector2((view.x - header.size.x) / 2, 84)
+	header.position = Vector2((view.x - header.size.x) / 2, 73)
 	prompt.position = Vector2((view.x - prompt.size.x) / 2, view.y - 48)
 	var goal: Vector3 = game.SITES[game.site]
 	var height := goal.y - player.global_position.y

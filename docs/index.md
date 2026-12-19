@@ -19,6 +19,14 @@
 
 In the development build, select **Practice / Sector 7** offline. Follow the distance and UP/DOWN markers to the west vest, tunnel ammo and overpass power crate. Jump at the ramp edges. One Recruit joins when you take the crate. Fire the RPG-7 from a safe distance, then switch to the Phase-40, fire a short burst and release to cool. Respawning keeps your progress. At the finish, retry or take the same route under fire in a solo **Skirmish** lasting four minutes or until someone reaches ten kills. Both preserve career totals and your last normal deployment. See the [roadmap](ROADMAP.md) for playtest goals.
 
+### Deployment options · development build
+
+- **Practice → Options** hides the timer and target or starts an unguided run from the opposite courtyard. Find the power crate without markers, radar blips or combat. Options shows your latest local time even when the timer is hidden.
+- **Customize → Saved Kits** previews Breach, Overwatch and Warm-up. Apply one or rename and overwrite a slot with the current setup, including preset and bot count. Field Trials stay separate. Starting Primary picks the gun in hand. You still carry all four primaries and the 1911. Lobby clients apply only the opening gun. Hosts keep the lobby’s team assignments when applying team rules.
+- **Settings → Controls** lets you change keyboard, mouse and controller bindings, confirm swaps, tune aim and scope speeds, toggle aim or crouch and limit controller cycling to firearms. Esc or Start cancels input capture. Use arrows or the D-pad to move, Enter or A to select and Esc or B to go back.
+- **Settings → Audio & Comfort** lets you sample ambience, feedback and UI sounds separately. Preview reticle color and weight, enlarge HUD prompts or choose a dark flashbang effect with the same duration and obscuration.
+- **Graphics → Bodycam, shadows & performance** adjusts grain, color fringing, vignette and Foundry bath shadows. The experimental offline test compares floor and bridge views with shadows on and off. Choose **Apply recommendation** to accept a change. Results describe those views only.
+
 ## Round presets and Field Trials · development build
 
 Open **Customize** or the host’s **Map & Match Settings**. Select the preset beside Mode and the bot count beside Bot Difficulty. Use left and right on the keyboard or D-pad to reach both selectors.
@@ -38,11 +46,13 @@ Choose **Field Trials** on the main menu. Use arrows or D-pad to move, Enter or 
 - **R-6 Carbine** replaces the AR-15. Tap once per shot, up to four shots per second. You have 12 rounds and deal 42 damage per body hit. Both kit trials end after four minutes or 10 kills.
 - **Weekly Route** starts the clock when you move. Cross the amber gates in order and jump at the ramp edges to finish on the overpass. Standard has five gates. Expert adds a sixth and narrows each gate. Copy a code or paste one such as `S7-V1-X-000123`. New routes appear Mondays at 00:00 UTC. Finish to earn the local Night Runner plate, see your path and splits, and replay against your best for that exact code.
 - **Last Signal** is a two-room solo mission in Bio-Vault. Use the displayed interaction prompt (E or Y when free, or **Start → Use Station** on a fully bound pad). Copy the iris, then choose Repairs for the west route without a Splicer or Press for the shortcut without an Enforcer. Carry the core with the 1911. Follow the return markers to recover a dropped core. Dock it and defeat both enemies. Stay within the relay ring or return within ten seconds.
-- **Signal Theft** selects Deadlock Bridge. Choose a team and Deploy, or start from a [private lobby](PLAYING_MULTIPLAYER.md#signal-theft). Hold the moving site uncontested to score. Tap T or R3 to mark, or hold and release to send an order.
+- **Signal Theft** selects Deadlock Bridge. Choose a team and Deploy, or start from a [private lobby](PLAYING_MULTIPLAYER.md#signal-theft). Hold the moving site uncontested to score. Tap T or R3 to mark, or hold and release to send an order. Rebind Team Ping in Controls → Equipment.
 
 A listen host can also [save a three-match rotation](PLAYING_MULTIPLAYER.md#arena-rotation) and let the group vote between rounds.
 
 ## Controls
+
+Default bindings in the development build follow. Pause for your current bindings.
 
 | Action | Key / Mouse |
 | :--- | :--- |
@@ -51,8 +61,9 @@ A listen host can also [save a three-match rotation](PLAYING_MULTIPLAYER.md#aren
 | Aim Down Sights (ADS) | `Right Click` |
 | Fire / Throw | `Left Click` |
 | Reload | `R` |
-| Switch Weapons | `1` AR-15 · `2` MP5 · `3` 1911 .45 · `4` RPG-7 · `5` Frag · `6` Flashbang |
-| Quick Throw | `G` (Frag) · `Q` (Flashbang) |
+| Switch Weapons | `1` AR-15 · `2` MP5 · `3` 1911 .45 · `4` RPG-7 · `5` Frag · `6` Flashbang · `7` M870 · `8` M24 · `9` Phase-40 · `0` Smoke |
+| Cycle / Last firearm | Mouse wheel or LB/RB · `V` or Y |
+| Quick Throw | `G` (Frag) · `Q` (Flashbang) · `F` (Smoke) · D-pad right / left / down |
 | Live Scoreboard | Hold `Tab` |
 | Pause Menu / Release Mouse | `Esc` |
 

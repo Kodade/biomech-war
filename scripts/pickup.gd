@@ -76,7 +76,6 @@ func _build_visuals() -> void:
 
 	_mesh = MeshInstance3D.new()
 	var mesh_box := BoxMesh.new()
-	mesh_box.size = Vector3(0.75, 0.45, 0.75)
 	_mesh.mesh = mesh_box
 	_mesh.position = Vector3(0, 0.55, 0)
 
@@ -103,14 +102,36 @@ func _build_visuals() -> void:
 	mat.emission = glow_color
 	mat.emission_energy_multiplier = 1.6
 	_mesh.material_override = PBR.surface("polymer", Color("515760"), 0.48, 0.58)
-	for y in [-0.16, 0.16]:
-		var band := MeshInstance3D.new()
-		var strip := BoxMesh.new()
-		strip.size = Vector3(0.756, 0.035, 0.756)
-		band.mesh = strip
-		band.position.y = y
-		band.material_override = mat
-		_mesh.add_child(band)
+	# All trim rotates and hides with the body. Keep both signal bands
+	# visible from every side, even when the silhouette turns edge-on.
+	var shell := _mesh.material_override
+	match pickup_type:
+		PickupType.PLASMA_ONLY:
+			mesh_box.size = Vector3(0.38, 0.7, 0.38)
+			for y in [-0.24, 0.0, 0.24]:
+				_trim(_box(Vector3(0.52, 0.07, 0.52)), Vector3(0, y, 0), shell)
+		PickupType.RPG, PickupType.ROCKET_ONLY:
+			mesh_box.size = Vector3(0.4, 0.62, 0.4)
+			var nose := CylinderMesh.new()
+			nose.radial_segments = 8
+			nose.bottom_radius = 0.28
+			nose.top_radius = 0.045
+			nose.height = 0.3
+			_trim(nose, Vector3(0, 0.46, 0), shell)
+			_trim(_box(Vector3(0.76, 0.16, 0.19)), Vector3(0, -0.3, 0), shell)
+			_trim(_box(Vector3(0.19, 0.15, 0.76)), Vector3(0, -0.3, 0), shell)
+		PickupType.VEST:
+			mesh_box.size = Vector3(0.72, 0.56, 0.44)
+			var strap := _box(Vector3(0.17, 0.2, 0.4))
+			for x in [-0.22, 0.22]:
+				_trim(strap, Vector3(x, 0.38, 0), shell)
+		PickupType.AMMO:
+			mesh_box.size = Vector3(0.94, 0.36, 0.62)
+			_trim(_box(Vector3(1, 0.07, 0.68)), Vector3(0, 0.215, 0), shell)
+			_trim(_box(Vector3(0.38, 0.08, 0.13)), Vector3(0, 0.29, 0), shell)
+	var band := _box(Vector3(mesh_box.size.x + 0.008, 0.04, mesh_box.size.z + 0.008))
+	for side in [-1, 1]:
+		_trim(band, Vector3(0, side * mesh_box.size.y * 0.32, 0), mat)
 	add_child(_mesh)
 
 	_light = OmniLight3D.new()
@@ -120,6 +141,21 @@ func _build_visuals() -> void:
 	_light.light_cull_mask = 1
 	_light.omni_range = 5.0
 	add_child(_light)
+
+
+func _box(size: Vector3) -> BoxMesh:
+	var box := BoxMesh.new()
+	box.size = size
+	return box
+
+
+func _trim(mesh: Mesh, offset: Vector3, material: Material) -> void:
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.position = offset
+	part.material_override = material
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mesh.add_child(part)
 
 
 func _type_key() -> String:

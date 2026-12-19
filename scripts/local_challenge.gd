@@ -18,7 +18,12 @@ func start(player: CharacterBody3D, definitions: Array, route_code: String) -> v
 	_player.weapon_manager.process_mode = Node.PROCESS_MODE_DISABLED
 	_player.weapon_manager.hide()
 	_player.camera.get_node("FPSleeves").hide()
-	# Keep the normal pause menu available without combat readouts.
+	# The guide and pause HUD take turns. Keep the lens below both so that
+	# projected gates line up and the pause preview still responds to tuning.
+	var lens := CanvasLayer.new()
+	lens.layer = _player.hud.layer - 1
+	add_child(lens)
+	_player.hud._filter.reparent(lens, false)
 	_player.hud.hide()
 	code = route_code
 	order = Rules.gates(code)
@@ -32,6 +37,7 @@ func start(player: CharacterBody3D, definitions: Array, route_code: String) -> v
 	_header.offset_left = -360
 	_header.offset_right = 360
 	_header.offset_top = 8
+	_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_marker.add_theme_color_override("font_color", RoutePanel.AMBER)
 	var cylinder := CylinderMesh.new()
 	cylinder.top_radius = _radius
@@ -65,7 +71,7 @@ func _target() -> void:
 			_next_point = goal
 			return
 		if absf(pos.z) < 2.7 and absf(pos.x) >= 17 and (absf(pos.x) >= 25 or pos.y > 0.4):
-			_direction = "Climb the ramp • Jump at both lips"
+			_direction = "Climb the ramp • Jump at both lips [%s]" % GameConfig.controls.label("jump", _player.using_gamepad)
 			_next_point = Vector3(signf(pos.x) * 16, 4.4, 0)
 			return
 		_direction = "Overpass • Approach the foot of the west ramp"

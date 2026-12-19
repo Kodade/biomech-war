@@ -166,6 +166,7 @@ static func _build_ar15() -> Node3D:
 	_add_box(root, Vector3(0.006, 0.034, 0.056), Vector3(-0.017, 0.082, 0.01), gunmetal, Vector3.ZERO, "OpticLeft")
 	_add_box(root, Vector3(0.006, 0.034, 0.056), Vector3(0.017, 0.082, 0.01), gunmetal, Vector3.ZERO, "OpticRight")
 	_add_box(root, Vector3(0.040, 0.006, 0.056), Vector3(0.0, 0.100, 0.01), gunmetal, Vector3.ZERO, "OpticTop")
+	_sight_wear(root, Vector3(-0.012, 0.1025, 0.0375), 0.013)
 	_add_sphere(root, 0.0022, Vector3(0.0, 0.082, 0.002), red_dot, Vector3.ONE, "RedDotReticle")
 
 	# Blue anti-reflective glass, raised rail teeth and beveled edge highlights.
@@ -227,6 +228,7 @@ static func _build_mp5() -> Node3D:
 
 	# Rear drum sight with glowing tritium dots
 	_add_box(root, Vector3(0.028, 0.016, 0.024), Vector3(0.0, 0.048, 0.075), steel, Vector3.ZERO, "RearSightBase")
+	_sight_wear(root, Vector3(-0.012, 0.055, 0.0865), 0.004)
 	_add_sphere(root, 0.0022, Vector3(-0.009, 0.056, 0.087), tritium)
 	_add_sphere(root, 0.0022, Vector3(0.009, 0.056, 0.087), tritium)
 
@@ -282,6 +284,7 @@ static func _build_pistol_1911() -> Node3D:
 	_add_box(root, Vector3(0.006, 0.086, 0.038), Vector3(0.015, -0.062, 0.056), grip_wood, Vector3(-18.0, 0.0, 0.0), "GripPanelRight")
 
 	# Glowing 3-dot tritium iron sights
+	_sight_wear(root, Vector3(-0.008, 0.0546, 0.0745), 0.006)
 	_add_box(root, Vector3(0.007, 0.010, 0.010), Vector3(-0.008, 0.050, 0.070), dark_frame)
 	_add_box(root, Vector3(0.007, 0.010, 0.010), Vector3(0.008, 0.050, 0.070), dark_frame)
 	_add_sphere(root, 0.0020, Vector3(-0.008, 0.052, 0.076), tritium)
@@ -334,6 +337,7 @@ static func _build_rpg7() -> Node3D:
 	# Side-mounted PGO-7 optical sight
 	_add_box(root, Vector3(0.038, 0.016, 0.045), Vector3(-0.042, 0.025, -0.06), gunmetal, Vector3.ZERO, "OpticBracket")
 	_add_box(root, Vector3(0.016, 0.048, 0.040), Vector3(-0.058, 0.048, -0.06), gunmetal, Vector3.ZERO, "OpticRiser")
+	_sight_wear(root, Vector3(-0.0655, 0.052, -0.0405), 0.002)
 	_add_cylinder(root, 0.018, 0.018, 0.13, Vector3(-0.058, 0.068, -0.06), olive_metal, Vector3(-90.0, 0.0, 0.0), 16, "SideOptic")
 	_add_sphere(root, 0.0030, Vector3(-0.058, 0.068, 0.010), optic_glow, Vector3.ONE, "OpticReticle")
 
@@ -469,6 +473,7 @@ static func _build_shotgun_m870() -> Node3D:
 
 	# Rear ghost-ring sight with glowing cyan tritium side dots
 	_add_box(root, Vector3(0.028, 0.010, 0.022), Vector3(0.0, 0.048, 0.055), gunmetal, Vector3.ZERO, "GhostRingBase")
+	_sight_wear(root, Vector3(-0.008, 0.0695, 0.0595), 0.009)
 	_add_box(root, Vector3(0.004, 0.020, 0.010), Vector3(-0.011, 0.058, 0.055), gunmetal)
 	_add_box(root, Vector3(0.004, 0.020, 0.010), Vector3(0.011, 0.058, 0.055), gunmetal)
 	_add_box(root, Vector3(0.026, 0.004, 0.010), Vector3(0.0, 0.068, 0.055), gunmetal)
@@ -555,6 +560,7 @@ static func _build_sniper_m24() -> Node3D:
 	_add_cylinder(root, 0.029, 0.029, 0.028, Vector3(0.0, 0.088, -0.195), gunmetal, Vector3(-90.0, 0.0, 0.0), 20, "ScopeSunshade")
 	_add_cylinder(root, 0.024, 0.024, 0.006, Vector3(0.0, 0.088, -0.206), cyan_lens, Vector3(-90.0, 0.0, 0.0), 20, "ObjectiveLensGlint")
 	_add_cylinder(root, 0.018, 0.024, 0.075, Vector3(0.0, 0.088, 0.120), matte_stock, Vector3(-90.0, 0.0, 0.0), 18, "ScopeOcularBell")
+	_sight_wear(root, Vector3(-0.005, 0.105, 0.157), 0.007)
 	# Elevation & windage adjustment turrets
 	_add_cylinder(root, 0.011, 0.011, 0.018, Vector3(0.0, 0.112, -0.015), chrome, Vector3.ZERO, 14, "ElevationTurret")
 	_add_cylinder(root, 0.010, 0.010, 0.018, Vector3(0.024, 0.088, -0.015), chrome, Vector3(0.0, 0.0, 90.0), 14, "WindageTurret")
@@ -630,6 +636,7 @@ static func _build_plasma_rifle() -> Node3D:
 	_add_box(root, Vector3(0.006, 0.034, 0.066), Vector3(-0.018, 0.084, 0.01), dark_chassis, Vector3.ZERO, "OpticFrameLeft")
 	_add_box(root, Vector3(0.006, 0.034, 0.066), Vector3(0.018, 0.084, 0.01), dark_chassis, Vector3.ZERO, "OpticFrameRight")
 	_add_box(root, Vector3(0.042, 0.007, 0.066), Vector3(0.0, 0.102, 0.01), chrome, Vector3.ZERO, "OpticHood")
+	_sight_wear(root, Vector3(-0.013, 0.105, 0.0425), 0.011)
 	_add_sphere(root, 0.0026, Vector3(0.0, 0.086, 0.01), crimson_optic, Vector3.ONE, "CrimsonOpticReticle")
 	_add_box(root, Vector3(0.012, 0.005, 0.006), Vector3(0.022, 0.076, 0.038), crimson_optic, Vector3.ZERO, "CrimsonStatusLED")
 
@@ -710,6 +717,12 @@ static func _make_emissive_mat(color: Color, emission: Color, energy: float) -> 
 	return mat
 
 
+## Exposed metal along a short section of the rear lip, clear of the reticle.
+static func _sight_wear(root: Node3D, pos: Vector3, width: float) -> void:
+	var steel := _make_mat(Color("969284"), 0.74, 0.5)
+	_add_box(root, Vector3(width, 0.0015, 0.002), pos, steel, Vector3.ZERO, "SightWear")
+
+
 static func _add_box(
 	parent: Node3D,
 	size: Vector3,
@@ -746,12 +759,15 @@ static func _add_cylinder(
 	var mesh_inst := MeshInstance3D.new()
 	if part_name != "":
 		mesh_inst.name = part_name
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = top_radius
-	cyl.bottom_radius = bottom_radius
-	cyl.height = height
-	cyl.radial_segments = radial_segments
-	mesh_inst.mesh = cyl
+	var key := Vector4(top_radius, bottom_radius, height, radial_segments)
+	if not _cylinders.has(key):
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = top_radius
+		cyl.bottom_radius = bottom_radius
+		cyl.height = height
+		cyl.radial_segments = radial_segments
+		_cylinders[key] = cyl
+	mesh_inst.mesh = _cylinders[key]
 	mesh_inst.material_override = mat
 	mesh_inst.position = pos
 	if rot_deg != Vector3.ZERO:
@@ -773,12 +789,14 @@ static func _add_sphere(
 	var mesh_inst := MeshInstance3D.new()
 	if part_name != "":
 		mesh_inst.name = part_name
-	var sphere := SphereMesh.new()
-	sphere.radius = radius
-	sphere.height = radius * 2.0
-	sphere.radial_segments = 16
-	sphere.rings = 10
-	mesh_inst.mesh = sphere
+	if not _spheres.has(radius):
+		var sphere := SphereMesh.new()
+		sphere.radius = radius
+		sphere.height = radius * 2.0
+		sphere.radial_segments = 16
+		sphere.rings = 10
+		_spheres[radius] = sphere
+	mesh_inst.mesh = _spheres[radius]
 	mesh_inst.material_override = mat
 	mesh_inst.position = pos
 	if scale_vec != Vector3.ONE:
@@ -809,6 +827,11 @@ static func _add_muzzle(parent: Node3D, pos: Vector3) -> Marker3D:
 	return muzzle
 
 
+# Share immutable geometry across equips. Poses and nodes stay
+# on the individual model so a reload or skin change can't affect another rig.
+static var _cylinders: Dictionary = {}
+static var _spheres: Dictionary = {}
+static var _rings: Dictionary = {}
 static var _boxes: Dictionary = {}
 
 
@@ -843,13 +866,16 @@ static func _beveled_box(size: Vector3) -> ArrayMesh:
 
 
 static func _ring(root: Node3D, pos: Vector3, radius: float, thickness: float, mat: Material) -> void:
-	var ring := TorusMesh.new()
-	ring.inner_radius = radius - thickness
-	ring.outer_radius = radius + thickness
-	ring.rings = 24
-	ring.ring_segments = 8
+	var key := Vector2(radius, thickness)
+	if not _rings.has(key):
+		var ring := TorusMesh.new()
+		ring.inner_radius = radius - thickness
+		ring.outer_radius = radius + thickness
+		ring.rings = 24
+		ring.ring_segments = 8
+		_rings[key] = ring
 	var part := MeshInstance3D.new()
-	part.mesh = ring
+	part.mesh = _rings[key]
 	part.position = pos
 	part.rotation.x = PI / 2
 	part.layers = PBR.VIEWMODEL_LAYER
@@ -960,6 +986,10 @@ static func _hand(parent: Node3D, pose: Transform3D, side: int, horizontal: bool
 	var front := -0.036 if horizontal else -0.03
 	_add_sphere(hand, 0.04, Vector3(x, 0, 0.005), leather, Vector3(0.44, 1.13, 0.91), "Palm")
 	_add_box(hand, Vector3(0.014, 0.067, 0.044), Vector3(x * 1.46, 0, 0.003), pad)
+	# Raised binding along the outside of the glove and both cuff edges.
+	var binding := pad if cyber else PBR.surface("fabric", Color("807968"), 0.0, 0.86)
+	_add_box(hand, Vector3(0.002, 0.058, 0.003), Vector3(x * 1.46 + side * 0.007, 0, 0.018),
+			binding, Vector3.ZERO, "PalmSeam")
 	# Taper each digit toward the tip. Separate knuckle pads leave dark seams.
 	for i in 4:
 		var y := 0.03 - i * 0.02
@@ -993,6 +1023,10 @@ static func _hand(parent: Node3D, pose: Transform3D, side: int, horizontal: bool
 	var length := wrist.distance_to(elbow)
 	_add_cylinder(arm, radius * 1.22, radius * 0.72, length, Vector3(0, 0, -length / 2), cloth, Vector3(-90, 0, 0))
 	_add_cylinder(arm, radius * 0.89, radius * 0.81, 0.046, Vector3(0, 0, -0.027), leather, Vector3(-90, 0, 0))
+	for end: int in [-1, 1]:
+		var edge := radius * (0.86 - 0.036 * end)
+		_add_cylinder(arm, edge, edge, 0.0025, Vector3(0, 0, -0.027 + end * 0.019),
+				binding, Vector3(-90, 0, 0))
 	for i in 4:
 		_ring(arm, Vector3(0, 0, -0.065 - i * 0.037), radius * (0.78 + i * 0.045), 0.004, cloth)
 	_add_box(arm, Vector3(0.043, 0.012, 0.033), Vector3(0, radius * 0.84, -0.027), pad)

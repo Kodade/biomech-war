@@ -62,6 +62,8 @@ func _run() -> void:
 	menu._launch_route(CODE)
 	_check(config.route_code.is_empty(), "join guard")
 	menu._room_lookup_active = false
+	config.bodycam_filter = true
+	profile.comfort.large_text = true
 	menu.open_local_challenge()
 	await process_frame
 	await process_frame
@@ -81,6 +83,8 @@ func _run() -> void:
 	await process_frame
 	var run := current_scene.get_node("LocalChallenge")
 	var player := current_scene.get_node("Player")
+	_check(player.hud._filter.is_visible_in_tree() and player.hud._filter.get_parent().layer < run.layer,
+			"bodycam precedes route cues while combat HUD is hidden")
 	_check(run.code == CODE and run._ticks == 0 and not current_scene.has_node("Bot_0")
 			and get_nodes_in_group("pickup").is_empty(), "stationary start without bots or crates")
 	_check(config.starting_primary == "AR-15" and config.operator_for_profile().starting_primary == "M24", "fixed kit and saved setup")
@@ -88,6 +92,7 @@ func _run() -> void:
 	_tap(JOY_BUTTON_START)
 	await process_frame
 	_check(paused and player.hud.visible and not run.visible, "pause menu replaces guide")
+	_check(player.hud._filter.is_visible_in_tree(), "pause keeps bodycam preview")
 	_tap(JOY_BUTTON_START)
 	await process_frame
 	_check(not paused and not player.hud.visible and run.visible, "resume restores guide")

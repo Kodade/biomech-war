@@ -86,7 +86,8 @@ func _route(shortcut: bool) -> void:
 	_check(pilot.stage == pilot.Stage.COLLECT and is_instance_valid(pilot.gate) != shortcut, "shutter follows choice")
 	_at(pilot.core.position)
 	guns.switch_slot(1)
-	guns.cycle_weapon(1)
+	guns.cycle_weapon(1, true)
+	guns.select_last_firearm()
 	_check(guns.current_slot == 3 and guns.weapons[5].mag == 0, "sidearm only including quick throws")
 	pilot.get_node("Sentinel").set_physics_process(false)
 	if not shortcut:
@@ -172,19 +173,9 @@ func _run() -> void:
 	current_scene.launch_last_signal()
 	_check(current_scene != null, "join guard")
 	current_scene._room_lookup_active = false
-	# Model a Last Firearm binding and a player who moved Quick Frag to E.
-	var y := InputEventJoypadButton.new()
-	y.button_index = JOY_BUTTON_Y
-	y.device = -1
-	var e := InputEventKey.new()
-	e.keycode = KEY_E
-	var added_action := not InputMap.has_action("last_firearm")
-	if added_action:
-		InputMap.add_action("last_firearm")
-	var added_y := not InputMap.action_has_event("last_firearm", y)
-	if added_y:
-		InputMap.action_add_event("last_firearm", y)
-	InputMap.action_add_event("quick_frag", e)
+	var controls = config.controls
+	_check(controls.label("last_firearm", true) == "Y" and controls.label("team_ping", true) == "R3", "default shortcuts")
+	_check(controls.assign("quick_frag", 0, "k%d" % KEY_E), "remap quick frag")
 	current_scene.open_field_trials()
 	await process_frame
 	for i in 5:
@@ -195,7 +186,7 @@ func _run() -> void:
 	await process_frame
 	var overlay = current_scene.overlay
 	_check(overlay.use_key not in [KEY_E, KEY_T] and overlay.use_pad not in [JOY_BUTTON_Y, JOY_BUTTON_RIGHT_STICK], "avoid quick grenade and Last Firearm")
-	_check(InputMap.action_has_event("quick_frag", e) and InputMap.action_has_event("last_firearm", y), "bindings untouched")
+	_check(controls.label("quick_frag") == "E" and controls.label("last_firearm", true) == "Y", "bindings untouched")
 	_check(overlay.objective.size.x == 700, "objective spans centered strip")
 	profile.record_match_result(1, 2, true, "bio_vault")
 	_check(config.operator_for_profile() == setup and config.selected_map_id == "bio_vault", "temporary map excluded from profile")
@@ -203,11 +194,7 @@ func _run() -> void:
 	_check(paused and current_scene.overlay.resume.has_focus(), "pause focus")
 	_tap(JOY_BUTTON_B)
 	await _route(false)
-	InputMap.action_erase_event("quick_frag", e)
-	if added_y:
-		InputMap.action_erase_event("last_firearm", y)
-	if added_action:
-		InputMap.erase_action("last_firearm")
+	controls.reset()
 	_tap(JOY_BUTTON_A)
 	await scene_changed
 	await process_frame
