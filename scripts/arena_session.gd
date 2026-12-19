@@ -69,6 +69,8 @@ func configure(arena: Node3D, player_spawn_points: Array[Vector3]) -> void:
 ## Listen for disconnects immediately. Solo starts now, multiplayer waits for
 ## every admitted peer (including the server) to finish building the arena.
 func start_session(pickup_defs: Array, bot_spawns: Array) -> void:
+	# Validate before the match clock, scoring, HUD and spawns read the rules.
+	GameConfig.validate_solo_session(_arena.scene_file_path)
 	connect_network_signals()
 	if is_multiplayer():
 		# Only the host releases this barrier. A timeout returns us to the lobby.
@@ -103,8 +105,7 @@ func _begin_match(pickup_defs: Array, bot_spawns: Array) -> void:
 	if mm != null and mm.has_method("start_match"):
 		mm.start_match()
 
-	if not is_multiplayer() and _arena.scene_file_path == "res://scenes/sector7_ruins.tscn" \
-			and GameConfig.game_mode == GameConfig.MODE_FFA and GameConfig.is_practice():
+	if GameConfig.is_practice():
 		spawn_players()
 		var practice := preload("res://scripts/sector7_practice.gd").new()
 		practice.name = "Sector7Practice"

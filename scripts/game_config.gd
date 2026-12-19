@@ -10,6 +10,7 @@ extends Node
 ## Game version shown in the menu badge and compared against GitHub releases by
 ## scripts/update_checker.gd. Keep in sync with export_presets.cfg.
 const APP_VERSION: String = "0.4.7"
+const MapRegistryScript := preload("res://scripts/map_registry.gd")
 
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
 var character_skin: String = "Human Resistance"  # "Human Resistance" or "Biomech Infiltrator"
@@ -118,12 +119,32 @@ func _begin_solo_session(session: SoloSession) -> void:
 		bot_difficulty = DIFF_RECRUIT
 
 
+## A direct scene change can bypass menu cleanup. Discard the old snapshot
+## without restoring it over the new arena's mode, difficulty or operator.
+func validate_solo_session(arena_path: String) -> void:
+	if _solo_session == SoloSession.NONE:
+		return
+	if arena_path == MapRegistryScript.get_scene_path("sector7_ruins") and _solo_rules_allowed():
+		return
+	_solo_session = SoloSession.NONE
+	_previous_operator.clear()
+	# Continue and career results need the actual map when the selection is stale.
+	if selected_map_id == "sector7_ruins" and not NetworkManager.is_multiplayer_active():
+		var map_id := arena_path.get_file().get_basename()
+		if MapRegistryScript.is_valid_map(map_id):
+			selected_map_id = map_id
+
+
+func _solo_rules_allowed() -> bool:
+	return game_mode == MODE_FFA and selected_map_id == "sector7_ruins" and not NetworkManager.is_multiplayer_active()
+
+
 func is_practice() -> bool:
-	return _solo_session == SoloSession.PRACTICE and not NetworkManager.is_multiplayer_active()
+	return _solo_session == SoloSession.PRACTICE and _solo_rules_allowed()
 
 
 func is_skirmish() -> bool:
-	return _solo_session == SoloSession.SKIRMISH and not NetworkManager.is_multiplayer_active()
+	return _solo_session == SoloSession.SKIRMISH and _solo_rules_allowed()
 
 
 func clear_solo_session() -> void:

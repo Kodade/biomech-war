@@ -25,6 +25,44 @@ func _tap(button: JoyButton) -> void:
 	root.push_input(event)
 
 
+## Bypass the menu just as a direct scene change does. Bio-Vault deliberately
+## starts with the stale Sector 7 selection left by the temporary session.
+func _check_classic_transition(session: String, tdm: bool) -> void:
+	var config := root.get_node("GameConfig")
+	var mm := root.get_node("MatchManager")
+	var profile := root.get_node("ProfileManager")
+	var map_id := "sector7_ruins" if tdm else "bio_vault"
+	var mode := "tdm" if tdm else "ffa"
+	var label := "%s -> %s %s: " % [session, map_id, mode]
+	config.selected_map_id = "foundry_09"
+	config.bot_difficulty = "veteran"
+	if session == "Practice":
+		config.begin_practice()
+	else:
+		config.begin_skirmish()
+	config.game_mode = mode
+	config.bot_difficulty = "terminator"
+	var matches: int = profile.matches_played
+	change_scene_to_file(ARENA if tdm else "res://scenes/bio_vault.tscn")
+	await scene_changed
+	await process_frame
+	_check(not current_scene.has_node("Sector7Practice") and not config.is_practice()
+			and not config.is_skirmish(), label + "no temporary UI or rules")
+	_check(mm.time_left > 590 and mm.get_kill_limit() == (35 if tdm else 25), label + "classic clock and limit")
+	for i in 10:
+		mm.record_kill_by_id(mm.get_local_entity_id(), "target")
+	_check(mm.is_match_active() and mm.get_player_kills() == 10, label + "ten kills do not end the round")
+	mm._process(601.0)
+	# Let the results panel finish its deferred focus before changing scenes.
+	await process_frame
+	await process_frame
+	_check(not mm.is_match_active() and mm.time_left == 0, label + "timeout ends round")
+	_check(profile.matches_played == matches + 1 and profile.last_map_id == map_id, label + "career and Continue")
+	config.clear_solo_session()
+	_check(config.selected_map_id == map_id and config.game_mode == mode
+			and config.bot_difficulty == "terminator", label + "new setup survives menu cleanup")
+
+
 func _run() -> void:
 	var config := root.get_node("GameConfig")
 	config.begin_practice()
@@ -112,17 +150,20 @@ func _run() -> void:
 	await scene_changed
 	await process_frame
 	_check(not current_scene.has_node("Sector7Practice") and current_scene.has_node("Bot_4"), "classic FFA unchanged")
+	# Classic rounds record real results. Preserve the profile on direct test runs.
+	var path := "user://profile.cfg"
+	var existed := FileAccess.file_exists(path)
+	var backup := FileAccess.get_file_as_bytes(path) if existed else PackedByteArray()
+	for session in ["Practice", "Skirmish"]:
+		await _check_classic_transition(session, true)
+		await _check_classic_transition(session, false)
+	if existed:
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		file.store_buffer(backup)
+		file.close()
+	elif FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	config.begin_practice()
-	config.game_mode = "tdm"
-	change_scene_to_file(ARENA)
-	await scene_changed
-	await process_frame
-	_check(not current_scene.has_node("Sector7Practice"), "practice excluded from team modes")
-	config.game_mode = "ffa"
-	change_scene_to_file("res://scenes/bio_vault.tscn")
-	await scene_changed
-	await process_frame
-	_check(not current_scene.has_node("Sector7Practice"), "practice excluded from other arenas")
 	change_scene_to_file(ARENA)
 	await scene_changed
 	await process_frame
