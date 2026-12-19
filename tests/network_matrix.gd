@@ -81,6 +81,8 @@ func _rehearse() -> void:
 			multiplayer.peer_disconnected.disconnect(disconnected)
 		print("LOBBY ", mode)
 		await _wait_for("resume" + mode)
+	if role != "host":
+		await _wait_for("host_exited")
 
 
 func _round(map_id: String, mode: String, action: String, suffix := "") -> void:

@@ -126,6 +126,9 @@ def rehearse(folder, peers, wait):
         for role in peers:
             wait(role, f"LOBBY {mode}")
         (folder / f"resume{mode}").touch()
+    # Keep both clients connected until the host can no longer broadcast roster changes.
+    wait("host", None)
+    (folder / "host_exited").touch()
 
 
 def run(folder, arena, mode, action, sock):
