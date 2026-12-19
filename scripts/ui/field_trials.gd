@@ -1,5 +1,8 @@
 extends ColorRect
 ## Shared trial picker. The menu owns scene changes and rechecks admission.
+signal kit_selected(session: int)
+signal weekly_selected
+signal pilot_selected
 signal switchyard
 signal support(map_id: String, choice: int)
 signal signal_theft
@@ -43,6 +46,10 @@ func _catalog() -> void:
 	if not online:
 		_trial("Switchyard", "SWITCHYARD 12    /    SOLO", "Duel or 2v2 in a rail yard. Choose your side and try Split Power.", _open_yard)
 		_trial("Support", "CO-OP SUPPORT    /    SOLO", "Face the Splicer, replace frag with an Arc clamp, or try both.", _support_page)
+		_trial("Echo", "ECHO PUCK    /    SECTOR 7", "Quick Flash now throws a decoy. Shoot it or wait for the click. Four minutes or 10 kills.", _kit.bind(GameConfig.SoloSession.ECHO))
+		_trial("Carbine", "R-6 CARBINE    /    SECTOR 7", "Tap to fire. 12 rounds, 42 damage, four shots per second. Four minutes or 10 kills.", _kit.bind(GameConfig.SoloSession.R6))
+		_trial("Weekly", "WEEKLY ROUTE    /    SECTOR 7", "Race five or six gates, share your code and earn a local plate.", _weekly)
+		_trial("Pilot", "LAST SIGNAL    /    BIO-VAULT", "Copy iris data, choose a route and carry the core to the relay with your 1911.", _pilot)
 	if online and NetworkManager.is_public_room:
 		_label("Turn off public listing in the lobby to play Signal Theft.", 17, Color("b8d8ff"))
 	else:
@@ -122,6 +129,21 @@ func _close() -> void:
 	if is_instance_valid(_previous) and _previous.is_visible_in_tree():
 		_previous.grab_focus()
 	queue_free()
+
+
+func _kit(session: int) -> void:
+	_close()
+	kit_selected.emit(session)
+
+
+func _weekly() -> void:
+	_close()
+	weekly_selected.emit()
+
+
+func _pilot() -> void:
+	_close()
+	pilot_selected.emit()
 
 
 func _open_yard() -> void:

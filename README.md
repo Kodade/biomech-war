@@ -66,7 +66,13 @@ Choose **Field Trials** on the main menu. Use arrows or D-pad to move, Enter or 
 
 - **Switchyard 12** offers an offline duel against one bot or 2v2 with three bots. Choose a starting end and use your selected round preset. Classic pickups put both power weapons at Dispatch. Split Power moves the RPG-7 to the mail car and the Phase-40 to the service trench.
 - **Co-op Support** starts ten solo waves on your chosen arena. Shoot either end of the Splicer’s green repair cable on wave four. The Arc clamp replaces frag and interrupts attacks or repairs. Choose either trial or both.
+- **Echo Puck** replaces flash in a Sector 7 skirmish. Throw it with Quick Flash (Q or D-pad left by default). Nearby bots investigate three seconds of footsteps and a reload. Shoot the blinking puck or wait for its final click.
+- **R-6 Carbine** replaces the AR-15. Tap once per shot, up to four shots per second. You have 12 rounds and deal 42 damage per body hit. Both kit trials end after four minutes or 10 kills.
+- **Weekly Route** starts the clock when you move. Cross the amber gates in order and jump at the ramp edges to finish on the overpass. Standard has five gates. Expert adds a sixth and narrows each gate. Copy a code or paste one such as `S7-V1-X-000123`. New routes appear Mondays at 00:00 UTC. Finish to earn the local Night Runner plate, see your path and splits, and replay against your best for that exact code.
+- **Last Signal** is a two-room solo mission in Bio-Vault. Use the displayed interaction prompt (E or Y when free, or **Start → Use Station** on a fully bound pad). Copy the iris, then choose Repairs for the west route without a Splicer or Press for the shortcut without an Enforcer. Carry the core with the 1911. Follow the return markers to recover a dropped core. Dock it and defeat both enemies. Stay within the relay ring or return within ten seconds.
 - **Signal Theft** selects Deadlock Bridge. Choose a team and Deploy, or start from a [private lobby](docs/PLAYING_MULTIPLAYER.md#signal-theft). Hold the moving site uncontested to score. Tap T or R3 to mark, or hold and release to send an order. Rebind Team Ping in Controls → Equipment.
+
+A listen host can also [save a three-match rotation](docs/PLAYING_MULTIPLAYER.md#arena-rotation) and let the group vote between rounds.
 
 ## Controls
 

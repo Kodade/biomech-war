@@ -83,6 +83,10 @@ The host owns the preset, competitive bot count and mode. Keep the six-argument 
 
 Keep short-round statistics and highest wave separate from Classic. Field Trials never update either record set or Continue. Switchyard uses the selected competitive clock and score limit with fixed one- or three-bot rosters. Support trials use full survival so the wave-four Splicer is reachable. [Signal Theft](PLAYING_MULTIPLAYER.md#signal-theft) uses a separate host clock and objective score. Publish hold and contest times before the result, then swap sides when reopening the lobby.
 
+The host locks arena changes during a three-match rotation. Guests advertise voting support in their profiles and the host advertises it in the optional round settings. Send ballots and tallies only to compatible guests. On return to the lobby, advance once using votes from connected players. Signal Theft stops rotations.
+
+Echo and R-6 use Skirmish rules. Weekly Route uses fixed solo spawns, seeded gate order and a physics clock that starts on movement. Compare only matching versioned codes. Last Signal shares the Splicer’s two-second, interruptible armor repair with Support. A dropped core stays recoverable on the carrier’s route.
+
 ## 6. Character & Asset Pipeline
 
 - **Player Rig:** Free rigged male & female humanoid models from **Mixamo** (`.fbx` → Godot `.glb`) with idle, run, crouch, aim, and death animations.

@@ -122,7 +122,12 @@ func _kits() -> void:
 	selector.item_selected.connect(func(index: int):
 		_slot = index
 		preview.text = _options.preview(index))
-	_button("Apply kit" if NetworkManager.is_host() else "Apply opening gun only   /   Host controls rules", _apply)
+	var apply_title := "Apply kit"
+	if not NetworkManager.is_host():
+		apply_title = "Apply opening gun only   /   Host controls rules"
+	elif not NetworkManager.rotation.itinerary.is_empty():
+		apply_title = "Apply kit   /   Keep rotation arena"
+	_button(apply_title, _apply)
 	_button("Rename", _rename)
 	if not GameConfig.is_signal_theft():
 		_button("Overwrite with current setup…", _confirm)

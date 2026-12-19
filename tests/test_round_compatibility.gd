@@ -3,6 +3,7 @@ extends SceneTree
 ## Set --path to the current project on one side and imported f83050b on the
 ## other. Pass -- host <port> and -- client <port>, then reverse the builds.
 
+const ORDER := ["sector7_ruins", "foundry_09", "bio_vault"]
 var failed := false
 
 
@@ -25,6 +26,8 @@ func _run() -> void:
 			"round_protocol": true, "round_rules": {"preset": "short", "count": 2},
 		}, 2)
 		_check(not clean.has("round_rules") and clean.round_protocol == 0, "Reject profile rules and malformed version")
+		_check(network._sanitize_profile({"rotation_protocol": true}, 2).rotation_protocol == 0, "malformed vote version")
+		_check(network._sanitize_profile({}, 3).rotation_protocol == 0, "legacy peers receive no ballot")
 		_check(network._sanitize_profile({}, 3).round_protocol == 0, "Legacy profile defaults")
 		_check(network._sanitize_profile(network._build_local_profile(), 4).round_protocol == 1, "Current profile")
 		quit(int(failed))
@@ -56,8 +59,13 @@ func _run() -> void:
 			network.start_multiplayer_match()
 			_check(network.start_block_reason().contains("update") and network.get_match_state_name() == "lobby", "Update required for %s" % str(trial))
 		network.set_round_settings("classic", 5)
+		network.set_game_mode("ffa")
+		if "rotation" in network:
+			network.rotation.start(ORDER)
+			_check(network.rotation._voters().is_empty(), "old guest remains outside vote RPCs")
 
-	for mode in ["ffa", "tdm", "coop"]:
+	var modes := ["ffa", "tdm", "coop"]
+	for mode in modes:
 		if host:
 			network.set_game_mode(mode)
 			network.set_include_bots(mode != "tdm")
@@ -66,6 +74,8 @@ func _run() -> void:
 		while network.get_match_state_name() != "playing":
 			await process_frame
 		_check(config.game_mode == mode and manager.is_match_active(), "Deployed " + mode)
+		if host and current and "rotation" in network:
+			_check(config.selected_map_id == ORDER[modes.find(mode)], "legacy guest follows host rotation")
 		if current:
 			_check(not config.is_short_round(), "Classic overrides local preset")
 		if mode == "coop":
@@ -82,6 +92,9 @@ func _run() -> void:
 		while network.get_match_state_name() != "post_match":
 			await process_frame
 		if host:
+			if current and "rotation" in network and mode != "coop":
+				network.rotation.cast(network._round_id, 0)
+				_check(network.rotation.count(0) == 1, "host can vote with a legacy guest")
 			await create_timer(0.3).timeout
 			network.return_to_lobby()
 		await scene_changed

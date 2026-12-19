@@ -152,7 +152,10 @@ func _run() -> void:
 		_check(result.text == "SECTOR 7   /   CRATE FOUND", "hidden timer stays hidden on completion")
 	var cfg := ConfigFile.new()
 	cfg.load(profile.PROFILE_PATH)
-	_check(options.last_crate_seconds >= 62 and cfg.get_value("practice", "last_crate_seconds") == options.last_crate_seconds
+	# Text serialization can round the final digits of a fractional second.
+	var saved_seconds: Variant = cfg.get_value("practice", "last_crate_seconds")
+	_check(options.last_crate_seconds >= 62 and saved_seconds is float and is_finite(saved_seconds)
+		and absf(saved_seconds - options.last_crate_seconds) <= 1e-10
 		and cfg.get_value("operator", "selected_map") == original.selected_map
 		and config.operator_for_profile() == original, "record saves outside career and temporary setup")
 	paused = false

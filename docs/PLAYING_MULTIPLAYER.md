@@ -17,6 +17,12 @@ In **Map & Match Settings**, move right from Mode to choose Short. FFA ends at 1
 
 A guest on the earlier development build can still join Classic with competitive bots off or set to five. If the host sees an update warning, have the named guest update or restore those Classic settings. The host can change rules between rounds without disconnecting the group.
 
+## Arena rotation
+
+In a hosted lobby, choose **Set Up Rotation**, select three different arenas and choose **Save & Enable Rotation**. Picking a duplicate swaps the two slots. The order is saved on the host’s machine. Rotations start off in each new lobby. They work in FFA, Team Deathmatch and co-op. Selecting Signal Theft stops the rotation.
+
+After the first two matches, vote once for the scheduled arena on the left or the alternate on the right. Wait for votes before the host selects **Return to Lobby**. Ties and empty ballots keep the scheduled arena. A departing guest’s vote is removed. Older compatible guests follow the chosen arena without a ballot. The saved order survives a vote. To choose a map manually, select **Stop Rotation** or finish the third match.
+
 ## Signal Theft
 
 Leave public listing off. The host opens **Field Trials → Signal Theft**, checks the team and bot settings, then selects **Back to Lobby → Start Match**. Guests can use **Choose Team**. Everyone needs the updated build.

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Try the Echo Puck and R-6 Carbine in separate Sector 7 skirmishes, or recover the signal core in the two-room solo Last Signal pilot.
+- Share weekly route codes, compare matching local times and earn the Night Runner plate.
+- Save a three-match arena rotation as host and vote between rounds. Compatible older guests can follow the rotation without voting.
 - Preview, rename and overwrite three local kits in Customize. See current weapon and grenade bindings before applying a setup.
 - Hide the Practice timer or try an unguided Sector 7 run from a new start. Check your latest power crate time in Options.
 - Rebind gameplay inputs, tune aim and scope speeds, toggle aim or crouch, and switch to the previous firearm with V or Y.

@@ -1135,6 +1135,8 @@ func _physics_process(delta: float) -> void:
 	_eye_height = lerpf(_eye_height, target_eye_y, exp_blend(EYE_SMOOTH_SPEED, delta))
 	var base_fov: float = _get_base_fov()
 	var target_fov: float = SCOPED_FOV if _is_scoped else (ADS_FOV if is_ads else base_fov)
+	if is_ads and weapon_manager != null:
+		target_fov = weapon_manager.weapons[weapon_manager.current_slot].get("ads_fov", target_fov)
 	camera.fov = lerpf(camera.fov, target_fov, exp_blend(FOV_SMOOTH_SPEED, delta))
 	if hud != null:
 		hud.set_ads(is_ads)

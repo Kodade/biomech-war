@@ -80,7 +80,7 @@ func _eligible(ally: CharacterBody3D) -> bool:
 
 
 func tick(delta: float) -> bool:
-	if not GameConfig.support_enabled(GameConfig.SupportTrial.SPLICER) or not bot._match_running():
+	if not GameConfig.splicer_enabled() or not bot._match_running():
 		cancel()
 		return false
 	cooldown = maxf(0.0, cooldown - delta)

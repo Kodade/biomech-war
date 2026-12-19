@@ -81,6 +81,12 @@ var _player_spawn_points: Array[Vector3] = [
 
 
 func _ready() -> void:
+	_build_vault()
+	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
+
+
+## Last Signal shares the room builders but supplies its own combatants.
+func _build_vault() -> void:
 	_session = ArenaSessionScript.attach(self, _player_spawn_points)
 	# Share the same collision builders on all peers, with visuals only on clients.
 	if DisplayServer.get_name() != "headless" and not OS.has_feature("dedicated_server"):
@@ -96,7 +102,6 @@ func _ready() -> void:
 	if _chamber != null:
 		_build_interiors()
 		_build_emergency_lights()
-	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
 
 
 ## Public API for player.gd: safe respawn positions around the Bio-Vault.

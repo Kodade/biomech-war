@@ -64,16 +64,7 @@ func _run() -> void:
 	await _tap(KEY_ENTER, false)
 	var picker := menu.get_node("FieldTrials")
 	_check(_fits(picker) and root.gui_get_focus_owner().name == "Switchyard", "Catalog fits 720p")
-	# Exercise the complete seven-entry footprint before adding more live modes.
-	picker._page("FIELD TRIALS", "EXPERIMENTAL   /   NO CAREER CREDIT")
-	for i in 7:
-		picker._trial("Trial%d" % i, "TRIAL %d" % i, "Single-line trial description", picker._back)
-	picker._finish_page()
-	await process_frame
-	await process_frame
-	_check(_fits(picker), "Seven trials and Back fit at 720p")
-	picker._catalog()
-	await process_frame
+	_check(picker._controls.size() == 8, "Seven live trials and Back fit at 720p")
 	await _tap(KEY_UP, false)
 	_check(root.gui_get_focus_owner().name == "Back", "Keyboard wraps to Back")
 	await _tap(JOY_BUTTON_DPAD_DOWN)
@@ -137,10 +128,12 @@ func _run() -> void:
 	_check(network.host_game(0) == OK, "Private lobby")
 	_check("0 bots" in options.preview(1), "Lobby preview keeps opt-out")
 	menu._refresh_lobby()
+	network.rotation.start(profile.load_rotation())
 	menu.open_field_trials()
 	await process_frame
 	_check(root.gui_get_focus_owner().name == "Signal", "Host gets online trials only")
 	await _tap(JOY_BUTTON_A)
+	_check(network.rotation.itinerary.is_empty() and not menu._rotation_editor.visible, "Signal Theft stops rotation")
 	_check(config.is_signal_theft() and menu._team_btn.has_focus() and not menu._preset_btn.visible, "Host chooses Signal Theft and team")
 	_check(network.start_block_reason() != "", "Zero bots requires opposing team")
 	menu._count_btn.select(2)

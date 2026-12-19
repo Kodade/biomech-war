@@ -254,11 +254,16 @@ func legend(pad: bool) -> String:
 	]
 	if GameConfig.support_enabled(GameConfig.SupportTrial.ARC):
 		lines[2] = lines[2].replace(" Frag ", " Arc ")
+	if GameConfig.field_trial() == GameConfig.SoloSession.ECHO:
+		lines[2] = lines[2].replace(" Flash ", " Echo ")
 	if GameConfig.is_signal_theft():
 		lines[0] += "  [%s] Ping" % label("team_ping", pad)
 	if not pad:
 		var guns := PackedStringArray()
 		for action in ["slot_1", "slot_2", "slot_3", "slot_4", "slot_7", "slot_8", "slot_9"]:
+			if action == "slot_1" and GameConfig.field_trial() == GameConfig.SoloSession.R6:
+				guns.append("[%s] R-6" % label(action))
+				continue
 			guns.append("[%s] %s" % [label(action), ACTIONS[action]])
 		lines.append("  ".join(guns))
 	return "\n".join(lines)

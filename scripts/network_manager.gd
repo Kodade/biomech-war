@@ -116,6 +116,7 @@ var match_state: MatchState = MatchState.LOBBY
 # A round number belongs to one ENet connection. Peer 1 must load the map even
 # on dedicated servers, where it has no player entry.
 var _round_id: int = 0
+var rotation := preload("res://scripts/arena_rotation.gd").new()
 var _waiting_for_arena: Dictionary = {}
 var _load_timer := Timer.new()
 
@@ -144,6 +145,8 @@ var _join_timer := Timer.new()
 
 
 func _ready() -> void:
+	rotation.name = "ArenaRotation"
+	add_child(rotation)
 	# Start in a clean offline state so is_multiplayer_active() is false for Solo play.
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	# v0.1.9: ProfileManager (an earlier autoload) has already restored the saved difficulty.
@@ -537,10 +540,13 @@ func start_multiplayer_match() -> void:
 	for id in players:
 		_waiting_for_arena[id] = true
 	_load_timer.start()
+	if not rotation.itinerary.is_empty():
+		GameConfig.selected_map_id = rotation.itinerary[rotation.index]
 	var target_scene: String = MapRegistryScript.get_scene_path(GameConfig.selected_map_id)
 	# Make sure everyone has the final roster + bot + map + mode settings before the scene loads.
 	_broadcast_roster()
 	_rpc_load_arena.rpc(_round_id + 1, target_scene)
+	rotation.deployed(_round_id)
 
 
 ## A listen host can keep the same room, players and connection for a rematch.
@@ -548,6 +554,7 @@ func return_to_lobby() -> void:
 	if is_dedicated_server or match_state != MatchState.POST_MATCH:
 		return
 	if is_multiplayer_active() and multiplayer.is_server():
+		rotation.advance()
 		_reopen_lobby()
 
 
@@ -631,6 +638,8 @@ func set_include_bots(enabled: bool) -> void:
 func set_selected_map(map_id: String) -> void:
 	if match_state != MatchState.LOBBY:
 		return
+	if not rotation.itinerary.is_empty() and map_id != rotation.itinerary[rotation.index]:
+		return
 	if GameConfig.is_signal_theft() or not MapRegistryScript.is_valid_map(map_id):
 		return
 	GameConfig.selected_map_id = map_id
@@ -649,6 +658,8 @@ func set_game_mode(mode_id: String) -> void:
 		return
 	if is_multiplayer_active() and not multiplayer.is_server():
 		return
+	if not rotation.supports(mode_id):
+		rotation.reset()
 	if mode_id == GameConfig.MODE_SIGNAL:
 		GameConfig.selected_map_id = "deadlock_bridge"
 	var previous_mode: String = game_mode
@@ -744,6 +755,7 @@ func _broadcast_roster() -> void:
 	var wire := players.duplicate(true)
 	if not wire.is_empty():
 		wire[wire.keys().min()]["round_rules"] = {
+			"rotation_protocol": rotation.PROTOCOL,
 			"preset": GameConfig.round_preset, "count": GameConfig.bot_count,
 		}
 	_rpc_sync_roster.rpc(wire, GameConfig.include_bots_in_mp, GameConfig.selected_map_id,
@@ -827,6 +839,7 @@ func _rpc_sync_roster(
 	if not multiplayer.is_server():
 		if _local_round_settings.is_empty():
 			_local_round_settings = {"preset": GameConfig.round_preset, "count": GameConfig.bot_count}
+		rotation.host_supports_votes = is_same(rules.get("rotation_protocol"), rotation.PROTOCOL)
 		# Legacy hosts only advertise bots on/off and always play Classic.
 		GameConfig.round_preset = GameConfig.ROUND_SHORT if rules.get("preset") == GameConfig.ROUND_SHORT else GameConfig.ROUND_CLASSIC
 		var count := int(rules.get("count", GameConfig.MAX_BOTS))
@@ -916,6 +929,7 @@ func _cancel_loading() -> void:
 func _rpc_return_to_lobby(round_id: int) -> void:
 	if not _sent_by_server() or round_id != _round_id or match_state == MatchState.LOBBY:
 		return
+	rotation.clear_ballot()
 	if match_state == MatchState.LOADING:
 		Deployment.hide()
 		lobby_notice = "Deployment cancelled. A player left or took too long to load. Check teams and try again."
@@ -961,6 +975,7 @@ func _on_peer_disconnected(id: int) -> void:
 		return
 	var removed: bool = players.erase(id)
 	if removed:
+		rotation.departed(id)
 		_broadcast_roster()
 	if removed and match_state == MatchState.LOADING:
 		# Re-check the remaining roster before releasing the barrier.
@@ -1294,6 +1309,7 @@ func _ensure_dedicated_autostart_poll() -> void:
 
 ## Close any existing ENet peer and fall back to offline mode.
 func _reset_peer() -> void:
+	rotation.reset()
 	# Milestone 6: a host leaving takes its room code down with it (fire-and-forget; the
 	# server would expire it anyway). Cancel any pending "host with code" request too.
 	_join_timer.stop()
@@ -1380,6 +1396,7 @@ func _send_room_heartbeat() -> void:
 ## Snapshot of this machine's choices from GameConfig.
 func _build_local_profile() -> Dictionary:
 	return {
+		"rotation_protocol": rotation.PROTOCOL,
 		"round_protocol": ROUND_PROTOCOL,
 		"name": _clean_name(GameConfig.player_name, multiplayer.get_unique_id()),
 		"gender": GameConfig.character_gender,
@@ -1457,6 +1474,7 @@ func _sanitize_profile(profile: Dictionary, peer_id: int) -> Dictionary:
 		team = GameConfig.TEAM_RESISTANCE
 	return {
 		# A peer can advertise only its own compatibility, never the lobby rules.
+		"rotation_protocol": rotation.PROTOCOL if is_same(profile.get("rotation_protocol"), rotation.PROTOCOL) else 0,
 		"round_protocol": ROUND_PROTOCOL if is_same(profile.get("round_protocol"), ROUND_PROTOCOL) else 0,
 		"name": _clean_name(str(profile.get("name", "")), peer_id),
 		"gender": gender,

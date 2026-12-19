@@ -101,10 +101,11 @@ var camera_shake_scale: float = 1.0           # 0.0 (off) .. 1.0 (full camera mo
 
 
 # Keep temporary offline rules out of profile saves, including pause-menu saves.
-enum SoloSession { NONE, PRACTICE, SKIRMISH, SWITCHYARD, SUPPORT }
+enum SoloSession { NONE, PRACTICE, SKIRMISH, SWITCHYARD, SUPPORT, ECHO, R6, LAST_SIGNAL }
 const SWITCHYARD_PATH := "res://scenes/switchyard_12.tscn"
 var split_power := false
 var reverse_yard := false
+var route_code := ""
 var _solo_session := SoloSession.NONE
 var _previous_operator: Dictionary = {}
 
@@ -149,6 +150,22 @@ func operator_for_profile() -> Dictionary:
 	}
 
 
+## Trial variants share the short round, replay and profile safeguards.
+func begin_field_trial(session: SoloSession) -> bool:
+	if session not in [SoloSession.ECHO, SoloSession.R6]:
+		return false
+	if NetworkManager.is_multiplayer_active() or NetworkManager.is_join_pending():
+		return false
+	_begin_solo_session(session)
+	return true
+
+
+func field_trial() -> SoloSession:
+	if _solo_session in [SoloSession.ECHO, SoloSession.R6] and _solo_rules_allowed() and not NetworkManager.is_join_pending():
+		return _solo_session
+	return SoloSession.NONE
+
+
 ## Support uses a full co-op run without replacing the saved mode or arena.
 func begin_support_setup(map_id: String) -> void:
 	_begin_solo_session(SoloSession.SUPPORT)
@@ -175,8 +192,27 @@ func begin_practice() -> void:
 	_begin_solo_session(SoloSession.PRACTICE)
 
 
+func begin_local_challenge(code: String) -> bool:
+	if NetworkManager.is_multiplayer_active() or NetworkManager.is_join_pending():
+		return false
+	if not preload("res://scripts/route_rules.gd").valid(code):
+		return false
+	begin_practice()
+	route_code = code
+	starting_primary = "AR-15"
+	return true
+
+
 func begin_skirmish() -> void:
 	_begin_solo_session(SoloSession.SKIRMISH)
+
+
+func begin_last_signal() -> bool:
+	if NetworkManager.is_multiplayer_active() or NetworkManager.is_join_pending():
+		return false
+	_begin_solo_session(SoloSession.LAST_SIGNAL)
+	selected_map_id = "bio_vault"
+	return true
 
 
 func _begin_solo_session(session: SoloSession) -> void:
@@ -196,11 +232,12 @@ func validate_solo_session(arena_path: String) -> void:
 		return
 	if is_switchyard() and arena_path == SWITCHYARD_PATH:
 		return
-	if _solo_session in [SoloSession.PRACTICE, SoloSession.SKIRMISH] and arena_path == MapRegistryScript.get_scene_path("sector7_ruins") and _solo_rules_allowed():
+	if (is_practice() or is_skirmish()) and arena_path == MapRegistryScript.get_scene_path("sector7_ruins"):
 		return
 	support_trial = SupportTrial.CLASSIC
 	split_power = false
 	reverse_yard = false
+	route_code = ""
 	_solo_session = SoloSession.NONE
 	_previous_operator.clear()
 	# Continue and career results need the actual map when the selection is stale.
@@ -218,8 +255,12 @@ func is_practice() -> bool:
 	return _solo_session == SoloSession.PRACTICE and _solo_rules_allowed()
 
 
+func is_last_signal() -> bool:
+	return _solo_session == SoloSession.LAST_SIGNAL and not NetworkManager.is_multiplayer_active()
+
+
 func is_skirmish() -> bool:
-	return _solo_session == SoloSession.SKIRMISH and _solo_rules_allowed()
+	return _solo_session in [SoloSession.SKIRMISH, SoloSession.ECHO, SoloSession.R6] and _solo_rules_allowed()
 
 
 func clear_solo_session() -> void:
@@ -238,6 +279,7 @@ func clear_solo_session() -> void:
 	support_trial = SupportTrial.CLASSIC
 	split_power = false
 	reverse_yard = false
+	route_code = ""
 	_solo_session = SoloSession.NONE
 
 
@@ -264,6 +306,10 @@ func is_tdm() -> bool:
 ## v0.1.8: True while the current / upcoming match is Co-op Wave Survival.
 func is_coop() -> bool:
 	return game_mode == MODE_COOP
+
+
+func splicer_enabled() -> bool:
+	return is_last_signal() or support_enabled(SupportTrial.SPLICER)
 
 
 func support_enabled(feature: int = SupportTrial.BOTH) -> bool:

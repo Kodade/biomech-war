@@ -97,6 +97,7 @@ var _lobby_actions: HBoxContainer
 var _lobby_box: VBoxContainer   # roster + start / leave (shown when hosting or connected)
 var _lobby_header: Label
 var _edit_lobby_btn: Button
+var _rotation_editor := preload("res://scripts/rotation_editor.gd").new()
 var _back_to_lobby_btn: Button
 var _start_warning: Label
 var _join_target: Control
@@ -668,7 +669,7 @@ func _apply_selections_to_config() -> void:
 	GameConfig.character_skin = _skin_btn.get_item_text(_skin_btn.selected)
 	GameConfig.starting_primary = _get_selected_primary()
 	var is_client_in_lobby: bool = NetworkManager.is_multiplayer_active() and not NetworkManager.is_host()
-	if not is_client_in_lobby and _map_btn != null and _map_btn.selected >= 0 and _map_btn.selected < MapRegistryScript.MAPS.size():
+	if not is_client_in_lobby and NetworkManager.rotation.itinerary.is_empty() and _map_btn != null and _map_btn.selected >= 0 and _map_btn.selected < MapRegistryScript.MAPS.size():
 		var map_entry: Dictionary = MapRegistryScript.MAPS[_map_btn.selected]
 		GameConfig.selected_map_id = str(map_entry.get("id", MapRegistryScript.DEFAULT_MAP_ID))
 	var callsign: String = _callsign_edit.text.strip_edges()
@@ -891,16 +892,65 @@ func _on_loadout_changed() -> void:
 	NetworkManager.update_local_profile()
 
 
+## A shared launcher can supply a callback to reopen its own menu on Back.
+func open_local_challenge(on_back := Callable()) -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	var previous := get_viewport().gui_get_focus_owner() if not on_back.is_valid() else null
+	var panel := preload("res://scripts/route_panel.gd").new()
+	add_child(panel)
+	panel.setup(_launch_route, func():
+		panel.queue_free()
+		if on_back.is_valid():
+			on_back.call()
+		elif is_instance_valid(previous) and previous.is_visible_in_tree():
+			previous.grab_focus()
+		else:
+			_quick_play_btn.grab_focus()
+	)
+
+
+func _launch_route(code: String) -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	_apply_selections_to_config()
+	if GameConfig.begin_local_challenge(code):
+		_load_solo_arena(GameConfig.selected_map_id)
+
+
+func launch_field_trial(session: GameConfig.SoloSession) -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	_apply_selections_to_config()
+	if GameConfig.begin_field_trial(session):
+		_load_solo_arena(GameConfig.selected_map_id)
+
+
+func launch_last_signal() -> void:
+	if Deployment.visible or _joining() or NetworkManager.is_multiplayer_active():
+		return
+	get_tree().change_scene_to_file("res://scenes/last_signal.tscn")
+
+
 func open_field_trials() -> void:
 	if Deployment.visible or _joining() or not NetworkManager.is_host() or has_node("FieldTrials"):
 		return
 	_trials_btn.grab_focus()
 	var trials := preload("res://scripts/ui/field_trials.gd").new()
 	trials.name = "FieldTrials"
+	trials.kit_selected.connect(launch_field_trial)
+	trials.pilot_selected.connect(launch_last_signal)
+	trials.weekly_selected.connect(func(): open_local_challenge(_return_to_weekly))
 	trials.switchyard.connect(open_switchyard)
 	trials.support.connect(_start_support_trial)
 	trials.signal_theft.connect(select_signal_theft)
 	add_child(trials)
+
+
+func _return_to_weekly() -> void:
+	open_field_trials()
+	if has_node("FieldTrials"):
+		$FieldTrials.find_child("Weekly", true, false).grab_focus()
 
 
 func _start_support_trial(map_id: String, choice: int) -> void:
@@ -1280,6 +1330,8 @@ func _build_multiplayer_panel() -> PanelContainer:
 	_edit_lobby_btn = Button.new()
 	_edit_lobby_btn.pressed.connect(_edit_lobby)
 	_lobby_box.add_child(_edit_lobby_btn)
+	_lobby_box.add_child(_rotation_editor)
+	_rotation_editor.edited.connect(_refresh_lobby)
 
 	_back_to_lobby_btn = Button.new()
 	_back_to_lobby_btn.text = "BACK TO LOBBY"
@@ -1633,6 +1685,7 @@ func _refresh_lobby() -> void:
 	_leave_btn.text = "CANCEL JOIN" if joining else "LEAVE LOBBY"
 	_waiting_label.visible = joining or (in_lobby and not is_host)
 	_waiting_label.text = "Joining…" if joining else "Waiting for host"
+	_rotation_editor.refresh(is_host)
 	_edit_lobby_btn.visible = in_lobby and (is_host or GameConfig.is_tdm())
 	_edit_lobby_btn.text = "MAP & MATCH SETTINGS" if is_host else "CHOOSE TEAM"
 	_start_btn.visible = is_host
@@ -1653,7 +1706,7 @@ func _refresh_lobby() -> void:
 	_public_room_check.disabled = in_lobby and not is_host
 	_public_room_check.set_pressed_no_signal(NetworkManager.is_public_room)
 	if _map_btn != null:
-		_map_btn.disabled = GameConfig.is_signal_theft() or joining or (in_lobby and not is_host)
+		_map_btn.disabled = GameConfig.is_signal_theft() or joining or (in_lobby and not is_host) or not NetworkManager.rotation.itinerary.is_empty()
 		_select_map_dropdown_by_id(GameConfig.selected_map_id)
 	_refresh_map_info()
 	_refresh_mode_widgets()
@@ -1780,7 +1833,7 @@ func _wire_menu_focus_neighbors() -> void:
 			if _is_control_navigable(ctrl):
 				right_rows.append([ctrl])
 	else:
-		for ctrl in [_bots_check, _public_room_check, _edit_lobby_btn, _copy_code_btn]:
+		for ctrl in [_bots_check, _public_room_check, _edit_lobby_btn] + _rotation_editor.get_children() + [_copy_code_btn]:
 			if _is_control_navigable(ctrl):
 				right_rows.append([ctrl])
 

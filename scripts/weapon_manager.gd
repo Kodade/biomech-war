@@ -383,6 +383,13 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 
 	# Equip the player's chosen starting primary (AR-15 / MP5 / M870 / M24)
 	current_slot = int(STARTING_PRIMARY_SLOTS.get(GameConfig.starting_primary, 1))
+	# Only the local offline inventory changes. Never alter host proxy slots.
+	match GameConfig.field_trial():
+		GameConfig.SoloSession.R6:
+			preload("res://scripts/r6_carbine.gd").equip(weapons[1])
+			current_slot = 1
+		GameConfig.SoloSession.ECHO:
+			weapons[6].merge({"name": "ECHO PUCK", "model_id": "echo"}, true)
 	_send_input.call_deferred("equip", current_slot)
 
 	# Optional v0.1.5 projectile scripts (see PLASMA_PROJECTILE_PATH note above)
@@ -1117,6 +1124,13 @@ func _fire_rocket() -> void:
 
 
 func _throw_grenade(is_flash: bool) -> void:
+	if is_flash and weapons[6].model_id == "echo":
+		var puck := preload("res://scripts/echo_puck.gd").new()
+		get_tree().current_scene.add_child(puck)
+		var aim := -camera.global_basis.z
+		puck.global_position = _launch_position(aim, 0.9)
+		puck.velocity = aim * 12.0 + Vector3.UP * 2.5
+		return
 	var nade := RigidBody3D.new()
 	var arc := not is_flash and GameConfig.support_enabled(GameConfig.SupportTrial.ARC)
 	nade.set_script(ArcClamp if arc else GrenadeScript)

@@ -34,7 +34,9 @@ Classic keeps 10 minutes and 25 FFA or 35 team kills. Short uses four minutes an
 
 **Gates.** At least four of five newcomers should find Practice unaided, switch firearms and restore a saved setup. Repeat on a physical controller at 720p. Target repeat solo deployment under three seconds. On a physical M2 Mac and an integrated Radeon, aim for 60 FPS with 95% of frame intervals under 20 ms across ten minutes including smoke and an eight-bot wave.
 
-### Field Trials · in development and proposed follow-ups
+### Medium term · Field Trials and proposed follow-ups
+
+These playable prototypes still need player tests before they become standard modes or equipment.
 
 #### 1. Signal Theft on Deadlock Bridge · in development
 
@@ -54,7 +56,7 @@ Test **Split Power** with the RPG in the mail car, Phase-40 in the trench and am
 
 #### 3. Equipment and a support enemy
 
-The offline **Co-op Support** trial runs ten waves on any standard arena. Try Splicer and Arc clamp separately or together. Echo and R-6 remain proposals.
+The offline **Co-op Support** trial runs ten waves on any standard arena. Try Splicer and Arc clamp separately or together. Echo and R-6 each have a separate solo Sector 7 trial with the Skirmish clock and kill limit.
 
 - **Echo puck** replaces flash. Play three seconds of surface-specific footsteps and a reload. A blink and final click reveal it. Bots investigate once. Players can shoot it or wait.
 - **R-6 carbine** replaces the AR-15. Try a modest optic, 12 rounds, 42 damage and 0.25 seconds between semi-auto shots. Even an 84-damage headshot needs a follow-up.
@@ -63,11 +65,17 @@ The offline **Co-op Support** trial runs ten waves on any standard arena. Try Sp
 
 **Gate.** Players should explain when to trade for each item and how to counter it. Check puck deception and disclosure on headphones, speakers and captions with matching cue timing.
 
+#### 4. Last Signal, Weekly Route and rotations · in development
+
+The solo Last Signal pilot covers two Bio-Vault rooms, a choice of escort and route, dropped-core recovery, two revives and a relay defense. Press leaves the same interruptible armor repair used in Co-op Support.
+
+Weekly Route uses versioned Sector 7 codes with difficulty and seed, fixed starts, timed gates, local bests, a route recap and the Night Runner plate. Listen hosts can save [three-match rotations](PLAYING_MULTIPLAYER.md#arena-rotation) with two-choice votes.
+
 ### Long term · after playtests · proposals
 
-1. **Last Signal.** Prototype two Bio-Vault rooms before linking a 15–20 minute co-op operation alongside survival. Copy iris data and risk a detour for a Foundry shortcut. Disable repairs to remove a Splicer or the press to remove an armored escort. Carry the core to Deadlock and defend a truck against the Juggernaut. Report which escort was removed. The host carries stage, choices and lives. Support solo switches, a carrier sidearm, dropped-core recovery, stage revivals and retries without accounts. Scale groups before health. Test solo, duo and full squads. Four of five groups should explain the effect of their factory choice.
+1. **Last Signal.** Expand the two-room solo pilot by linking a 15–20 minute co-op operation alongside survival. Copy iris data and risk a detour for a Foundry shortcut. Disable repairs to remove a Splicer or the press to remove an armored escort. Carry the core to Deadlock and defend a truck against the Juggernaut. Report which escort was removed. The host carries stage, choices and lives. Support solo switches, a carrier sidearm, dropped-core recovery, stage revivals and retries without accounts. Scale groups before health. Test solo, duo and full squads. Four of five groups should explain the effect of their factory choice.
 2. **Choose one arena after Switchyard.** If Signal Theft earns rematches, test **Floodgate 6** for 4–8 players with an exposed power bridge, sheltered armor culvert and side stairs. Later preview alternating sluices in the lobby and keep water below foot level. If Last Signal draws repeat groups, test **Listening Post** for solo or co-op with a gallery, receiver, trench and two approaches per objective. Pair radio warnings with lit sector numbers. Keep the dish sweep decorative until readable at all presets.
-3. **Local challenges.** Generate weekly codes containing map, rules version, difficulty and seed. Compare matching runs and award cosmetic plates, decals and patches without affecting team recognition. Try saved three-match rotations and two-choice votes. Start recaps with a local event map of routes, holds and the last stand. Consider bodycam replay only if players revisit recaps.
+3. **Local challenges.** Try more routes, cosmetic decals and patches. Extend event maps to holds and the last stand. Consider bodycam replay only if players revisit recaps.
 
 **Investment gate.** Invite the same five groups back after two weeks. Build another route if at least three try a different plan. Defer ranked queues, a full editor and mobile until returning groups ask.
 
