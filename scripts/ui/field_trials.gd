@@ -51,9 +51,11 @@ func _catalog() -> void:
 		_trial("Weekly", "WEEKLY ROUTE    /    SECTOR 7", "Race five or six gates, share your code and earn a local plate.", _weekly)
 		_trial("Pilot", "LAST SIGNAL    /    BIO-VAULT", "Copy iris data, choose a route and carry the core to the relay with your 1911.", _pilot)
 	if online and NetworkManager.is_public_room:
-		_label("Turn off public listing in the lobby to play Signal Theft.", 17, Color("b8d8ff"))
+		_label("Turn off public listing in the lobby to play private trials.", 17, Color("b8d8ff"))
 	else:
 		_trial("Signal", "SIGNAL THEFT    /    SOLO OR PRIVATE LOBBY", "Hold the moving signal on Deadlock Bridge. First to 90 in five minutes. Tap to ping, hold for orders.", _select_signal)
+		if NetworkManager.can_select_yard():
+			_trial("Switchyard", "SWITCHYARD 12    /    PRIVATE", "Duel or 2v2 with friends. No bots or career credit. Ends swap after each round.", _open_yard)
 	_finish_page()
 
 

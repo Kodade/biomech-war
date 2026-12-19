@@ -66,7 +66,7 @@ func current_setup() -> Dictionary:
 
 
 func overwrite(index: int) -> void:
-	if not GameConfig.is_signal_theft():
+	if not GameConfig.is_signal_theft() and not GameConfig.is_switchyard():
 		kits[index].merge(current_setup(), true)
 
 

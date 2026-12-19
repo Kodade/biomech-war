@@ -19,9 +19,23 @@ A guest on the earlier development build can still join Classic with competitive
 
 ## Arena rotation
 
-In a hosted lobby, choose **Set Up Rotation**, select three different arenas and choose **Save & Enable Rotation**. Picking a duplicate swaps the two slots. The order is saved on the host’s machine. Rotations start off in each new lobby. They work in FFA, Team Deathmatch and co-op. Selecting Signal Theft stops the rotation.
+In a hosted lobby, choose **Set Up Rotation**, select three different arenas and choose **Save & Enable Rotation**. Picking a duplicate swaps the two slots. The order is saved on the host’s machine. Rotations start off in each new lobby. They work in FFA, Team Deathmatch and co-op. Selecting Signal Theft or Switchyard stops the rotation.
 
 After the first two matches, vote once for the scheduled arena on the left or the alternate on the right. Wait for votes before the host selects **Return to Lobby**. Ties and empty ballots keep the scheduled arena. A departing guest’s vote is removed. Older compatible guests follow the chosen arena without a ballot. The saved order survives a vote. To choose a map manually, select **Stop Rotation** or finish the third match.
+
+## Switchyard 12
+
+Keep public listing off. The host opens **Field Trials → Switchyard 12**, selects Duel or 2v2, chooses pickups and a starting end, then selects **Apply to Lobby**. Everyone needs the updated build. This trial runs on a player’s machine and uses no bots.
+
+- **Duel** needs exactly two people. The host starts at the selected end.
+- **2v2** needs four people, two per team. Resistance starts at the selected end. Use **Map & Match Settings** as host or **Choose Team** as a guest to change sides.
+- **Classic** puts both power weapons at Dispatch. **Split Power** leaves ammo there. Find the RPG-7 in the mail car and the Phase-40 in the service trench. Reminders repeat every minute.
+
+Check the roster and select **Start Match**. The round preset controls time and kills independently of pickups. After a completed round, **Return to Lobby** swaps ends and keeps teams together. A departure during loading or play cancels the round. A replacement can join in the lobby and the starting ends stay the same.
+
+To leave the trial together, the host can choose a standard mode under **Map & Match Settings** or apply a saved kit. Guests can apply only the opening gun. You cannot overwrite kits with trial settings. Trials leave career records and Continue unchanged.
+
+For a local regression check after importing the project in Godot 4.7.2, run `python3 tests/run_trial_peers.py yard_duel` and `python3 tests/run_trial_peers.py yard_teams`. They start isolated loopback peers and check both pickup layouts, mirrored spawns, lobby return and a mid-round departure.
 
 ## Signal Theft
 

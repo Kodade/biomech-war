@@ -16,13 +16,20 @@ func _ready() -> void:
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 12)
 	center.add_child(stack)
-	_line(stack, "EXPERIMENTAL    /    PRIVATE OFFLINE    /    NO CAREER", 15, Color("ffc759"))
+	var online := NetworkManager.is_multiplayer_active()
+	_line(stack, "PRIVATE HOST    /    NO BOTS    /    NO CAREER" if online else "EXPERIMENTAL    /    PRIVATE OFFLINE    /    NO CAREER", 15, Color("ffc759"))
 	_line(stack, "SWITCHYARD 12", 34, Color("e6f2ff"))
 	_line(stack, "Classic     •     Both weapons at Dispatch\nSplit Power     •     RPG-7 in Mail Car, Phase-40 in Trench\nAmmo at Dispatch in Split Power. Cache reminders every minute.", 17, Color("b8d8ff"))
-	var teams := _choice(stack, "DUEL   /   1 BOT", "2v2   /   3 BOTS")
+	var teams := _choice(stack, "DUEL   /   2 PLAYERS" if online else "DUEL   /   1 BOT", "2v2   /   4 PLAYERS" if online else "2v2   /   3 BOTS")
 	var split := _choice(stack, "CLASSIC", "SPLIT POWER")
 	var reverse := _choice(stack, "START   /   END A", "START   /   END B")
-	var deploy := _button(stack, "DEPLOY")
+	if online:
+		_line(stack, "Start end for host in Duel or Resistance in 2v2. Ends swap on rematch.", 15, Color("ffc759"))
+		if GameConfig.private_yard:
+			teams.button_pressed = GameConfig.is_tdm()
+			split.button_pressed = GameConfig.split_power
+			reverse.button_pressed = GameConfig.reverse_yard
+	var deploy := _button(stack, "APPLY TO LOBBY" if online else "DEPLOY")
 	deploy.pressed.connect(func():
 		launch.emit(teams.button_pressed, split.button_pressed, reverse.button_pressed)
 		_close()

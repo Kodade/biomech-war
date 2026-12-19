@@ -50,6 +50,8 @@ Tap for a static team ping or hold for Move, Cover or Need ammo. Show landmark, 
 
 #### 2. Switchyard 12 and Split Power · in development
 
+A [private listen host](PLAYING_MULTIPLAYER.md#switchyard-12) can start a two-player duel or a balanced four-player 2v2. Completed rounds mirror the next opening. A departure during loading or play cancels the round and keeps the same ends.
+
 The offline trial supports duels against one bot and 2v2 with three bots in a 36 × 32 m yard, with staggered entrances and sheltered ends. Give the loud mail car two exits, put a blind turn and combined power crate at Dispatch, and screen a longer flank in the service trench. Aim for first contact in 4–8 seconds in duels.
 
 Test **Split Power** with the RPG in the mail car, Phase-40 in the trench and ammo at Dispatch. Announce both caches every 60 seconds and retain classic pickups. Mirror ten paired 2v2 openings. Each cache should draw at least three first pushes. Adjust cover before damage.

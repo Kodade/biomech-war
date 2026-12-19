@@ -31,6 +31,10 @@ func _ready() -> void:
 	_build_dispatch()
 	_light_yard()
 	_session.start_session(_pickups(), _bots(side))
+	if GameConfig.private_yard:
+		# The multiplayer load barrier creates the local HUD later.
+		_next_alert = 0.0
+		return
 	if side < 0:
 		$Player.rotation.y = PI
 	if GameConfig.split_power:
@@ -53,7 +57,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _announce() -> void:
-	$Player.hud.show_toast("SPLIT POWER    /    MAIL CAR • RPG-7     |     SERVICE TRENCH • PHASE-40", 4.0)
+	var local := get_node_or_null("Player_%d" % multiplayer.get_unique_id()) if GameConfig.private_yard else $Player
+	if local == null:
+		return
+	local.hud.show_toast("SPLIT POWER    /    MAIL CAR • RPG-7     |     SERVICE TRENCH • PHASE-40", 4.0)
 
 
 func _pickups() -> Array:

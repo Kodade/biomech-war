@@ -449,6 +449,7 @@ func spawn_players() -> void:
 		peer_ids.append(int(raw_id))
 	peer_ids.sort()
 
+	var yard_slots := {"resistance": 0, "biomech": 2}
 	for idx: int in range(peer_ids.size()):
 		var pid: int = peer_ids[idx]
 		var info: Dictionary = players_dict[pid] if players_dict.has(pid) else {}
@@ -474,4 +475,10 @@ func spawn_players() -> void:
 			player.team_id = ""
 		player.set_multiplayer_authority(pid)
 		player.position = _signal_spawn(player.team_id) if GameConfig.is_signal_theft() else _player_spawn_points[idx % _player_spawn_points.size()]
+		if GameConfig.private_yard:
+			# Each end has two lanes. Duellists take the first lane at opposite ends.
+			var slot: int = yard_slots[player.team_id] if tdm_active else idx * 2
+			if tdm_active:
+				yard_slots[player.team_id] += 1
+			player.position = _player_spawn_points[slot]
 		_arena.add_child(player)

@@ -103,6 +103,8 @@ var camera_shake_scale: float = 1.0           # 0.0 (off) .. 1.0 (full camera mo
 # Keep temporary offline rules out of profile saves, including pause-menu saves.
 enum SoloSession { NONE, PRACTICE, SKIRMISH, SWITCHYARD, SUPPORT, ECHO, R6, LAST_SIGNAL }
 const SWITCHYARD_PATH := "res://scenes/switchyard_12.tscn"
+# Network rules are temporary and never register a fifth classic arena.
+var private_yard := false
 var split_power := false
 var reverse_yard := false
 var route_code := ""
@@ -120,6 +122,8 @@ func wave_limit() -> int:
 
 
 func competitive_bot_count() -> int:
+	if private_yard:
+		return 0
 	if is_switchyard():
 		return 3 if is_tdm() else 1
 	if is_skirmish():
@@ -185,6 +189,8 @@ func begin_switchyard(teams: bool, split: bool, reverse: bool) -> bool:
 
 
 func is_switchyard() -> bool:
+	if private_yard:
+		return NetworkManager.is_multiplayer_active()
 	return _solo_session == SoloSession.SWITCHYARD and not NetworkManager.is_multiplayer_active()
 
 

@@ -125,11 +125,13 @@ func _kits() -> void:
 	var apply_title := "Apply kit"
 	if not NetworkManager.is_host():
 		apply_title = "Apply opening gun only   /   Host controls rules"
+	elif GameConfig.private_yard:
+		apply_title = "Apply kit   /   Leave Switchyard"
 	elif not NetworkManager.rotation.itinerary.is_empty():
 		apply_title = "Apply kit   /   Keep rotation arena"
 	_button(apply_title, _apply)
 	_button("Rename", _rename)
-	if not GameConfig.is_signal_theft():
+	if not GameConfig.is_signal_theft() and not GameConfig.is_switchyard():
 		_button("Overwrite with current setup…", _confirm)
 	_button("Back", _close)
 	_focus(_rows[focus_row][0])

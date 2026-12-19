@@ -523,7 +523,7 @@ func _process(delta: float) -> void:
 	if _echo_time > 0.0:
 		_echo_time -= delta
 		_echo_caption.visible = _echo_time > 0.0
-	if _toast_timer > 0.0:
+	if _toast_timer > 0.0 and toast_label.visible:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
 			toast_label.text = ""
@@ -2713,6 +2713,9 @@ func show_pause_menu(visible_flag: bool) -> void:
 		return
 	_pause_backdrop.visible = visible_flag
 	_pause_panel.visible = visible_flag
+	# Preserve the remaining reading time for cache alerts, including live network play.
+	if GameConfig.is_switchyard() and GameConfig.split_power:
+		toast_label.visible = not visible_flag
 	if visible_flag:
 		_resume_btn.grab_focus()
 	if visible_flag and _scoreboard_panel != null:

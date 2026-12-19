@@ -117,6 +117,11 @@ func _run() -> void:
 	for reverse in [false, true]:
 		await _start(false, true, reverse)
 		var bot := current_scene.get_node("Bot_0")
+		player.hud.show_pause_menu(true)
+		player.hud._process(5.0)
+		_check(not player.hud.toast_label.visible, "Pause hides cache reminder")
+		player.hud.show_pause_menu(false)
+		_check(player.hud.toast_label.visible and player.hud.toast_label.text.contains("PHASE-40"), "Resume restores reminder")
 		_check(not bot._check_line_of_sight(player), "Sheltered duel")
 		# Push to the near car door at walking speed, then hold the angle.
 		var start := Engine.get_physics_frames()
