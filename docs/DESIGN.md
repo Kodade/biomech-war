@@ -25,7 +25,7 @@
 
 ## 3. Health, Armor & Damage Model
 
-- **Health (HP):** `100` max. Reaching `0` kills the player/bot (respawn after 4 seconds).
+- **Health (HP):** `100` max. Reaching `0` kills the player/bot (respawn after 3 seconds, then a 2.5-second spawn shield).
 - **Bulletproof Vest (Armor):** `0` on spawn, up to `100` when picked up from Vest Crates on the map.
 - **Damage Absorption:**
   - **Body shots:** Vest absorbs **65%** of incoming bullet damage (reducing armor by the absorbed amount); remaining **35%** hits HP.
@@ -56,7 +56,7 @@ Three local kits store the arena, mode, preset, competitive bot count, difficult
 ### Map Pickups (Respawn Timers)
 - **Power Crate** (Overpass center): respawns every `60s`.
 - **Bulletproof Vest** (+100 Armor, 2 locations): respawns every `35s`.
-- **Ammo Crate** (+2 mags for all held weapons + 1 Frag/Flash, 3 locations): respawns every `20s`.
+- **Ammo Crate** (+2 mags for each firearm, reserve capped at 5 mags, + 1 Frag/Flash/Smoke up to 2 each): respawns every `20s`.
 
 ---
 
