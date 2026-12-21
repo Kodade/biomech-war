@@ -28,7 +28,8 @@ func run() -> void:
 	var manager = actor.weapon_manager
 	manager.set_process(false)
 	await process_frame
-	var enabled := OS.get_cmdline_user_args().has("--realism")
+	var args := OS.get_cmdline_user_args()
+	var enabled := args.has("--realism") and not args.has("--legacy-presentation")
 	if OS.get_cmdline_user_args().has("--expect-fallback"):
 		check(not actor.realism_active and manager._reload_pose != null, "invalid asset fallback")
 		quit(1 if failures else 0)
@@ -38,6 +39,8 @@ func run() -> void:
 		check(not actor._fp_sleeves.get_child(0).visible and not manager._reload_pose, "one set of arms")
 		await check_aim(actor, manager)
 		check_framing(actor, manager)
+		check_wall_approach(actor, manager)
+		check_wall_equip(actor, manager)
 		check_reload(actor, manager)
 		manager.switch_slot(2)
 		check(not actor.realism_active and manager._viewmodel_root.transform == Transform3D.IDENTITY, "ordinary slot")
@@ -126,6 +129,47 @@ func check_aim(actor, manager) -> void:
 		manager._process(.016)
 		var relative: Basis = camera.global_basis.inverse() * runtime.pair.global_basis
 		check((relative.get_euler().length() > .001) == (shake > 0), "turn lag at shake %.1f" % shake)
+
+
+# Drive the same probe distances at two speeds without moving the gameplay camera.
+func check_wall_approach(actor, manager) -> void:
+	var camera: Camera3D = actor.camera
+	var eye := camera.global_transform
+	var source: Vector3 = manager._get_muzzle_world_position()
+	for speed in [2.6, 6.2]:
+		var previous := 2.0
+		var nearest := 2.0
+		var step: float = speed / 60.0
+		var distance := 1.5
+		while distance > .4:
+			distance = maxf(.4, distance - step)
+			manager._rifle.clearance = distance
+			manager._process(1.0 / 60)
+			var depth := -camera.to_local(manager._active_muzzle.global_position).z
+			nearest = minf(nearest, distance - depth)
+			if previous < 2 and absf(depth - previous) > step + .02:
+				check(false, "abrupt muzzle travel at %.1f m/s" % speed)
+			previous = depth
+		check(nearest > 0, "wall gap %.3f m at %.1f m/s" % [nearest, speed])
+		manager._rifle.clearance = 2
+		manager._process(1.0)
+	check(camera.global_transform == eye and manager._get_muzzle_world_position().is_equal_approx(source),
+			"approach preserves camera and shot source")
+
+
+func check_wall_equip(actor, manager) -> void:
+	var camera: Camera3D = actor.camera
+	manager.switch_slot(2)
+	manager._process(.5)
+	manager.switch_slot(1)
+	for delta in [0.0, .008, .008]:
+		if delta > 0:
+			manager._process(delta)
+		var depth := -camera.to_local(manager._active_muzzle.global_position).z
+		check(depth > .2 and depth < .4, "safe equip before probe %.3f m" % depth)
+	manager._rifle.clearance = 2
+	manager._process(.5)
+	check(-camera.to_local(manager._active_muzzle.global_position).z > .9, "extends in open space")
 
 
 func begin(manager, rounds: int) -> void:

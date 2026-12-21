@@ -17,8 +17,9 @@ zero immediately. The generic reload clip is suppressed for this pair.
 The lens shader uses the projected center ray and opaque hood depth.
 The four HUD bars hide only when the center ray clears the front and rear hood openings. Wall clearance uses two world
 rays and eased scaling around the eye with a stock near-plane guard.
-This is cosmetic. A sudden obstruction can overtake the easing, and the
-two rays cannot cover every edge or part of the arm silhouette.
+[Stage D](route.md) caps inward travel against the latest probe while
+retaining the eased return. The two rays cannot cover every edge or
+part of the arm silhouette.
 
 ## Focused checks
 

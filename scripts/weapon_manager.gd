@@ -426,6 +426,8 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	_refresh_viewmodel()
 	_base_pos = _hip_pos
 	position = _hip_pos
+	if _rifle:
+		_rifle.equip_pose(self)
 	_emit_state()
 
 
@@ -568,6 +570,8 @@ func switch_slot(slot: int) -> void:
 	_send_input("equip", slot)
 	_set_scoped(false)
 	_refresh_viewmodel()
+	if _rifle:
+		_rifle.equip_pose(self)
 	_emit_state()
 
 

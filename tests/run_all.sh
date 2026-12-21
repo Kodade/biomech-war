@@ -96,9 +96,10 @@ for t in test_assets_and_audio test_soundscape test_character_motion test_combat
   test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_deployment_options test_settings_integration \
   test_round_presets test_round_compatibility test_field_trials test_switchyard_12 test_splicer test_signal_theft \
   test_field_kit_trials test_last_signal test_local_challenge \
-  test_resistance_rig test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_rifle_runtime; do
+  test_resistance_rig test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_vault_light test_rifle_runtime; do
   run_godot_test "$t" "$t"
 done
+run_godot_test test_rifle_rollback test_rifle_runtime -- --realism --legacy-presentation
 run_godot_test test_rifle_runtime_enabled test_rifle_runtime -- --realism
 run_godot_test test_realism_stride_enabled test_realism_stride -- --realism
 

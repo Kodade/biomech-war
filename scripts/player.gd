@@ -120,11 +120,14 @@ var _collider: CollisionShape3D
 const Stride := preload("res://scripts/realism/stride.gd")
 var _stride := Stride.new()
 var _stride_origin := Vector3.INF
+var _view_fill: OmniLight3D
 var realism_active := false:
 	set(active):
 		if active != realism_active:
 			_reset_stride()
 			realism_active = active
+			if _view_fill and get_parent().has_method("set_vault_view_light"):
+				get_parent().set_vault_view_light(_view_fill, _flashlight, active)
 
 var _footstep_timer: float = 0.0
 var _last_attack_weapon: String = "AR-15"
@@ -507,6 +510,7 @@ func _build_player_nodes() -> void:
 	bounce.light_energy = 2.8
 	bounce.omni_range = 1.4
 	camera.add_child(bounce)
+	_view_fill = bounce
 
 	weapon_manager = Node3D.new()
 	weapon_manager.set_script(WeaponManagerScript)

@@ -2,20 +2,23 @@ extends RefCounted
 ## One local presentation per equip. WeaponManager retains the shot transform.
 signal contact(cue: String)
 
+const VaultLight := preload("res://scripts/realism/vault_light.gd")
 const Pair := preload("res://scripts/realism/rifle_pair.gd")
 const MOTION_PATH := "res://scripts/realism/rifle_motion.gd"
 
 var pair: Pair
 var motion: RefCounted
 var glass := ShaderMaterial.new()
-var clearance := 2.0
-var _distance_scale := 1.0
+# Equip can run during input handling, outside a safe physics query.
+# Assume the wall is at capsule distance until the first physics probe.
+var clearance := .4
+var _distance_scale := (.4 - .08) / 1.08
 var _elapsed := 0.0
 var _empty := false
 
 
 static func create(model: String, actor: CharacterBody3D):
-	if model != "ar15" or not OS.get_cmdline_user_args().has("--realism"):
+	if model != "ar15" or not VaultLight.enabled():
 		return null
 	if not actor or not actor.has_method("realism_carry") or not actor.is_local_authority():
 		return null
@@ -37,6 +40,13 @@ func ready() -> void:
 	glass.shader = preload("res://scripts/realism/reflex.gdshader")
 	pair.rifle.get_node("Lens").material_override = glass
 	set_aim(false)
+
+
+# The slot key can arrive after present() on this frame. Scale about the
+# camera now, without advancing carry, changing the shot source or querying space.
+func equip_pose(manager: Node3D) -> void:
+	var pose := manager.transform.scaled(Vector3.ONE * _distance_scale)
+	manager._viewmodel_root.transform = manager.transform.affine_inverse() * pose
 
 
 func set_aim(aiming: bool) -> void:
@@ -92,8 +102,12 @@ func present(manager: Node3D, delta: float, ads: bool) -> void:
 	var framing := narrow * lift
 	offset += Vector3(.035, .055, -.14) * framing
 	# Scale about the eye to pull the muzzle in without changing the sight line.
-	var target := clampf((clearance - .08) / (1.08 + .14 * framing), .18, 1.0)
+	var reach := 1.08 + .14 * framing
+	var target := clampf((clearance - .08) / reach, .18, 1.0)
 	_distance_scale = lerpf(_distance_scale, target, 1.0 - exp(-22.0 * delta))
+	# At running speed the eased pose can lag the probe by several frames.
+	# Allow half the buffer for easing, then follow the wall until we slow.
+	_distance_scale = minf(_distance_scale, maxf(.18, (clearance - .04) / reach))
 	var pose := Transform3D(Basis.from_euler(angle), offset).scaled(Vector3.ONE * _distance_scale)
 	# Keep the rear of the stock ahead of the 50 mm near plane during kick.
 	var receiver: AABB = pose * pair.transform * Pair.BOUNDS.Receiver
