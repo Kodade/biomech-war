@@ -14,7 +14,7 @@ FAILED=0
 check() {
   local label="$1" path="$2" needle="${3:-}" body status
   body="$(mktemp)"
-  status="$(curl -sS -L -o "$body" -w '%{http_code}' "$BASE$path" || echo 000)"
+  status="$(curl -sS -L --max-time 15 -o "$body" -w '%{http_code}' "$BASE$path" || echo 000)"
   if [[ "$status" != "200" ]]; then
     echo "FAIL  $label  $path  HTTP $status"
     FAILED=1
@@ -28,11 +28,14 @@ check() {
 }
 
 check "Landing page" "/" "v$VERSION release notes"
+if [[ -n "${SITE_COMMIT:-}" ]]; then
+  check "Site revision" "/site-revision.txt" "$SITE_COMMIT"
+fi
 check "Room service health" "/health" '"ok":true'
 check "Public room list" "/rooms" ""
 check "Docs home" "/docs/" "Current release: <a href=\"CHANGELOG/\">v$VERSION</a>"
-check "Changelog" "/docs/CHANGELOG/" "$VERSION"
-check "Install guide" "/docs/guide/install/" "v$VERSION"
+check "Changelog" "/docs/CHANGELOG/" "[$VERSION] - "
+check "Install guide" "/docs/guide/install/" "BioMechWar-v$VERSION-macOS-signed.dmg"
 check "First match" "/docs/guide/first-match/" "PRACTICE / SECTOR 7"
 check "Multiplayer guide" "/docs/PLAYING_MULTIPLAYER/" "id=\"host-and-join\""
 check "Desktop builds" "/docs/DESKTOP_APPS/" "id=\"manual-macos-recovery\""
@@ -41,7 +44,7 @@ check "Docs stylesheet" "/docs/assets/brand.css" "--md-default-bg-color"
 check "Sitemap" "/docs/sitemap.xml" "guide/troubleshooting/"
 
 # /docs without a slash must redirect to /docs/.
-redirect="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/docs" || true)"
+redirect="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/docs" || true)"
 if [[ "$redirect" == "301 $BASE/docs/" ]]; then
   echo "PASS  Docs redirect  /docs"
 else

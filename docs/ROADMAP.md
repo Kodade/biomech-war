@@ -2,7 +2,7 @@
 
 ## Desktop feature roadmap · 21 December 2026
 
-**Stable desktop v0.9.1.** Weapons reuse mesh data during assembly. The first swap after launch can still hitch. Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
+**Desktop baseline for this plan (v0.9.1).** Weapons reuse mesh data during assembly. The first swap after launch can still hitch. Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
 
 **Multiplayer follow-up.** Automated checks cover local rematches and simulated network problems. Two consecutive live rematches across households remain open for [player feedback](PLAYING_MULTIPLAYER.md#cross-household-feedback).
 
