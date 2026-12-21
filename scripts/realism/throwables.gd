@@ -2,7 +2,9 @@ extends "res://scripts/realism/rifle_runtime.gd"
 const Rifle := preload("res://scripts/realism/rifle_runtime.gd")
 const GripMotion := preload("res://scripts/realism/grip_motion.gd")
 const Kit := preload("res://scripts/realism/throw_kit.gd")
-const CUES := {"release": .09, "out": .23, "grip": .39}
+const CUES := {"release": .04, "out": .15, "grip": .30}
+const REDRAW := .73
+const QUICK_END := .35
 var kit := Kit.new()
 var id: String
 var throwing := false
@@ -50,32 +52,28 @@ func reset() -> void:
 
 
 func pose(t: float) -> void:
-	# Recover below frame before drawing the next available item.
-	var draw := 0.0
-	if t >= .73:
-		draw = 1 - smoothstep(.73, 1, t)
-		t = 0
-	var pull := smoothstep(.09,.23,t)
-	var cast := smoothstep(.22,.42,t)
-	var open := smoothstep(.37,.49,t)
-	var down := smoothstep(.48,.73,t)
-	# Counter the upward arc from rolling the wrist. The support cuff and
-	# the pin must pass below the target, including the taller flash cap.
-	var reach := Vector3(-.125, -.154 if id in ["echo", "arc"] else -.135, .014) * pull
-	kit.pin.position = anchor + reach + Vector3(-.09,-.21,0)*cast
-	kit.pin.visible = t < .34
-	kit.shell.visible = t < .39
+	# The ready grip already has a finger on the pull. Only a fresh item
+	# may reappear, and only after the empty glove drops out of frame.
+	var released := throwing and t < REDRAW
+	var draw := 1 - smoothstep(REDRAW, 1, t) if throwing and not released else 0.0
+	var phase := t / (QUICK_END if quick else REDRAW) if released else 0.0
+	var cast := smoothstep(0, .45, phase)
+	var open := smoothstep(0, .25, phase)
+	var down := smoothstep(.42, 1, phase)
+	kit.pin.position = anchor + Vector3(-.19,-.32,.014)*cast
+	kit.pin.visible = not released
+	kit.shell.visible = not released
 	motion.tree.set("parameters/blend_position", 3*open)
 	motion.tree.advance(.4)
 	motion.place("R", Vector3.ZERO, 22 + 25*open)
 	motion.place("L", kit.pin.position + Vector3(-.015,.017,0), 0)
 	pair.fit_support_sleeve(1)
-	var roll := cant - .22*pull + (.44-cant)*cast
-	var travel := Vector3(.047,.013,.04)*pull + Vector3(-.082,.036,-.18)*cast
+	var roll := lerpf(cant, .44, cast)
+	var travel := Vector3(-.035,.049,-.14)*cast
 	travel += Vector3(.1,-.46,.12)*down
 	travel.y -= .37*draw
 	if quick:
-		travel.y -= .18*(1-smoothstep(0,.09,t))
+		travel.y -= .18*(1-smoothstep(0,.24,phase))
 	pair.transform = Transform3D(Basis(Vector3.BACK, roll), travel)
 
 
@@ -97,10 +95,10 @@ func present(manager: Node3D, delta: float, ads: bool) -> void:
 			if _elapsed < at and at <= t:
 				contact.emit(cue)
 		_elapsed = t
-		if t >= (.73 if quick else 1.0):
+		if t >= (QUICK_END if quick else 1.0):
 			throwing = false
 			t = 0
-	pair.visible = (throwing and t < .73) or (not quick and manager.weapons[manager.current_slot].mag > 0)
+	pair.visible = (throwing and t < REDRAW) or (not quick and manager.weapons[manager.current_slot].mag > 0)
 	if not pair.visible:
 		return
 	pose(t)

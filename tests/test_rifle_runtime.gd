@@ -65,6 +65,7 @@ func run() -> void:
 		check_wall_approach(actor, manager)
 		check_wall_equip(actor, manager)
 		await check_doorway(actor, manager)
+		check_trigger(manager)
 		check_reload(actor, manager)
 		manager.switch_slot(2)
 		check(actor.realism_active and manager._rifle.pair.rifle.has_node("Foregrip"), "MP5")
@@ -407,4 +408,67 @@ func check_framing(actor, manager) -> void:
 	manager._cancel_reload()
 	Input.action_release("ads")
 	camera.fov = 78
+	manager._process(1.0)
+
+
+func check_trigger(manager) -> void:
+	manager.switch_slot(2)
+	manager.switch_slot(1)
+	manager._process(1.0)
+	var runtime = manager._rifle
+	var rig: Skeleton3D = runtime.pair.rig
+	var action: Node3D = runtime.pair.rifle.get_node("Action")
+	var slot: Dictionary = manager.weapons[1]
+	slot.mag = 30
+	var idle: Array[Quaternion] = []
+	for i in 3:
+		idle.append(rig.get_bone_pose_rotation(rig.find_bone("Index%d_R" % (i + 1))))
+	var tip := rig.find_bone("Index3_R")
+	var step := 1.0 / 60
+	Input.action_press("fire")
+	manager._process(step)
+	for i in 3:
+		var joint := rig.find_bone("Index%d_R" % (i + 1))
+		check(idle[i].angle_to(rig.get_bone_pose_rotation(joint)) > .005, "accepted joint %d" % i)
+	check(slot.mag == 29, "single accepted shot")
+	var pressed := rig.get_bone_pose_rotation(tip)
+	var stable := true
+	for tick in 15:
+		manager._process(step)
+		stable = stable and rig.get_bone_pose_rotation(tip) == pressed and action.transform == runtime.pair.rests.Action
+	check(stable, "burst holds trigger and charging handle still")
+	check(slot.mag < 29, "automatic burst")
+	Input.action_release("fire")
+	manager._process(.05)
+	var relaxed := rig.get_bone_pose_rotation(tip)
+	check(relaxed != pressed and relaxed != idle[2], "gradual release")
+	manager._process(.15)
+	check(rig.get_bone_pose_rotation(tip) == idle[2], "released")
+	slot.mag = 0
+	Input.action_press("fire")
+	manager._process(.2)
+	check(rig.get_bone_pose_rotation(tip) == idle[2], "dry fire stays relaxed")
+	slot.mag = 1
+	manager._process(step)
+	check(slot.mag == 0 and rig.get_bone_pose_rotation(tip) == pressed, "last round presses")
+	manager._process(.15)
+	check(rig.get_bone_pose_rotation(tip) == idle[2], "empty stops held press")
+	slot.mag = 30
+	manager._process(.2)
+	manager.clear_scope()
+	check(rig.get_bone_pose_rotation(tip) == idle[2], "interruption resets")
+	manager._process(.2)
+	begin(manager, 12)
+	manager._process(.15)
+	check(rig.get_bone_pose_rotation(tip).angle_to(idle[2]) > .2, "reload overrides press")
+	manager._cancel_reload()
+	Input.action_release("fire")
+	check(rig.get_bone_pose_rotation(tip) == idle[2], "cancel restores grip")
+	check(is_equal_approx(slot.reload_time, 1.90), "AR reload duration")
+	slot.mag = 30
+	manager._process(1.0)
+	manager._fire_once(slot)
+	manager.switch_slot(2)
+	check(rig.get_bone_pose_rotation(tip) == idle[2], "swap clears old press")
+	manager.switch_slot(1)
 	manager._process(1.0)

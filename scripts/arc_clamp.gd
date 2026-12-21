@@ -19,9 +19,14 @@ static func add_coils(model: Node3D, radius := 0.052) -> void:
 		model.add_child(coil)
 
 
+func _airborne_model() -> Node3D:
+	return Kit.airborne("arc", CYAN, 1.2)
+
+
 func _build_visuals() -> void:
 	super._build_visuals()
-	add_coils(self, 0.08)
+	if not Rollout.enabled():
+		add_coils(self, 0.08)
 
 
 func _physics_process(delta: float) -> void:

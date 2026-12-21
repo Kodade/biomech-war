@@ -10,6 +10,9 @@ func verify() -> void:
 	root.add_child(pair)
 	var motion := Motion.new(pair)
 	var rig: Skeleton3D = pair.rig
+	if rig.has_node("Ripstop"):
+		var cloth: MeshInstance3D = rig.get_node("Ripstop")
+		assert(cloth.mesh.resource_path == Pair.CUFFS and cloth.get_active_material(0))
 	var left := rig.find_bone("Wrist_L")
 	var right := rig.find_bone("Wrist_R")
 	var mag: Node3D = pair.rifle.get_node("Magazine")
@@ -17,6 +20,16 @@ func verify() -> void:
 	var start := snapshot(pair)
 	var firing := rig.get_bone_global_pose(right)
 	var support := rig.get_bone_global_pose(left)
+	# Repeated shots must target the same pose without moving the action.
+	motion.press_trigger(1)
+	var pressed := snapshot(pair)
+	assert(pressed != start and action.transform == pair.rests.Action)
+	motion.press_trigger(1)
+	assert(snapshot(pair) == pressed)
+	motion.press_trigger(.5)
+	assert(snapshot(pair) != pressed and snapshot(pair) != start)
+	motion.sample(0, false)
+	assert(snapshot(pair) == start)
 	motion.sample(.475, false)
 	var hold := rig.get_bone_global_pose(left)
 	assert(hold.origin.distance_to(Vector3(-.0476, -.17898, -.09695)) < .005)
@@ -55,21 +68,29 @@ func verify() -> void:
 	if OS.get_cmdline_user_args().has("--dense"):
 		for i in 115:
 			samples.append(i / 60.0)
+	for press in [.5, 1.0]:
+		motion.sample(0, false)
+		motion.press_trigger(press)
+		check_clearance(pair, "press %s" % press)
 	for t in samples:
 		motion.sample(t, true)
-		var faces := PackedVector3Array()
-		for label in ["Receiver", "Action", "Magazine", "Lens"]:
-			var part: MeshInstance3D = pair.rifle.get_node(label)
-			faces.append_array(part.transform * part.mesh.get_faces())
-		for i in faces.size():
-			faces[i] *= 1000
-		var solid := TriangleMesh.new()
-		assert(solid.create_from_faces(faces))
-		var skin := skin_faces(pair.rig)
-		assert(clear_skin(skin, solid, faces), "Skin crossing at %s seconds" % t)
+		check_clearance(pair, "reload %s" % t)
 	pair.free()
 	print("PASS rifle motion, locks, arbitrary seeks, cancel, clearance and exact rest")
 	quit(0)
+
+
+func check_clearance(pair: Pair, label: String) -> void:
+	var faces := PackedVector3Array()
+	for part_name in ["Receiver", "Action", "Magazine", "Lens"]:
+		var part: MeshInstance3D = pair.rifle.get_node(part_name)
+		faces.append_array(part.transform * part.mesh.get_faces())
+	for i in faces.size():
+		faces[i] *= 1000
+	var solid := TriangleMesh.new()
+	assert(solid.create_from_faces(faces))
+	var skin := skin_faces(pair.rig)
+	assert(clear_skin(skin, solid, faces), "Skin crossing at %s" % label)
 
 
 func snapshot(pair: Pair) -> Array:

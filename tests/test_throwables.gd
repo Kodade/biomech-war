@@ -85,6 +85,8 @@ func inventory(arena, id: String, skin: String) -> void:
 			actor.free()
 			return
 		await snap(skin + id + "-ready")
+		if held:
+			await shell_pixels(held, true)
 	elif held:
 		check(held.id == id, "trial dispatch")
 		if id == "echo":
@@ -107,11 +109,14 @@ func inventory(arena, id: String, skin: String) -> void:
 	m._fire_once(w)
 	print("seed ", id, " ", m._recoil_rot, " ", randf())
 	check(w.mag == 1 and is_equal_approx(m._cooldown,.9), "equipped cost")
+	check(not held or Visibility.empty_hand(held, actor.camera), "equipped handoff " + id)
 	projectile(m, id)
 	if capture:
-		for stage in ["pull","cast","release"]:
-			m._process(.19 if stage == "pull" else .09)
+		for stage in ["launch","cast","follow"]:
+			m._process(0 if stage == "launch" else .12)
 			await snap(skin + id + "-" + stage)
+			if held and stage == "launch":
+				await shell_pixels(held, false)
 	m._process(1)
 	if held:
 		check(cues == ["release","out","grip"] and not held.throwing and held.pair.visible, "return")
@@ -119,7 +124,7 @@ func inventory(arena, id: String, skin: String) -> void:
 	projectile(m, id)
 	m._process(.1)
 	if held:
-		check(held.throwing and not m._quick, "same slot")
+		check(held.throwing and not m._quick and Visibility.empty_hand(held, actor.camera), "same slot")
 	m.switch_slot(1)
 	m._process(1)
 	check(w.mag == 0 and not m._held and m._viewmodel_root.visible, "abort")
@@ -142,11 +147,14 @@ func inventory(arena, id: String, skin: String) -> void:
 	check(not m._reloading and rifle.mag == ammo and w.mag == 1 and m.current_slot == 1, "interrupt")
 	check((m._quick == null) == legacy and m._viewmodel_root.visible == legacy, "quick ownership")
 	await process_frame
-	m._process(.18)
-	if not legacy:
-		check(Visibility.canister(m._quick, actor.camera), "visible quick " + id)
+	for frame in 12:
+		if not legacy:
+			check(Visibility.empty_hand(m._quick, actor.camera), "quick handoff " + id)
+		m._process(.015)
 	if capture:
 		await snap(skin + id + "-quick")
+		if m._quick:
+			await shell_pixels(m._quick, false)
 	m._quick_tactical(slot)
 	check(w.mag == 1, "blocked during cooldown")
 	m._process(.71)
@@ -178,27 +186,96 @@ func inventory(arena, id: String, skin: String) -> void:
 	m.switch_slot(slot)
 	m._process(.01)
 	check(not m._quick and (legacy or not m._held.pair.visible), "abort to empty")
-	w.mag = 1
+	m._process(1)
+	m._fire_once(w)
+	Input.action_press(action)
+	m._handle_quick_throws()
+	Input.action_release(action)
+	check(w.mag == 0 and Visibility.projectile_count(arena, slot) == 0, "empty stock")
+	await process_frame
+	m.resupply_ammo()
 	m._process(.01)
-	check(legacy or m._held.pair.visible, "resupply")
+	check(w.mag == 1 and (legacy or Visibility.canister(m._held, actor.camera)), "resupply")
+	await near_wall(m, id)
 	actor.free()
 
 
-func projectile(m, id: String) -> void:
+func near_wall(m, id: String) -> void:
+	var wall := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	shape.shape.size = Vector3(3, 3, .1)
+	wall.add_child(shape)
+	current_scene.add_child(wall)
+	wall.global_transform = m.camera.global_transform.translated_local(Vector3.FORWARD * .65)
+	await physics_frame
+	await physics_frame
+	var slot: int = SLOTS[id]
+	for quick in [false, true]:
+		if quick:
+			m.switch_slot(1)
+			m.resupply_ammo()
+			m._process(1)
+			m._quick_tactical(slot)
+		else:
+			m._fire_once(m.weapons[slot])
+		var runtime = m._quick if quick else m._held
+		check(m.weapons[slot].mag == 0, "last item debit")
+		for frame in 55:
+			if runtime and runtime.throwing and runtime.pair.visible:
+				check(Visibility.empty_hand(runtime, m.camera), "last item handoff " + id)
+			if frame == 0:
+				projectile(m, id, .42)
+			m._process(1.0/60)
+		check(not m._quick and m._viewmodel_root.visible, "wall recovery")
+	wall.free()
+
+
+func projectile(m, id: String, distance := .9) -> void:
+	check(Visibility.projectile_count(current_scene, SLOTS[id]) == 1, "single launch " + id)
 	var item = current_scene.get_child(-1)
 	var script: String = {"frag":"projectile_grenade", "flashbang":"projectile_grenade",
 			"smoke":"projectile_smoke", "arc":"arc_clamp", "echo":"echo_puck"}[id]
 	if not item.get_script() or not item.get_script().resource_path.ends_with("/" + script + ".gd"):
 		check(false, "missing projectile " + id)
 		return
+	var warning := false
+	for part in item.find_children("*", "MeshInstance3D", true, false):
+		if Visibility.drawn(part, m.camera) and part.material_override is StandardMaterial3D:
+			warning = warning or part.material_override.emission_enabled
+	check(warning, "world warning " + id)
 	var forward: Vector3 = -m.camera.global_basis.z
 	var speed := 12 if id == "echo" else (15 if id == "smoke" else 16)
 	var velocity: Vector3 = item.velocity if id == "echo" else item.linear_velocity
-	check(item.global_position.is_equal_approx(m.camera.global_position + forward*.9), "launch")
+	var expected: Vector3 = m.camera.global_position + forward*distance
+	if distance < .9:
+		check(item.global_position.distance_to(expected) < .0001, "close wall launch")
+	else:
+		check(item.global_position.is_equal_approx(expected), "launch")
 	check(velocity.is_equal_approx(forward*speed + Vector3.UP*(2.5 if id == "echo" else 4.5)), "velocity")
 	if id != "echo":
 		check(is_equal_approx(item.fuse_time, {"frag":2.5,"arc":2.5,"flashbang":1.8,"smoke":1.2}[id]), "fuse")
 	item.free()
+
+
+# Compare a frozen pose with its canister removed. This also catches a
+# stocked model that passes layer checks but is offscreen or occluded.
+func shell_pixels(runtime, stocked: bool) -> void:
+	var shell: Node3D = runtime.kit.shell
+	var visible := shell.visible
+	var before := root.get_texture().get_image()
+	shell.hide()
+	await RenderingServer.frame_post_draw
+	var after := root.get_texture().get_image()
+	shell.visible = visible
+	var changed := 0
+	for y in range(before.get_height()/2, before.get_height(), 3):
+		for x in range(0, before.get_width(), 3):
+			var d := before.get_pixel(x, y) - after.get_pixel(x, y)
+			if absf(d.r) + absf(d.g) + absf(d.b) > .25:
+				changed += 1
+	print("shell pixels sampled ", changed)
+	check(changed > 30 if stocked else changed < 10, "rendered shell " + runtime.id)
 
 
 func snap(label: String) -> void:
@@ -218,8 +295,8 @@ func contacts(held, m) -> void:
 		var t := frame/54.0
 		m._cooldown = .9*(1-t)
 		held.present(m, 0, false)
-		# The shell leaves at 39% and redraws at 73% with ammunition left.
-		if t >= .39 and t < .73:
+		if t < .73:
+			check(Visibility.empty_hand(held, m.camera), "empty follow-through %d" % frame)
 			continue
 		check(held.kit.shell.is_visible_in_tree(), "held shell at frame %d" % frame)
 		var points := SkinTest.deform(rig.get_node("Glove"), rig)
@@ -239,11 +316,10 @@ func contacts(held, m) -> void:
 			if gap < -1.2 and gap < worst:
 				print("overlap ", frame, " ", part.get_path(), " ", gap)
 			worst = minf(worst, gap)
-		if is_finite(grip) and (t >= .34 or is_finite(pull)):
+		if is_finite(grip) and is_finite(pull):
 			samples += 1
 		lock.x = maxf(lock.x, grip)
-		if t < .34:
-			lock.y = maxf(lock.y, pull)
+		lock.y = maxf(lock.y, pull)
 	print("mm grip / pull / minimum ", lock, " ", worst)
 	check(samples > 0 and is_finite(worst), "finite held contact samples")
 	check(worst >= -1.2 and lock.x <= 5 and lock.y <= 5, "surface fit")
@@ -336,8 +412,14 @@ func check_reticle(actor, slot: int, label: String) -> void:
 			m._process(1)
 			m._quick_tactical(slot)
 		else:
+			await RenderingServer.frame_post_draw
+			await shell_pixels(m._held, true)
 			m._fire_once(m.weapons[slot])
+		var hand = m._quick if quick else m._held
+		check(Visibility.empty_hand(hand, actor.camera), "empty on launch " + label)
 		current_scene.get_child(-1).free()
+		await RenderingServer.frame_post_draw
+		await shell_pixels(hand, false)
 		var blocked := 0
 		for frame in range(1, 31):
 			m._process(1.0/60)

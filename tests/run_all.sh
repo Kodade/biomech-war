@@ -177,13 +177,14 @@ for mode in default legacy-presentation invalid-rifle; do
   done
 done
 if [ "${RENDERED_TESTS:-0}" = 1 ]; then
-  for script in test_power_cover test_throwables; do
-    profile="$LOG_DIR/rendered-$script"
+  for script in tests/test_power_cover tests/test_throwables tests/test_switch_resources tools/realism/smoke/test_cover; do
+    name="${script##*/}"
+    profile="$LOG_DIR/rendered-$name"
     mkdir -p "$profile"
-    CHECK_GODOT_ERRORS=1 run_step "Rendered $script" env HOME="$profile" CFFIXED_USER_HOME="$profile" \
+    CHECK_GODOT_ERRORS=1 run_step "Rendered $name" env HOME="$profile" CFFIXED_USER_HOME="$profile" \
       XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
       OUT="$profile" timeout 150 "$GODOT" --windowed --resolution 1280x720 --audio-driver Dummy \
-      --fixed-fps 60 -s "tests/$script.gd" -- --realism --clearance
+      --fixed-fps 60 -s "$script.gd" -- --realism --clearance
   done
 fi
 

@@ -85,11 +85,11 @@ smoke, 240 for events, 120 per warm process and 680 for stress.
   before fire. Lap 0 consumes each throwable. Resupply once before lap 1,
   outside swap timing, and require stock at every throwable swap. Laps
   1–3 only equip the items. After the swaps, quick-throw each from the AR-15.
-  The same mesh check runs while the quick-throw shell is visible. A
-  visible container with hidden geometry fails before release.
-  Each quick row records slot, ammunition used, overlay activation, visible
-  item release and rifle activation after recovery. Modern requires all
-  three flags on. Rollback requires all off. Both retain the rifle slot
+  Quick throws launch immediately. Check the visible glove and reject any
+  remaining shell mesh during the gesture. Each quick row records slot,
+  ammunition used, launch count, overlay activation, empty glove and rifle
+  activation after recovery. Require one debit and one launch in both modes.
+  Modern requires all three flags on. Rollback requires all off. Both retain the rifle slot
   and restore its viewmodel. These 12 quick throws are separate from the
   44 first shots and throws across both factions.
 - **Warm** runs three fresh processes, each with 15 seconds of warmup and
@@ -126,16 +126,17 @@ warnings even after success.
 Run `python3 -B "$qa/test_replay.py"` for portable checks. Add the path
 to a successful modern E, F or H smoke folder to exercise replay rejection
 on disposable copies. To reproduce the held-item fault in a disposable
-build, change the shell visibility condition in `throwables.gd` to
-`quick and t < .39`. The headless `tests/test_throwables.gd` must reject
+build, hide the shell in `throwables.gd` even in the stocked pose.
+The headless `tests/test_throwables.gd` must reject
 the missing grip samples and modern F/H smoke must reject the invisible
 equipped canister even though quick throws still work. Archive the faulty
 revision separately since the probe ignores working tree edits.
 
-For the separate quick-throw regression, restore the original condition.
-In `pose()`, hide every child of `kit.shell` when `quick` is true, leaving
-the container visible. Expect `FAIL visible quick` in the headless test
-and `Invisible quick equipment` during modern smoke.
+For the separate quick-throw regression, restore the stocked pose.
+In `pose()`, force the shell visible on the first quick frame only with
+`kit.shell.visible = not released or (quick and t == 0)`.
+Expect a failed quick handoff in the headless test and a duplicate
+equipment error during modern smoke.
 
 Raw intervals are chronological microseconds with corresponding slots
 and activation flags. FPS divides frame count by summed elapsed time.

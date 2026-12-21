@@ -1,6 +1,7 @@
 extends Node3D
 ## Detached local presentation. The local manager can retain both scenes for one round.
 const RIFLE := "res://assets/realism/rifle/ar15.glb"
+const CUFFS := "res://assets/realism/rifle/cuffs.res"
 const ARMS := "res://assets/realism/arms/resistance.glb"
 const INFILTRATOR := "res://assets/realism/arms/infiltrator.glb"
 const ARM_PATHS := {"Human Resistance": ARMS, "Biomech Infiltrator": INFILTRATOR}
@@ -44,12 +45,15 @@ class Assets:
 	var gun: PackedScene
 	var carbine: PackedScene
 	var sleeves: PackedScene
+	var cuffs: ArrayMesh
 	var skin: String
 
 
 static func load_assets() -> Assets:
 	var assets := Assets.new()
 	assets.gun = _scene(RIFLE)
+	if ResourceLoader.exists(CUFFS, "ArrayMesh"):
+		assets.cuffs = load(CUFFS) as ArrayMesh
 	# Resolve the autoload after startup, including in standalone SceneTree tests.
 	var config := (Engine.get_main_loop() as SceneTree).root.get_node("GameConfig")
 	assets.skin = config.character_skin
@@ -59,7 +63,10 @@ static func load_assets() -> Assets:
 
 
 static func create(assets: Assets = load_assets()):
-	return _assemble(assets.gun, assets.sleeves, assets.skin == "Biomech Infiltrator")
+	var pair = _assemble(assets.gun, assets.sleeves, assets.skin == "Biomech Infiltrator")
+	if pair and assets.cuffs:
+		pair._fit_cuffs(assets.cuffs)
+	return pair
 
 
 static func _scene(path: String) -> PackedScene:
@@ -245,3 +252,15 @@ func fit_sleeves(camera_pose: Transform3D) -> void:
 		rig.set_bone_global_pose(upper, arm)
 		# Restore the entire chain from the elbow through the fingertips.
 		rig.set_bone_global_pose(fore, elbow)
+
+
+# The rifle-only bake shares the imported cloth's skin, UVs and material.
+# Leave articulated armor and the original cloth fallback alone.
+func _fit_cuffs(folds: ArrayMesh) -> void:
+	var cloth := rig.get_node_or_null("Ripstop") as MeshInstance3D
+	if not cloth or folds.get_surface_count() != 1:
+		return
+	if folds.surface_get_array_len(0) != cloth.mesh.surface_get_array_len(0):
+		return
+	cloth.material_override = cloth.get_active_material(0)
+	cloth.mesh = folds

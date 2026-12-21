@@ -405,6 +405,7 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	# Pay for both imports during deployment even when opening with another gun.
 	if RifleRuntime.eligible("ar15", owner_player):
 		_rifle_assets = RifleRuntime.Pair.load_assets()
+		preload("res://scripts/realism/switch_resources.gd").prepare()
 	_send_input.call_deferred("equip", current_slot)
 
 	# Optional v0.1.5 projectile scripts (see PLASMA_PROJECTILE_PATH note above)
@@ -553,7 +554,7 @@ func clear_scope() -> void:
 		_held.present(self, 0, false)
 	_cancel_reload()
 	if _rifle:
-		if _rifle is Carbines or _rifle is Pump or _rifle is PowerKit:
+		if weapons[current_slot].model_id == "ar15" or _rifle is Carbines or _rifle is Pump or _rifle is PowerKit:
 			_rifle.reset()
 			_muzzle_flash_timer = 0
 			_muzzle_light.hide()
@@ -655,6 +656,8 @@ func _quick_tactical(slot: int) -> void:
 	if _cooldown > 0.0 or owner_player.is_spawn_protected():
 		return
 	_cancel_reload()
+	if _rifle and weapons[current_slot].model_id == "ar15":
+		_rifle.reset()
 	_send_input("quick", slot)
 	if owner_player._is_server_side():
 		if slot in [5, 6]:
@@ -702,6 +705,8 @@ func _handle_reload() -> void:
 	if w["mag"] >= w["mag_size"] or w["reserve"] <= 0:
 		return
 	_end_quick()
+	if _rifle and w.model_id == "ar15":
+		_rifle.reset()
 	_send_input("reload", current_slot)
 	_reload_remaining = float(w["reload_time"])
 	_reloading = true
@@ -796,6 +801,8 @@ func _fire_once(w: Dictionary) -> void:
 		"hitscan":
 			if _rifle is GripRuntime:
 				_rifle.fire(w.mag == 0)
+			elif _rifle and w.model_id == "ar15":
+				_rifle.accepted_shot()
 			_trigger_muzzle_flash()
 			if am != null:
 				am.play_gunshot(w["name"])
@@ -1301,8 +1308,7 @@ func _refresh_viewmodel() -> void:
 	var w: Dictionary = weapons[current_slot]
 	var model_id: String = w["model_id"]
 	if _rifle:
-		if _rifle is GripRuntime or _rifle is Carbines or _rifle is Pump or _rifle is PowerKit:
-			_rifle.reset()
+		_rifle.reset()
 		_viewmodel_root.show()
 		owner_player.realism_active = false
 		owner_player.hud.set_reflex_aim(false)

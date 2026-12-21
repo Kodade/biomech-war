@@ -1,5 +1,5 @@
 extends RefCounted
-## Local layer only. All dimensions are metres. A common recessed waist fits
+## Local by default. All dimensions are metres. A common recessed waist fits
 ## the closed glove, while the collars, caps and pull tabs identify each tool.
 const STEEL := Color("747e82")
 const RUBBER := Color("20272b")
@@ -97,3 +97,19 @@ func build(id: String) -> Node3D:
 		ring.outer_radius = .016
 		part(pin, ring, Vector3.ZERO, STEEL).rotation.x = PI/2
 	return shell
+
+
+# Keep the original projectile footprint and warning colors at distance.
+# The pull stays behind. All other parts share the equipped silhouette.
+static func airborne(id: String, warning: Color, energy: float) -> Node3D:
+	var kit := new()
+	var body := kit.build(id)
+	kit.pin.free()
+	body.scale = Vector3(2.9, 1.1, 2.9)
+	for part in body.get_children():
+		part.layers = 1
+	for finish in kit.finishes.values():
+		finish.emission_enabled = true
+		finish.emission = warning
+		finish.emission_energy_multiplier = energy * (.22 if finish.albedo_color in [STEEL, RUBBER] else 1.0)
+	return body

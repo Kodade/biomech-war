@@ -960,7 +960,8 @@ func _draw_sniper_scope() -> void:
 	if _eye_relief > 0:
 		for i in 8:
 			var width := r * .023 * _eye_relief
-			var center := c + Vector2(.06,-.04) * r * _eye_relief
+			# Follow the incoming bell at lower right without moving the reticle.
+			var center := c - Vector2(.06,.04) * r * _eye_relief
 			_scope_root.draw_arc(center, r - width*(i+.5), 0, TAU, 128,
 					Color(.01,.02,.035,(8-i)*.08*_eye_relief), maxf(1,width+1), true)
 
@@ -998,6 +999,9 @@ func _draw_sniper_scope() -> void:
 ## Called by player.gd when the M24 scope is raised / lowered.
 func set_sniper_scope(is_scoped: bool) -> void:
 	_sniper_scoped = is_scoped
+	# The scope signal can arrive after the HUD process pass.
+	if _crosshair_root != null and is_scoped:
+		_crosshair_root.hide()
 	if not is_scoped:
 		_eye_relief = 0
 	if _scope_root != null:

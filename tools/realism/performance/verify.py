@@ -111,7 +111,7 @@ def events(rows, stage, active, brief):
         laps = 1 if brief and not full else 4
         order = [] if carbine else [(lap, slot) for lap in range(laps) for slot in sequence]
         require([(s[0], s[1]) for s in row["swaps"]] == order, "swap sequence")
-        quick = [[slot, 1, bool(active), bool(active), bool(active)] for slot in (5, 6, 10)]
+        quick = [[slot, 1, 1, bool(active), bool(active), bool(active)] for slot in (5, 6, 10)]
         require(row.get("quick", []) == (quick if full and not carbine else []), "quick throw")
         for _, slot, equip, frame, enabled in row["swaps"]:
             require(240000 > frame >= equip > 0 and enabled is (slot in active), "swap")
