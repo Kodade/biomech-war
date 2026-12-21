@@ -124,6 +124,7 @@ func present(manager: Node3D, delta: float, ads: bool) -> void:
 	_distance_scale = minf(lerpf(_distance_scale, target, 1-exp(-22*delta)), target+.025)
 	var pose := Transform3D(Basis.from_euler(angle), offset).scaled(Vector3.ONE*_distance_scale)
 	manager._viewmodel_root.transform = manager.transform.affine_inverse() * pose
+	pair.fit_sleeves(pose * pair.transform)
 	# Keep the pool's flash immediate. Only release the reserved brass
 	# when the port opens, using the current action position on that tick.
 	if pending_case and shot >= (.034 if pistol else .445):

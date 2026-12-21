@@ -59,6 +59,7 @@ func ready() -> void:
 func equip_pose(manager: Node3D) -> void:
 	var pose := manager.transform.scaled(Vector3.ONE * _distance_scale)
 	manager._viewmodel_root.transform = manager.transform.affine_inverse() * pose
+	pair.fit_sleeves(pose * pair.transform)
 
 
 func set_aim(aiming: bool) -> void:
@@ -142,6 +143,7 @@ func present(manager: Node3D, delta: float, ads: bool) -> void:
 	var receiver: AABB = pose * pair.transform * Pair.BOUNDS.Receiver
 	pose.origin.z -= maxf(0, receiver.end.z + .054)
 	manager._viewmodel_root.transform = manager.transform.affine_inverse() * pose
+	pair.fit_sleeves(pose * pair.transform)
 	var aligned := ads and _clear_aperture(manager.camera)
 	set_aim(aligned)
 	actor.hud.set_reflex_aim(aligned)

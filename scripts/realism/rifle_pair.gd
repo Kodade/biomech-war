@@ -219,3 +219,29 @@ func fit_support_sleeve(roll_weight: float) -> void:
 	rig.set_bone_global_pose(upper, arm)
 	rig.set_bone_pose_position(fore, rig.get_bone_rest(fore).origin + Vector3.UP * extension)
 	rig.set_bone_global_pose(wrist, hand)
+
+
+## Hide both cut ends even at the 110° review FOV. Use a fixed vertical
+## envelope so zoom and aspect changes never animate the fabric.
+func fit_sleeves(camera_pose: Transform3D) -> void:
+	var bottom := Vector3(0, -cos(deg_to_rad(55)), sin(deg_to_rad(55)))
+	# Pull the camera's bottom plane into skeleton space. Uniform wall
+	# pullback scales the entire assembly, including the fabric radius.
+	var normal := (camera_pose.basis.inverse() * bottom).normalized()
+	var eye := camera_pose.affine_inverse().origin
+	for side in ["L", "R"]:
+		var upper := rig.find_bone("Upper_" + side)
+		var arm := rig.get_bone_global_pose(upper)
+		var missing := .065 - normal.dot(arm.origin - eye)
+		if missing <= 0:
+			continue
+		# Continue along the sleeve. When the bolt hand swings sideways,
+		# bend the extension down to avoid an unbounded near-parallel reach.
+		var direction := -arm.basis.y
+		direction += normal * maxf(0, .5 - normal.dot(direction))
+		var fore := rig.find_bone("Forearm_" + side)
+		var elbow := rig.get_bone_global_pose(fore)
+		arm.origin += direction * (missing / normal.dot(direction))
+		rig.set_bone_global_pose(upper, arm)
+		# Restore the entire chain from the elbow through the fingertips.
+		rig.set_bone_global_pose(fore, elbow)

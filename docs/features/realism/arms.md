@@ -51,3 +51,23 @@ The projected UV islands share a repeating 185 mm tile. Twill supplies colour mo
 The neutral capture uses the procedural AR-15 without Gloves, default hip position, 78° vertical FOV and the existing 0.45 rad roll and lift at native 1280×720. The final three views use an inspection camera. The 1K and 2K full-frame normalized RMS differences were 0.00172 at rest and 0.00122 rolled. No useful extra detail was visible at game distance. The 1K asset is about 10 MiB versus 23 MiB at 2K.
 
 The headless check skins the glove vertices using imported binds and poses. It checks grip, fore-end, lower rail, receivers, guard and eight magazine segments, with up to 1.2 mm soft contact at the pistol grip. It samples the release midpoint and pose endpoints and checks elbow clearance at both camera placements. See the [motion sweep](motion.md) for the integrated reload trajectory.
+
+## Wide-FOV sleeve framing
+
+The cut ring above either elbow can enter the picture at 105°, especially
+with the RPG-7, M870, M24 and Phase-40. After the weapon pose and wall
+pullback are final, pass the combined camera-relative transform to
+`RiflePair.fit_sleeves`. It extends only the upper roots beyond the bottom
+plane of a 110° vertical view, allowing 65 mm for the fabric and seams.
+Restoring each forearm transform keeps the cuffs, wrists and fingers on
+their authored targets. The same plane works across aspect ratios and
+does not depend on zoom. Keep the earlier support-arm turn during reloads
+so the forearm still clears the magazine.
+
+Run `"$GODOT" --headless --script res://tests/test_sleeve_framing.gd` after
+import. The test checks both factions at 60°, 78°, 105° and 110° through
+hip and reload poses, including the pump and power slots.
+It also forces an extension and checks every descendant for movement.
+For visual review, use the local Bio-Vault camera at 16:9, 16:10 and 21:9.
+Inspect both edges at hip, 18%, 55% and 82% of reload and the sight picture
+on aim. Phase-40 has no magazine reload. Use 110° as a test override only.

@@ -667,7 +667,12 @@ func _quick_tactical(slot: int) -> void:
 		_held.start(self, false)
 	elif not _is_scoped and _rifle_assets:
 		var w: Dictionary = weapons[slot]
-		_quick = Throwables.equip(w.model_id, owner_player, _rifle_assets, w)
+		# A custom throwable keeps the original instant throw and current viewmodel.
+		var custom := WeaponModelsScript.load_override(w.model_id)
+		if custom:
+			custom.free()
+		else:
+			_quick = Throwables.equip(w.model_id, owner_player, _rifle_assets, w)
 		if _quick:
 			add_child(_quick.pair)
 			_quick.ready()
@@ -1302,15 +1307,17 @@ func _refresh_viewmodel() -> void:
 		owner_player.realism_active = false
 		owner_player.hud.set_reflex_aim(false)
 	_viewmodel_root.transform = Transform3D.IDENTITY
-	# Each local adapter owns its model IDs. Return null for unsupported or invalid assets.
+	# A valid drop-in model owns the slot, including on re-equip.
 	_rifle = null
-	for adapter in [GripRuntime, Carbines, Pump, PowerKit, Throwables]:
-		_rifle = adapter.equip(model_id, owner_player, _rifle_assets, w)
-		if _rifle:
-			break
-	if not _rifle:
-		_rifle = RifleRuntime.create(model_id, owner_player, _rifle_assets)
-	var model: Node3D = _rifle.pair if _rifle else WeaponModelsScript.build_weapon_model(model_id)
+	var model := WeaponModelsScript.load_override(model_id, true)
+	if not model:
+		for adapter in [GripRuntime, Carbines, Pump, PowerKit, Throwables]:
+			_rifle = adapter.equip(model_id, owner_player, _rifle_assets, w)
+			if _rifle:
+				break
+		if not _rifle:
+			_rifle = RifleRuntime.create(model_id, owner_player, _rifle_assets)
+		model = _rifle.pair if _rifle else WeaponModelsScript.build_procedural(model_id)
 	# Equipment has no sight, muzzle, brass or firearm reload.
 	if _rifle is Throwables:
 		_held = _rifle

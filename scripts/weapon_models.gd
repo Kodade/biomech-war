@@ -35,12 +35,18 @@ const DEFAULT_MUZZLE_OFFSETS: Dictionary = {
 ## Supported IDs: "ar15", "mp5", "pistol_1911", "rpg7", "frag", "flashbang",
 ## "shotgun_m870", "sniper_m24", "plasma_rifle", "smoke".
 static func build_weapon_model(weapon_id: String) -> Node3D:
-	var glb_path: String = "%s%s.glb" % [OVERRIDE_DIR, weapon_id]
-	if ResourceLoader.exists(glb_path):
-		var loaded: Node3D = _load_glb_override(glb_path, weapon_id)
-		if loaded != null:
-			return loaded
+	var custom := load_override(weapon_id)
+	return custom if custom else build_procedural(weapon_id)
 
+
+static func load_override(weapon_id: String, local_view := false) -> Node3D:
+	var path := OVERRIDE_DIR + weapon_id + ".glb"
+	if not ResourceLoader.exists(path):
+		return null
+	return _load_glb_override(path, weapon_id, local_view)
+
+
+static func build_procedural(weapon_id: String) -> Node3D:
 	match weapon_id:
 		"echo":
 			var disc := preload("res://scripts/echo_puck.gd").model(0.65)
@@ -77,23 +83,16 @@ static func build_weapon_model(weapon_id: String) -> Node3D:
 
 ## Loads and instantiates a custom `.glb` weapon override if present.
 ## Ensures a "Muzzle" Marker3D exists for firearms so tracers & flashes still work.
-static func _load_glb_override(glb_path: String, weapon_id: String) -> Node3D:
-	var scene_res := ResourceLoader.load(glb_path)
-	if not (scene_res is PackedScene):
-		push_warning("WeaponModels: Override '%s' is not a PackedScene." % glb_path)
+static func _load_glb_override(glb_path: String, weapon_id: String, local_view := false) -> Node3D:
+	var scene := ResourceLoader.load(glb_path) as PackedScene
+	if not scene or not scene.can_instantiate():
 		return null
-
-	var instance := (scene_res as PackedScene).instantiate()
-	var root: Node3D
-	if instance is Node3D:
-		root = instance as Node3D
-	else:
-		root = Node3D.new()
-		root.add_child(instance)
+	var root := scene.instantiate()
+	if not root is Node3D or not _prepare_visual(root, local_view):
+		if root:
+			root.free()
+		return null
 	root.name = "WeaponModel_%s" % weapon_id
-
-	# Disable shadow casting on first-person viewmodel meshes to avoid floating shadows.
-	_disable_shadows_recursive(root)
 
 	# Guarantee a "Muzzle" Marker3D on firearms if the imported GLB does not define one.
 	if DEFAULT_MUZZLE_OFFSETS.has(weapon_id) and root.find_child("Muzzle", true, false) == null:
@@ -102,11 +101,27 @@ static func _load_glb_override(glb_path: String, weapon_id: String) -> Node3D:
 	return root
 
 
-static func _disable_shadows_recursive(node: Node) -> void:
-	if node is GeometryInstance3D:
-		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for child in node.get_children():
-		_disable_shadows_recursive(child)
+# Validate the entire detached scene, including the root and siblings after a valid mesh.
+static func _prepare_visual(root: Node3D, local_view: bool) -> bool:
+	var has_geometry := false
+	var pending: Array[Node] = [root]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		if node is CollisionObject3D or node is CollisionShape3D or node is CollisionPolygon3D:
+			return false
+		if node is Node3D and not node.transform.is_finite():
+			return false
+		if node is GeometryInstance3D:
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if local_view:
+				node.layers = PBR.VIEWMODEL_LAYER
+		if node is MeshInstance3D and node.mesh and node.mesh.get_surface_count() > 0:
+			var bounds: AABB = node.mesh.get_aabb()
+			if not bounds.is_finite():
+				return false
+			has_geometry = has_geometry or bounds.has_surface()
+		pending.append_array(node.get_children())
+	return has_geometry
 
 
 # ------------------------------------------------------------------------------

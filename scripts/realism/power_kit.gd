@@ -6,7 +6,7 @@ const Models := preload("res://scripts/weapon_models.gd")
 const CUES := {"release": .09, "out": .34, "seat": .68, "bolt": .73, "grip": .94}
 var slot: Dictionary
 var round_node: Node3D
-var loading_lane: PhysicsShapeQueryParameters3D
+var support_sweep: PhysicsShapeQueryParameters3D
 var fins: Array[MeshInstance3D] = []
 var core: StandardMaterial3D
 var sight: MeshInstance3D
@@ -15,8 +15,6 @@ var venting := false
 
 static func equip(id: String, actor: CharacterBody3D, assets: Pair.Assets, weapon: Dictionary):
 	if id not in ["rpg7", "plasma_rifle"]:
-		return null
-	if ResourceLoader.exists(Models.OVERRIDE_DIR + id + ".glb"):
 		return null
 	var base = Rifle.create("ar15", actor, assets)
 	if not base:
@@ -35,10 +33,10 @@ static func equip(id: String, actor: CharacterBody3D, assets: Pair.Assets, weapo
 		# The round rises from below the barrel and crosses the support side.
 		var box := BoxShape3D.new()
 		box.size = Vector3(.68, .68, .01)
-		kit.loading_lane = PhysicsShapeQueryParameters3D.new()
-		kit.loading_lane.shape = box
-		kit.loading_lane.collision_mask = 1
-		kit.loading_lane.exclude = [actor.get_rid()]
+		kit.support_sweep = PhysicsShapeQueryParameters3D.new()
+		kit.support_sweep.shape = box
+		kit.support_sweep.collision_mask = 1
+		kit.support_sweep.exclude = [actor.get_rid()]
 	else:
 		kit.accelerator()
 	return kit
@@ -213,15 +211,15 @@ func fit_elbow(reach: float) -> void:
 	rig.set_bone_global_pose(wrist, hand)
 
 
-# Sweep the lower reach before the glove leaves the foregrip. Keep this
-# camera-relative so retracting the model cannot make the barrier disappear.
+# The resting glove also hangs below the barrel. Keep probing after
+# ammo transfer so the arm cannot ease back through nearby cover.
 func probe(camera: Camera3D, actor: CharacterBody3D) -> void:
 	super.probe(camera, actor)
-	if not round_node or _elapsed <= 0:
+	if not round_node:
 		return
-	loading_lane.transform = camera.global_transform.translated_local(Vector3(0, -.46, 0))
-	loading_lane.motion = -camera.global_basis.z * 1.5
-	var travel := camera.get_world_3d().direct_space_state.cast_motion(loading_lane)
+	support_sweep.transform = camera.global_transform.translated_local(Vector3(0, -.46, 0))
+	support_sweep.motion = -camera.global_basis.z * 1.5
+	var travel := camera.get_world_3d().direct_space_state.cast_motion(support_sweep)
 	if travel[0] < 1:
 		clearance = minf(clearance, 1.5 * travel[0])
 

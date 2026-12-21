@@ -70,21 +70,27 @@ cover hip, ADS, firing, retrieval, seating and overheat. Studio Metal
 reported seven texture RIDs at shutdown in both resolutions and in the
 existing carbine Bio-Vault capture control.
 
-## Low cover during RPG reload
+## Low cover with the RPG-7
 
 The barrel rays pass above waist-high cover while the loading hand moves
-through it. During RPG reload only, the physics probe also sweeps a
+through it. The resting glove also extends below the barrel, so the
+physics probe keeps sweeping while the RPG-7 is equipped. It moves a
 680 mm square below the eye along the view direction. It excludes the
 operator and uses the existing world mask. Its starting point stays
 relative to the camera so visual pullback cannot feed back into the next
 probe. Only the local presentation uses the shorter clearance.
 
-The regression places a 110 mm thick barrier 825 mm ahead with its top
-260 mm below eye level. It samples the deformed glove and each visible
-rocket part's bounds every frame at 60 Hz through ammo transfer. At
-`ceb5147` each faction had 70 frames with glove vertices inside the box
-and 21 with overlapping rocket bounds. Both counts dropped to zero in
-headless and Metal runs. The rendered command saves eight frames per rig.
+The regression places a 110 mm thick barrier 550, 700 and 825 mm ahead
+with its top 260 mm below eye level. It samples the deformed glove and
+each visible rocket part's bounds at 60 Hz for 224 frames per rig and
+distance. The operator holds at hip through frame 177, then aims for 46
+frames. The test checks the sight center and HUD bars after settling.
+
+At `83e0f7d` the sweep ended on ammo transfer. Each rig intersected the
+550 mm barrier for 35 frames and the 700 mm barrier for 27. Keeping the
+probe active eliminated those intersections. Both rigs cleared all three
+barriers in headless and Metal runs with less than 0.01 px of ADS error.
+The rendered command saves seven frames per rig and distance.
 
 ```sh
 "$GODOT" --headless --fixed-fps 60 --quit-after 500 -s tests/test_power_cover.gd -- --realism

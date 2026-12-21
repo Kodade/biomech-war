@@ -66,3 +66,23 @@ pixels. Headless checks also cover the 0.4 m physical wall, near/mid/far
 rays, turn lag at zero and full shake, all reticle colors and both weights,
 hit feedback, interrupted swaps, death and quick frag. See the [route matrix](route.md)
 for aspect ratios. Physical input remains a manual check.
+
+## Drop-in weapon models
+
+On every equip, a valid [weapon override](../../../assets/models/weapons/README.md)
+takes priority over the local kit in both presentation modes. An override uses
+its own Muzzle or the existing firearm offset. Legacy sleeves fill in unless
+the model includes Gloves. Quick throws of custom equipment keep the active
+model on screen and use the original instant throw.
+
+The local and remote factories check the detached scene before attaching it.
+A 3D root needs mesh geometry with finite bounds and no collision bodies,
+areas or shapes. Rejected or missing models leave the normal kit selection
+intact, including procedural fallback. Only local overrides force layer 2.
+
+Run both checks in a clean imported copy. Fixtures live in memory only.
+
+```sh
+"$GODOT" --headless -s tests/test_weapon_overrides.gd
+"$GODOT" --headless -s tests/test_weapon_overrides.gd -- --legacy-presentation
+```
