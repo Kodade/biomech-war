@@ -1,10 +1,10 @@
 # BioMech War — Milestone Roadmap & AI-Teaching Playbook
 
-## Desktop feature roadmap · 19 December 2026
+## Desktop feature roadmap · 21 December 2026
 
-**Stable desktop v0.5.0.** Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
+**Stable desktop v0.6.0.** The local Human Resistance AR-15 has new first-person arms, sights and reload motion. Bio-Vault adds rack details and lighting changes. Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
 
-**Multiplayer follow-up.** Automated checks cover local rematches and simulated network problems. The live two-match test across households was waived for v0.5.0 and remains open for [player feedback](PLAYING_MULTIPLAYER.md#cross-household-feedback).
+**Multiplayer follow-up.** Automated checks cover local rematches and simulated network problems. Two consecutive live rematches across households remain open for [player feedback](PLAYING_MULTIPLAYER.md#cross-household-feedback).
 
 **Also included** are Sector 7 Practice, local kits, controls, comfort, graphics tuning, round presets and Field Trials. Everything below marked as a proposal needs playtesting before expansion. Iterations describe order, with no release dates attached.
 

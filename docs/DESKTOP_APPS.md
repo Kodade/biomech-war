@@ -17,6 +17,16 @@ If the operating system blocks a download or reports an invalid signature, stop.
 
 [Licenses and source information](LICENSING.md) are included with each distribution.
 
+## Restore the previous look
+
+Desktop v0.6.0 enables the new first-person Human Resistance AR-15 and Bio-Vault visuals by default. Quit the game and run the command for your platform to restore the previous presentation for one session. On Windows and Linux, start in the extracted game folder.
+
+- **macOS (Terminal)** — `open -a "BioMech War" --args -- --legacy-presentation`
+- **Windows (PowerShell)** — `.\BioMechWar.exe -- --legacy-presentation`
+- **Linux (Terminal)** — `./BioMechWar.x86_64 -- --legacy-presentation`
+
+Launch normally next time to use the new visuals again. Other players can choose independently.
+
 ## Build locally
 
 From a Git checkout, install the [standard Godot 4.7.2 editor](https://github.com/godotengine/godot/releases/tag/4.7.2-stable) and matching templates under **Editor → Manage Export Templates → Download and Install**. In Bash with Git, zip, unzip and tar installed, run `./scripts/build_desktop.sh all`. Substitute `linux`, `windows` or `macos` for a single target. Set `GODOT_BIN` to the editor executable if needed.
@@ -27,7 +37,7 @@ The script imports the project and packages each build under `builds/<platform>/
 
 The desktop workflow verifies the tag, commit and game version, packages all three platforms and attaches Linux to a draft. It checks the export manifest before signing. Windows signing verifies Authenticode before repacking the ZIP. Mac signing verifies, notarizes and staples both the app and disk image.
 
-On tag pushes and manual retries, only an exact `vX.Y.Z` tag with three numeric components can publish as latest. Tags with a suffix, including `v0.5.0-rc.1`, stay in draft with the prerelease flag set. Stable `v0.5.0` adds a fix for delayed co-op bot death messages.
+On tag pushes and manual retries, only an exact `vX.Y.Z` tag with three numeric components can publish as latest. Tags with a suffix, including `v0.5.0-rc.1`, stay in draft with the prerelease flag set.
 
 Both paths require both signing jobs, the original tag commit and exactly three draft assets whose downloaded hashes match the Linux export and signed outputs. An unexpected asset, including a leftover Mac ZIP, blocks publication. Review the draft before retrying.
 

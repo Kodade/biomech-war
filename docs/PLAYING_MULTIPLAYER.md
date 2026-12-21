@@ -1,6 +1,6 @@
 # Play with friends
 
-Use **v0.5.0 on every machine** for same-lobby rematches, map changes and synchronized loading.
+Use **v0.6.0 on every machine** for same-lobby rematches, map changes and synchronized loading.
 
 ## Host and join
 
@@ -62,7 +62,7 @@ After Godot import, run `python3 tests/run_trial_peers.py round_presets` for two
 
 ## Cross-household feedback
 
-The automated checks run locally. We haven’t tested two consecutive matches across households for v0.5.0. To [share feedback](https://github.com/Kodade/biomech-war/issues), have two friends in separate households join by code with matching callsigns. Finish Team Deathmatch, compare scores and winners, return to the same lobby, change maps and finish Free for All. Record each player's platform, connection status, any disconnect and both result screens. Keep the room code and addresses private.
+The automated checks run locally. We haven’t tested two consecutive rematches across households for v0.6.0. To [share feedback](https://github.com/Kodade/biomech-war/issues), have two friends in separate households join by code with matching callsigns. Finish Team Deathmatch, compare scores and winners, return to the same lobby, change maps and finish Free for All. Return to the lobby again and play a second rematch. Record each player's platform, connection status, any disconnect and all three result screens. Keep the room code and addresses private.
 
 ## For Self-Hosters (Optional)
 
