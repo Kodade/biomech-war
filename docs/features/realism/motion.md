@@ -21,6 +21,14 @@ Runtime plays each crossed entry in `CONTACTS` once, skipping bolt on partial
 reloads. Release is at 0.47 s, out at 0.63, seat at 1.23, bolt at 1.48
 and grip at 1.83. The sampler has no sound or gameplay callbacks.
 
+An accepted AR round curls the three index joints while the charging handle
+stays still. A burst holds the press. Releasing fire or running empty relaxes
+it over 100 ms. Reload, interruption and switching clear the press. The
+support fingers open in sequence and compress at contact. To regenerate
+the Resistance cloth folds after an arms import, run
+`"$GODOT" --headless -s tools/realism/rifle/folds.gd` in the project root.
+The original sleeves remain available if the cloth mesh is missing.
+
 ## Reproduce
 
 Use an imported isolated checkout and disposable profile as in Stage B.

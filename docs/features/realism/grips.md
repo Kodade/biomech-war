@@ -32,8 +32,10 @@ accepted during extraction fits the exchange into the remaining time.
 Both use existing pooled brass, released at 34 ms and 445 ms respectively.
 There are no deferred gameplay events.
 
-The M24 uses the existing scoped signal on the first ADS tick. The
-modeled ocular and shadow fade inside the same outer mask. The original
+The M24 hands the aiming point to the HUD on the first ADS tick. The
+local glow switches off immediately. The glass finishes fading at 16% of
+the raise and the housing at 32%. Lowering reverses the handoff.
+Interruption restores the hip pose even when processing pauses. The original
 22° target, sensitivity, crosshair and spread remain in force throughout
 the hold. The manager retains the replicated muzzle and camera ray.
 No second viewport, collision shape or network field is added.
