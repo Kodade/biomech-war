@@ -81,16 +81,16 @@ Excluded modern | Human Resistance cold | 16.912 | 17.105 | 17.252 | 17.481 | 14
 Excluded modern | Human Resistance restart | 16.546 | 16.152 | 15.529 | 14.452 | 16.327 | 14.856 | 16.661 | 9.281 | 16.363 | 14.469
 Excluded modern | Biomech Infiltrator cold | 15.884 | 16.384 | 14.128 | 13.997 | 16.892 | 17.186 | 15.986 | 15.405 | 17.544 | 10.355
 Excluded modern | Biomech Infiltrator restart | 14.486 | 16.165 | 16.227 | 17.222 | 19.743 | 14.672 | 12.625 | 12.782 | 15.112 | 16.343
-Final modern | Human Resistance cold | 16.35 | 24.654 | 17.874 | 17.037 | 24.721 | 14.835 | 17.332 | 12.691 | 16.206 | 17.809
-Final modern | Human Resistance restart | 15.784 | 18.216 | 17.267 | 17.012 | 16.915 | 16.606 | 16.237 | 16.199 | 17.077 | 17.124
-Final modern | Biomech Infiltrator cold | 17.557 | 24.988 | 17.261 | 15.342 | 16.004 | 17.215 | 14.945 | 15.989 | 16.903 | 16.72
-Final modern | Biomech Infiltrator restart | 16.705 | 17.545 | 16.217 | 16.702 | 19.153 | 15.916 | 16.489 | 16.301 | 15.533 | 16.028
-Final legacy | Human Resistance cold | 15.212 | 16.233 | 15.485 | 18.863 | 15.514 | 16.836 | 15.886 | 16.885 | 17.184 | 15.826
-Final legacy | Human Resistance restart | 15.153 | 16.609 | 17.46 | 13.12 | 15.16 | 16.193 | 17.186 | 14.798 | 17.098 | 17.34
-Final legacy | Biomech Infiltrator cold | 15.309 | 16.296 | 17.19 | 16.034 | 16.292 | 17.061 | 15.393 | 16.546 | 17.241 | 14.987
-Final legacy | Biomech Infiltrator restart | 17.278 | 17.501 | 17.397 | 17.949 | 17.675 | 13.19 | 16.843 | 18.13 | 19.408 | 12.886
+0a6897d modern | Human Resistance cold | 16.35 | 24.654 | 17.874 | 17.037 | 24.721 | 14.835 | 17.332 | 12.691 | 16.206 | 17.809
+0a6897d modern | Human Resistance restart | 15.784 | 18.216 | 17.267 | 17.012 | 16.915 | 16.606 | 16.237 | 16.199 | 17.077 | 17.124
+0a6897d modern | Biomech Infiltrator cold | 17.557 | 24.988 | 17.261 | 15.342 | 16.004 | 17.215 | 14.945 | 15.989 | 16.903 | 16.72
+0a6897d modern | Biomech Infiltrator restart | 16.705 | 17.545 | 16.217 | 16.702 | 19.153 | 15.916 | 16.489 | 16.301 | 15.533 | 16.028
+0a6897d legacy | Human Resistance cold | 15.212 | 16.233 | 15.485 | 18.863 | 15.514 | 16.836 | 15.886 | 16.885 | 17.184 | 15.826
+0a6897d legacy | Human Resistance restart | 15.153 | 16.609 | 17.46 | 13.12 | 15.16 | 16.193 | 17.186 | 14.798 | 17.098 | 17.34
+0a6897d legacy | Biomech Infiltrator cold | 15.309 | 16.296 | 17.19 | 16.034 | 16.292 | 17.061 | 15.393 | 16.546 | 17.241 | 14.987
+0a6897d legacy | Biomech Infiltrator restart | 17.278 | 17.501 | 17.397 | 17.949 | 17.675 | 13.19 | 16.843 | 18.13 | 19.408 | 12.886
 
-The largest first switches in the final probes were 24.988 ms modern and 19.408 ms legacy. On lap three of the first legacy deployment, a repeat switch to slot 10 took 38.084 ms, of which 0.922 ms ran in equip. This repeat exceeds 33 ms and is separate from the first-use target. The two-second bot samples only validate instrumentation.
+The largest first switches in the Studio probes on 0a6897d were 24.988 ms modern and 19.408 ms legacy. On lap three of the first legacy deployment, a repeat switch to slot 10 took 38.084 ms, of which 0.922 ms ran in equip. This repeat exceeds 33 ms and is separate from the first-use target. The two-second bot samples only validate instrumentation.
 
 ## 09–11 · M24
 

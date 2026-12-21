@@ -14,7 +14,7 @@ Use Godot 4.7.2, Forward+ Metal, 40% 3D scale and 2× MSAA. The 720p test uses t
 
 Run the [five-slot sequence](follow-up.md) in the same order on every revision. There were nine baseline 720p misses, all on first use in modern mode. The slowest was the M870 at 107.656 ms. Its synchronous equip cost 12.516 ms, followed by 86.280 ms before pre-draw. On the corrected build, the slowest first switch took 22.929 ms. All 240 switches passed. The slowest repeat was a legacy M870 after reloading the scene, at 32.190 ms.
 
-Modern median deployment increased from 1,662.88 to 1,859.57 ms. Median time to unprotected play increased from 4,062.803 to 4,257.000 ms. Legacy median deployment went from 1,384.98 to 1,337.09 ms. The longest corrected first fire was 18.22 ms including redeployment. The largest resident set was 598.1 MiB on the corrected 720p runs. Process and scene times are separate from the input-to-next-frame switch budget.
+Modern median deployment increased from 1,662.88 to 1,859.57 ms. Median time to unprotected play increased from 4,062.803 to 4,257.000 ms. Legacy median deployment went from 1,384.98 to 1,337.09 ms. At 720p the slowest first shot on the corrected build took 18.22 ms across initial loads and redeployments. In fullscreen the first-shot maxima were 20.680 ms modern and 20.354 ms legacy. The largest resident set was 598.1 MiB on the corrected 720p runs. Process and scene times are separate from the input-to-next-frame switch budget.
 
 In fullscreen, the original fix missed on the legacy M24 at 39.030 ms, including 24.704 ms in equip. Repeating that switch after the legacy correction took 16.637 ms, including 2.213 ms in equip. The largest corrected first switches were 28.006 ms modern and 19.093 ms legacy. All 320 corrected switches passed. Background load changed during the baseline events run, so these are individual measurements. They do not isolate the cost of a particular graphics driver operation.
 
@@ -24,7 +24,7 @@ The short Studio instrumentation check on 67411dd had first-switch maxima of 20.
 
 The first corrected legacy set recorded 60.000, 59.999 and 56.883 FPS with p95 of 20.003, 19.985 and 21.753 ms. Trials one and three missed. The live runner and replay both rejected that set. All three processes were repeated after a five-minute cooldown. The passing table below uses the complete retry. The timing evidence cannot establish why the earlier trio missed or exclude a repeat under sustained load. The separate modern set passed on its first attempt.
 
-An early 720p baseline archive stopped before import under background load. Other preflight stops for input or background work produced no measurements. No successful trial was substituted into a failed set. Both presentations continued to report seven texture handles at shutdown.
+An early 720p baseline archive stopped before import under background load. For subsequent runs, the extra preflight sampled CPU five times across all eight cores and required a median of at most 20% and a peak of at most 30%. The Stage H runner kept its original checks. Other preflight stops for input or background work produced no measurements. No successful trial was substituted into a failed set. Both presentations continued to report seven texture handles at shutdown.
 
 ### 720p first switches
 
