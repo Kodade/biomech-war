@@ -117,6 +117,15 @@ var camera: Camera3D
 var weapon_manager: Node3D
 var hud: CanvasLayer
 var _collider: CollisionShape3D
+const Stride := preload("res://scripts/realism/stride.gd")
+var _stride := Stride.new()
+var _stride_origin := Vector3.INF
+var realism_active := false:
+	set(active):
+		if active != realism_active:
+			_reset_stride()
+			realism_active = active
+
 var _footstep_timer: float = 0.0
 var _last_attack_weapon: String = "AR-15"
 var _last_attack_headshot: bool = false
@@ -1056,6 +1065,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 
 
+func _reset_stride() -> void:
+	_stride = Stride.new()
+	_stride_origin = Vector3.INF
+
+
+func realism_carry(delta: float, aiming: bool) -> Vector3:
+	if not realism_active or not is_local_authority():
+		return Vector3.ZERO
+	return _stride.carry(delta, aiming) * _get_camera_shake_scale()
+
+
 ## Small camera-relative counter-motion for the local rifle study only.
 func rifle_carry() -> Vector3:
 	if is_aiming():
@@ -1162,12 +1182,28 @@ func _physics_process(delta: float) -> void:
 		velocity.z = move_toward(velocity.z, 0.0, speed * 10.0 * delta)
 
 	var fall_speed: float = -velocity.y
+	var start := global_position
+	if realism_active and _stride_origin != Vector3.INF and not start.is_equal_approx(_stride_origin):
+		_reset_stride()
+		_was_on_floor = true # A position correction is not a landing.
 	move_and_slide()
 
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	var landed := is_on_floor() and not _was_on_floor and fall_speed > LAND_MIN_FALL_SPEED
 	_update_camera_motion(delta, fall_speed, sprinting and horiz_speed > 1.0)
 
-	_update_footsteps(delta, is_on_floor() and horiz_speed > 0.8, sprinting, crouching, false)
+	if realism_active:
+		_footstep_timer = maxf(0.0, _footstep_timer - delta)
+		_stride_origin = global_position
+		var travel := global_basis.inverse() * (global_position - start)
+		if _stride.advance(delta, travel, is_on_floor(), fall_speed if landed else 0.0,
+				WALK_SPEED, SPRINT_SPEED, crouching):
+			var audio := get_node_or_null("/root/AudioManager")
+			if audio != null:
+				audio.play_footstep(sprinting, audio.resolve_footstep_surface(self), crouching, true)
+			_footstep_timer = 0.1 # Avoid a second contact on an immediate swap.
+	else:
+		_update_footsteps(delta, is_on_floor() and horiz_speed > 0.8, sprinting, crouching, false)
 
 
 func _update_footsteps(delta: float, moving: bool, sprinting: bool, crouching: bool, spatial: bool) -> void:
@@ -1731,6 +1767,7 @@ func score_spawn_point(
 
 ## v0.2.2: respawn always stands you up with a level, settled camera.
 func _reset_stance_and_camera() -> void:
+	_reset_stride()
 	_crouched = false
 	_apply_capsule_stance(false)
 	_eye_height = STAND_EYE_HEIGHT
