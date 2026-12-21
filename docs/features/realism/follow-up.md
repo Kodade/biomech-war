@@ -8,13 +8,13 @@ In solo Bio-Vault, start Resistance with one frag. Press fire on tick 1 and rele
 
 Host and joining player each threw an equipped and a quick frag over local ENet. Each input caused one authoritative launch and one debit. No joining player spawned a local projectile. The before and after traces matched for the launch transforms, input messages, 2.5 s fuse, 0.12 m radius, 105 maximum damage and 0.9 s cooldown. Both a single duplicated frame and a missing stocked mesh failed the regression. See [held equipment](throwables.md) for the render checks.
 
-The 20 clearance paths passed at both 720p and 1080p. The short Stage H probes recorded 44 shots and 12 quick throws per presentation. Each quick throw debited one item and launched one projectile. Both saved replays passed, as did all 19 replay and corruption checks. The short smoke samples changed 771 of 800 central pixels in modern and 781 in legacy.
+The 20 clearance paths passed at both 720p and 1080p. The short Stage H probes recorded 44 shots and 12 quick throws per presentation. Each quick throw debited one item and launched one projectile. Both saved replays passed, as did all 19 replay and corruption checks. The short smoke samples changed 779 of 800 central pixels in modern and 792 in legacy.
 
 ## 05–08 · First switches
 
 Run `tools/benchmark_weapons.gd` in a fresh 1280 × 720 window at 40% scale and 2× MSAA with a 60 FPS cap. Use the same benchmark script on both revisions. Alternate modern, legacy, legacy, modern, modern, legacy. Each process fires after protection and runs four laps, reloads the scene and repeats.
 
-These are **M2 Max diagnostics**. Before and After isolate the deployment change. Combined repeats the same test after all gameplay changes. All times are milliseconds. Each slot shows the inclusive first frame of its deployment. The percentiles cover all 20 switches in that deployment.
+These are **M2 Max diagnostics**. Before and After isolate the deployment change. Combined repeats the test after integrating the gameplay fixes. Later changes only affected smoke rendering, its regression test and documentation. The five-slot route does not create a smoke cloud. All times are milliseconds. Each slot shows the inclusive first frame of its deployment. The percentiles cover all 20 switches in that deployment.
 
 Build | Process | Deployment | MP5 | 1911 | M870 | M24 | AR-15 | Fire | Load | p95 | p99
 ---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:
@@ -63,22 +63,38 @@ All 240 switches on the combined build took less than 33 ms. The slowest was 20.
 
 The separate windowed Stage H probe cycles all ten slots. Each value below is the inclusive first switch in milliseconds. Only the first Resistance row in each presentation starts a new process.
 
-Mode | Deployment | 2 | 3 | 7 | 8 | 4 | 9 | 5 | 6 | 10 | 1
+The initial probes precede the close smoke and exit adjustments. The first modern run after those changes reported zero resident memory at shutdown. Its saved replay passed, but the runner failed, so its timings are listed separately and excluded. A fresh process passed with all guards enabled.
+
+Run | Deployment | 2 | 3 | 7 | 8 | 4 | 9 | 5 | 6 | 10 | 1
 ---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:
-modern | Human Resistance cold | 17.65 | 24.198 | 16.945 | 16.709 | 17.71 | 16.839 | 16.47 | 15.27 | 16.769 | 14.74
-modern | Human Resistance restart | 15.312 | 15.152 | 16.831 | 16.306 | 14.698 | 16.205 | 19.779 | 16.403 | 16.993 | 19.463
-modern | Biomech Infiltrator cold | 16.068 | 14.069 | 13.78 | 15.575 | 16.539 | 15.41 | 15.731 | 15.289 | 16.637 | 16.206
-modern | Biomech Infiltrator restart | 16.062 | 17.198 | 16.607 | 16.66 | 16.355 | 15.725 | 17.087 | 16.502 | 16.624 | 16.383
-legacy | Human Resistance cold | 24.524 | 17.092 | 16.846 | 17.565 | 16.813 | 20.487 | 16.988 | 17.16 | 15.232 | 13.573
-legacy | Human Resistance restart | 17.389 | 17.488 | 17.096 | 17.667 | 13.857 | 17.627 | 12.908 | 16.189 | 19.225 | 17.882
-legacy | Biomech Infiltrator cold | 16.872 | 17.616 | 17.629 | 17.755 | 17.571 | 17.055 | 17.94 | 13.557 | 16.927 | 17.276
-legacy | Biomech Infiltrator restart | 16.985 | 17.515 | 17.764 | 18.828 | 17.041 | 17.057 | 16.937 | 16.986 | 16.766 | 16.941
+Initial modern | Human Resistance cold | 17.65 | 24.198 | 16.945 | 16.709 | 17.71 | 16.839 | 16.47 | 15.27 | 16.769 | 14.74
+Initial modern | Human Resistance restart | 15.312 | 15.152 | 16.831 | 16.306 | 14.698 | 16.205 | 19.779 | 16.403 | 16.993 | 19.463
+Initial modern | Biomech Infiltrator cold | 16.068 | 14.069 | 13.78 | 15.575 | 16.539 | 15.41 | 15.731 | 15.289 | 16.637 | 16.206
+Initial modern | Biomech Infiltrator restart | 16.062 | 17.198 | 16.607 | 16.66 | 16.355 | 15.725 | 17.087 | 16.502 | 16.624 | 16.383
+Initial legacy | Human Resistance cold | 24.524 | 17.092 | 16.846 | 17.565 | 16.813 | 20.487 | 16.988 | 17.16 | 15.232 | 13.573
+Initial legacy | Human Resistance restart | 17.389 | 17.488 | 17.096 | 17.667 | 13.857 | 17.627 | 12.908 | 16.189 | 19.225 | 17.882
+Initial legacy | Biomech Infiltrator cold | 16.872 | 17.616 | 17.629 | 17.755 | 17.571 | 17.055 | 17.94 | 13.557 | 16.927 | 17.276
+Initial legacy | Biomech Infiltrator restart | 16.985 | 17.515 | 17.764 | 18.828 | 17.041 | 17.057 | 16.937 | 16.986 | 16.766 | 16.941
+Excluded modern | Human Resistance cold | 16.912 | 17.105 | 17.252 | 17.481 | 14.836 | 16.978 | 15.569 | 15.37 | 16.825 | 16.432
+Excluded modern | Human Resistance restart | 16.546 | 16.152 | 15.529 | 14.452 | 16.327 | 14.856 | 16.661 | 9.281 | 16.363 | 14.469
+Excluded modern | Biomech Infiltrator cold | 15.884 | 16.384 | 14.128 | 13.997 | 16.892 | 17.186 | 15.986 | 15.405 | 17.544 | 10.355
+Excluded modern | Biomech Infiltrator restart | 14.486 | 16.165 | 16.227 | 17.222 | 19.743 | 14.672 | 12.625 | 12.782 | 15.112 | 16.343
+Final modern | Human Resistance cold | 16.35 | 24.654 | 17.874 | 17.037 | 24.721 | 14.835 | 17.332 | 12.691 | 16.206 | 17.809
+Final modern | Human Resistance restart | 15.784 | 18.216 | 17.267 | 17.012 | 16.915 | 16.606 | 16.237 | 16.199 | 17.077 | 17.124
+Final modern | Biomech Infiltrator cold | 17.557 | 24.988 | 17.261 | 15.342 | 16.004 | 17.215 | 14.945 | 15.989 | 16.903 | 16.72
+Final modern | Biomech Infiltrator restart | 16.705 | 17.545 | 16.217 | 16.702 | 19.153 | 15.916 | 16.489 | 16.301 | 15.533 | 16.028
+Final legacy | Human Resistance cold | 15.212 | 16.233 | 15.485 | 18.863 | 15.514 | 16.836 | 15.886 | 16.885 | 17.184 | 15.826
+Final legacy | Human Resistance restart | 15.153 | 16.609 | 17.46 | 13.12 | 15.16 | 16.193 | 17.186 | 14.798 | 17.098 | 17.34
+Final legacy | Biomech Infiltrator cold | 15.309 | 16.296 | 17.19 | 16.034 | 16.292 | 17.061 | 15.393 | 16.546 | 17.241 | 14.987
+Final legacy | Biomech Infiltrator restart | 17.278 | 17.501 | 17.397 | 17.949 | 17.675 | 13.19 | 16.843 | 18.13 | 19.408 | 12.886
+
+The largest first switches in the final probes were 24.988 ms modern and 19.408 ms legacy. On lap three of the first legacy deployment, a repeat switch to slot 10 took 38.084 ms, of which 0.922 ms ran in equip. This repeat exceeds 33 ms and is separate from the first-use target. The two-second bot samples only validate instrumentation.
 
 ## 09–11 · M24
 
 Use `tools/realism/optics/capture.gd` with a fresh `OUT`, 1280 × 720, `--fixed-fps 60` and `-- --review`. Inspect ticks 411–425 of the 600-tick route. The second rim and displaced glow at 419 cleared while all 600 position, slot, ammunition, reload and FOV samples matched. The HUD owns the aiming point from the first scoped tick. The 22° target and instantaneous scoped accuracy remain unchanged.
 
-For the full transition matrix use `-- --matrix --hz=60`. Repeat at 30, 60 and 120 Hz with matching fixed FPS at 1280 × 720 and 1920 × 1080. Run each again with `--infiltrator`. Include reversal, short taps, a shot, interruption and swap. Inspect the saved PNGs alongside the pixel error for every scoped frame. All 12 combinations passed across 1,848 frames. The 924 scoped samples had a maximum crosshair offset of 0.7072 output pixels (rounded up). One 1080p 120 Hz capture timed out at frame 247. Its full replacement used a longer wall timeout with the same frame rate and resolution.
+For the full transition matrix use `-- --matrix --hz=60`. Repeat at 30, 60 and 120 Hz with matching fixed FPS at 1280 × 720 and 1920 × 1080. Run each again with `--infiltrator`. Include reversal, short taps, a shot, interruption and swap. Inspect the saved PNGs alongside the pixel error for every scoped frame. All 12 combinations passed across 1,848 frames. A separate pixel scan found all four crosshair bars in each of the 924 unscoped frames. Their axes met within 0.71 output pixels of center. The 924 scoped samples had a maximum crosshair offset of 0.7072 output pixels (rounded up). One 1080p 120 Hz capture timed out at frame 247. Its full replacement used a longer wall timeout with the same frame rate and resolution.
 
 ## 12–14 · AR-15
 
@@ -88,11 +104,13 @@ On the 600-tick walk, ticks 30–82 covered 5.373 m with 5.29 px of vertical wri
 
 ## 15–17 · Smoke
 
-Run `tools/realism/smoke/capture.gd` with a fresh `OUT` at 1280 × 720 and real frame timing. The diagnostic waits for eight wave 7 enemies and renewed smoke five metres ahead, then freezes the scene and expiry clock for isolation. Compare the full view with puff 7 alone and removed. The old entry face vanished as it crossed the near plane. The shader now measures the ray segment inside the puff up to opaque geometry.
+Run `tools/realism/smoke/capture.gd` with a fresh `OUT` at 1280 × 720 and real frame timing. The diagnostic waits for eight wave 7 enemies and renewed smoke five metres ahead, then freezes the scene and expiry clock for isolation. Compare the full view with puff 7 alone and removed. The old entry face vanished as it crossed the near plane. The shader now measures the ray segment inside the puff up to opaque geometry. An expanded raster mesh keeps the exit face visible through the fade without extending the analytic smoke radius.
 
 In `tools/realism/smoke/test_cover.gd` the original isolated puff exposed the full black/white target at entry. The new transmitted contrast held at 0.322 from 20 cm outside to 20 cm inside. Full-cloud contrast measured 0.001 and 0.004 from opposite sides and 0.008 inside. Bot sight and HUD suppression recovered on deactivation. One and five loads in the same viewport each reported seven texture handles at shutdown in both presentations. That warning remains unexplained.
 
-At 40% scale and 2× MSAA the two clouds added 24 visible draws. A 64 × 36 ray grid through the previous presentation estimated 6.26 puff layers on average and 17 at peak, excluding particles and opaque occlusion. The Metal HUD reported whole-scene GPU medians of 10.80 → 4.36 ms with smoke, 11.14 → 4.525 ms on repeat and 4.295 → 4.155 ms with smoke hidden. Without haze, 22 draws remained and times were 8.37 → 4.29 ms. Retaining the haze preserved coverage. These are paused M2 Max diagnostic samples. Godot returned zero for viewport GPU time, so the figures use the fourth Metal HUD batch per view.
+The first revision made a nearby black and white target easier to see at five of 72 camera and range combinations. The updated shader starts attenuating nearer the eye and reaches full opacity over a shorter visible segment. With haze disabled, move the camera to z = 0, ±2, ±4, ±5, 5.5 and 6 m. Face toward the origin (negative z at zero) with the panel face 30, 45, 60, 75, 90, 110, 150 and 200 cm ahead. Relative to the original build, 65 samples showed lower contrast and seven matched. The five regressions are permanent test cases. The test also walks out of puff 7 in 2 cm steps. Before the exit fix, contrast jumped from 0.322 to 1.000 in one step. With the update, the largest step was 0.049. Inspect frames 102–109 of the full walk for the last layer clearing.
+
+At 40% scale and 2× MSAA the two clouds added 24 visible draws. A 64 × 36 ray grid estimated 6.26 puff layers on average and 17 at peak, excluding particles and opaque occlusion. The Metal HUD reported whole-scene GPU medians of 10.80 → 5.10 ms with smoke, 11.14 → 5.07 ms on repeat and 4.295 → 4.72 ms with smoke hidden. Without haze, 22 draws remained and times were 8.37 → 4.96 ms. The initial 4.36 ms shader trial was superseded after the close-range checks. The final legacy control with the same shader measured 5.01 and 5.17 ms with both clouds and 4.67 ms with smoke hidden. These are paused M2 Max diagnostic samples. Godot returned zero for viewport GPU time, so the figures use the fourth Metal HUD batch per view. The background load was uncontrolled.
 
 The M2 Air comparison remains open. Follow the [performance procedure](perf-qa.md) for unchanged and updated code in both presentations. Start each run on AC, locally signed in, with the built-in display active and no competing work or user input. Preserve each discarded run. For the long comparison record each minute of the 600 measured seconds, active enemy counts, smoke coverage, frame times, memory and thermal conditions. Compare matched workloads even if they miss the separate 60 FPS goal.
 
