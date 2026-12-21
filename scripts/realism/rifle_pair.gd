@@ -1,5 +1,5 @@
 extends Node3D
-## Detached local presentation. Only create() requests the two imported scenes.
+## Detached local presentation. The local manager can retain both scenes for one round.
 const RIFLE := "res://assets/realism/rifle/ar15.glb"
 const ARMS := "res://assets/realism/arms/resistance.glb"
 const MARKERS := {
@@ -31,8 +31,21 @@ var rests: Dictionary[StringName, Transform3D] = {}
 var bone_rests: Array[Transform3D] = []
 
 
-static func create():
-	return _assemble(_scene(RIFLE), _scene(ARMS))
+# Keep resources, never a live skeleton or animation state, between equips.
+class Assets:
+	var gun: PackedScene
+	var sleeves: PackedScene
+
+
+static func load_assets() -> Assets:
+	var assets := Assets.new()
+	assets.gun = _scene(RIFLE)
+	assets.sleeves = _scene(ARMS)
+	return assets
+
+
+static func create(assets: Assets = load_assets()):
+	return _assemble(assets.gun, assets.sleeves)
 
 
 static func _scene(path: String) -> PackedScene:

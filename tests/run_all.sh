@@ -101,6 +101,7 @@ for t in test_assets_and_audio test_soundscape test_character_motion test_combat
 done
 run_godot_test test_rifle_rollback test_rifle_runtime -- --realism --legacy-presentation
 run_godot_test test_rifle_runtime_enabled test_rifle_runtime -- --realism
+run_godot_test test_rifle_performance test_rifle_performance -- --realism
 run_godot_test test_realism_stride_enabled test_realism_stride -- --realism
 
 run_step "run_coop_net_test.sh" env GODOT="$GODOT" timeout 300 bash tests/run_coop_net_test.sh

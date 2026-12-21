@@ -278,6 +278,7 @@ var _recoil_offset: Vector3 = Vector3.ZERO
 var _recoil_rot: Vector3 = Vector3.ZERO
 var _reload_pose: WeaponModelsScript.ReloadPose
 var _rifle: RifleRuntime
+var _rifle_assets: RifleRuntime.Pair.Assets
 var _is_scoped: bool = false
 var _plasma_cool_delay: float = 0.0
 var _plasma_heat_shown: int = -1
@@ -393,6 +394,9 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 			current_slot = 1
 		GameConfig.SoloSession.ECHO:
 			weapons[6].merge({"name": "ECHO PUCK", "model_id": "echo"}, true)
+	# Pay for both imports during deployment even when opening with another gun.
+	if RifleRuntime.eligible(weapons[1].model_id, owner_player):
+		_rifle_assets = RifleRuntime.Pair.load_assets()
 	_send_input.call_deferred("equip", current_slot)
 
 	# Optional v0.1.5 projectile scripts (see PLASMA_PROJECTILE_PATH note above)
@@ -435,6 +439,8 @@ func _install_detonation_effects() -> void:
 	var arena := get_tree().current_scene
 	if arena != null:
 		GrenadeScript.effects_for(arena)
+		if _rifle_assets and DisplayServer.get_name() != "headless":
+			FxManagerScript._get_impact_pool(arena).prepare_emitters()
 
 
 func _aiming() -> bool:
@@ -1226,7 +1232,7 @@ func _refresh_viewmodel() -> void:
 		owner_player.realism_active = false
 		owner_player.hud.set_reflex_aim(false)
 	_viewmodel_root.transform = Transform3D.IDENTITY
-	_rifle = RifleRuntime.create(model_id, owner_player)
+	_rifle = RifleRuntime.create(model_id, owner_player, _rifle_assets)
 	var model: Node3D = _rifle.pair if _rifle else WeaponModelsScript.build_weapon_model(model_id)
 	if current_slot == 5 and GameConfig.support_enabled(GameConfig.SupportTrial.ARC):
 		ArcClamp.add_coils(model)

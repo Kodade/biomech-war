@@ -17,14 +17,20 @@ var _elapsed := 0.0
 var _empty := false
 
 
-static func create(model: String, actor: CharacterBody3D):
+static func eligible(model: String, actor: CharacterBody3D) -> bool:
 	if model != "ar15" or not VaultLight.enabled():
-		return null
+		return false
 	if not actor or not actor.has_method("realism_carry") or not actor.is_local_authority():
-		return null
+		return false
 	if GameConfig.character_skin != "Human Resistance" or not ResourceLoader.exists(MOTION_PATH):
+		return false
+	return true
+
+
+static func create(model: String, actor: CharacterBody3D, assets: Pair.Assets):
+	if not assets or not eligible(model, actor):
 		return null
-	var imported := Pair.create() as Pair
+	var imported := Pair.create(assets) as Pair
 	if not imported:
 		return null
 	var runtime := new()
