@@ -8,9 +8,9 @@ A gritty, Terminator-inspired biomechanical first-person shooter built in **Godo
 
 ## Play the desktop game
 
-[Download the latest release](https://github.com/Kodade/biomech-war/releases/latest) and follow the [installation guide](docs/DESKTOP_APPS.md). Choose the signed DMG on macOS, the ZIP on Windows or the tar.gz on Linux. Players do not need Godot.
+[Download the latest release](https://github.com/Kodade/biomech-war/releases/latest) and follow the [install guide](docs/guide/install.md). Choose the signed DMG on macOS, the ZIP on Windows or the tar.gz on Linux. Players do not need Godot.
 
-[Desktop v0.9.1](CHANGELOG.md) reduces work when assembling weapons. The first swap after launch can still hitch. The [installation guide](docs/DESKTOP_APPS.md#restore-the-previous-look) explains how to restore the previous look. Use the same version on every machine. See the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md) for setup and test coverage.
+[Desktop v0.9.1](CHANGELOG.md) reduces work when assembling weapons. The first swap after launch can still hitch. The [install guide](docs/guide/install.md#restore-the-previous-look) explains how to restore the previous look. Use the same version on every machine. See the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md) for setup and test coverage, and [Your first match](docs/guide/first-match.md) for a walkthrough from Practice to online play.
 
 ## Run from source
 

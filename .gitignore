@@ -5,6 +5,7 @@
 builds/
 site/
 relay-server/public/
+relay-server/.wrangler/
 *.exe
 *.pck
 *.dmg

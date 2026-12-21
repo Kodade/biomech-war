@@ -238,7 +238,7 @@ This roadmap is designed for **two people learning game dev + AI-assisted coding
 
 ---
 
-## Release plan through v0.5.0
+## Release plan through v0.9.1
 
 See the [changelog](CHANGELOG.md) for the v0.4.0–v0.4.3 asset, audio and gameplay work.
 
@@ -250,6 +250,11 @@ See the [changelog](CHANGELOG.md) for the v0.4.0–v0.4.3 asset, audio and gamep
 | v0.4.7 | Place sound sources in all four arenas, vary room acoustics and add movement and menu cues. |
 | v0.5.0-rc.1 (draft) | Confirm lobby admission, keep groups together between matches, synchronize loading and scoring, test all map and mode combinations under packet loss, and verify desktop packaging. Test the offline Sector 7 route and Skirmish separately. |
 | v0.5.0 | Ship same-lobby rematches, Sector 7 Practice, saved kits, round presets and Field Trials with a fix for delayed co-op bot death messages. |
+| v0.6.0 | Add the Resistance AR-15 first-person rifle and gloves, and Bio-Vault lighting. |
+| v0.7.0 | Add faction arms and first-person handling for all ten weapon slots. |
+| v0.8.0 | Fit world weapons to bots and other players, and plant operator boots on ramps. |
+| v0.9.0 | Add arena surfaces and impact effects, and keep combat randomness independent of effects. |
+| v0.9.1 | Reduce first-equip work when assembling weapons. |
 
 ### Multiplayer ideas for evaluation
 

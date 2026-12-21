@@ -1,6 +1,6 @@
 site_name: BioMech War
 site_url: https://biomechwar.kodade.com/docs/
-site_description: A dark 2029 biomechanical FPS built in Godot 4 as a hands-on AI-assisted coding project.
+site_description: Player guide and release notes for BioMech War, a dark 2029 biomechanical FPS for macOS, Windows and Linux.
 copyright: "&copy; 2026 ContractorKeith and Curtis Beck"
 repo_url: https://github.com/Kodade/biomech-war
 repo_name: Kodade/biomech-war
@@ -16,20 +16,51 @@ theme:
   features:
     - navigation.sections
     - navigation.instant
+    - navigation.footer
+    - navigation.top
     - content.code.copy
     - search.highlight
+    - search.suggest
+    - toc.follow
 
 extra_css:
   - assets/brand.css
 
+# Feature working notes stay in the repository; their links point at source files.
+exclude_docs: |
+  features/
+
+markdown_extensions:
+  - attr_list
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+
+validation:
+  anchors: warn
+
 nav:
   - Home: index.md
-  - Playing & Controls:
-      - Multiplayer Guide (LAN, Tailscale & Room Codes): PLAYING_MULTIPLAYER.md
-      - Building Desktop Apps (macOS / Windows / Linux): DESKTOP_APPS.md
-      - Server Deployment & Hosting: DEPLOY.md
-  - Design & AI Playbook:
-      - Game Design Spec: DESIGN.md
-      - Milestone Roadmap & AI Playbook: ROADMAP.md
+  - Player Guide:
+      - Install and launch: guide/install.md
+      - Your first match: guide/first-match.md
+      - Controls: guide/controls.md
+      - Reading the HUD: guide/hud.md
+      - Kits, weapons and pickups: guide/weapons.md
+      - Modes and arenas: guide/modes.md
+      - Field Trials: guide/field-trials.md
+      - Play with friends: PLAYING_MULTIPLAYER.md
+      - Graphics, audio and comfort: guide/settings.md
+      - Troubleshooting: guide/troubleshooting.md
+  - Release Notes:
       - Changelog: CHANGELOG.md
-      - License & Hosted Model: LICENSING.md
+  - Development:
+      - Run from source: dev/source.md
+      - Desktop builds and releases: DESKTOP_APPS.md
+      - Server deployment and hosting: DEPLOY.md
+      - Publishing the website and docs: dev/PUBLISHING.md
+      - Game design spec: DESIGN.md
+      - Roadmap and AI playbook: ROADMAP.md
+      - License and hosted model: LICENSING.md

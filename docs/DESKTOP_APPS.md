@@ -1,31 +1,22 @@
-# Install BioMech War
+# Desktop builds and releases
 
-Choose your platform on the [downloads page](https://biomechwar.kodade.com/#download) or open the [latest GitHub release](https://github.com/Kodade/biomech-war/releases/latest). The game includes Godot.
+This page is for maintainers who build, sign and publish desktop releases.
 
-- **macOS (Apple Silicon and Intel)** — Open `BioMechWar-<tag>-macOS-signed.dmg`, drag **BioMech War** into **Applications**, eject the disk image and launch the app. Ignore Mac ZIPs attached to older releases. They can have invalid signatures.
-- **Windows (x86_64)** — Extract `BioMechWar-Windows.zip` into a new folder and run the Authenticode-signed `BioMechWar.exe` inside it.
-- **Linux (x86_64)** — In the download directory, run the following commands.
+**Players:** follow [Install and launch](guide/install.md) instead. It covers downloads for macOS, Windows and Linux, updates and first launch.
 
-```bash
-mkdir biomech-war
-tar -xzf BioMechWar-Linux.tar.gz -C biomech-war
-cd biomech-war
-./BioMechWar.x86_64
-```
+## Release files
 
-If the operating system blocks a download or reports an invalid signature, stop. Check the filename and release, then [report the problem](https://github.com/Kodade/biomech-war/issues) if it persists. Keep system protections enabled.
+Each stable release publishes exactly three assets on the [latest GitHub release](https://github.com/Kodade/biomech-war/releases/latest):
+
+- `BioMechWar-<tag>-macOS-signed.dmg`, a universal app that is signed, notarized and stapled;
+- `BioMechWar-Windows.zip`, containing the Authenticode-signed `BioMechWar.exe`;
+- `BioMechWar-Linux.tar.gz`, containing `BioMechWar.x86_64`.
 
 [Licenses and source information](LICENSING.md) are included with each distribution.
 
 ## Restore the previous look
 
-Desktop v0.9.1 enables first-person arms, updated operator and bot models, arena lighting and surface details, impact effects and case sounds by default. Quit the game and run the command for your platform to restore the previous presentation for one session. On Windows and Linux, start in the extracted game folder.
-
-- **macOS (Terminal)** — `open -a "BioMech War" --args -- --legacy-presentation`
-- **Windows (PowerShell)** — `.\BioMechWar.exe -- --legacy-presentation`
-- **Linux (Terminal)** — `./BioMechWar.x86_64 -- --legacy-presentation`
-
-Launch normally next time to use the new visuals again. Other players can choose independently.
+Desktop v0.6.0 and later accept `-- --legacy-presentation` to restore the earlier first-person presentation for one session. Player instructions for each platform are in [Install and launch](guide/install.md#restore-the-previous-look).
 
 ## Build locally
 
