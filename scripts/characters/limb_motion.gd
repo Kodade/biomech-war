@@ -39,8 +39,12 @@ func advance(delta: float, velocity: Vector3, phase: float, rate: float) -> void
 	_phase = fposmod(phase / TAU - .14, 1.0)
 
 
+func contact(_side: int, _foot: Node3D, target: Vector3, _swing: float, _weight: float, toe: Basis, _floor_y: float) -> Transform3D:
+	return Transform3D(toe, target)
+
+
 func step(
-	thigh: Node3D, shin: Node3D, foot: Node3D, side: int, hip: float, floor_y: float, crouch: float, fall := 0.0
+	thigh: Node3D, shin: Node3D, foot: Node3D, side: int, hip: float, floor_y: float, crouch: float, fall := 0.0, hip_z := 0.0
 ) -> void:
 	var t := fposmod(_phase + (.5 if side > 0 else 0.0), 1.0)
 	var speed := _stride.length()
@@ -58,7 +62,8 @@ func step(
 	slide.x = side * maxf(-.022, side * slide.x)
 	target += slide
 	target.y += lift * lerpf(.094, .238, run) * (1.0 - .38 * crouch)
-	thigh.position = Vector3(thigh.position.x, hip, fall)
+	thigh.position = Vector3(thigh.position.x, hip, fall + hip_z)
 	target.z += fall * (.12 + side * .09)
 	var toe := Basis.from_euler(Vector3(-lift * (.26 + .61 * run) * (1 - swing), -side * .14, 0))
-	_solve(thigh, shin, foot, target, Vector3(side * (.13 + .16 * crouch), 0, -1), LEG, toe)
+	var plant := contact(side, foot, target, swing, weight, toe, floor_y)
+	_solve(thigh, shin, foot, plant.origin, Vector3(side * (.13 + .16 * crouch), 0, -1), LEG, plant.basis)

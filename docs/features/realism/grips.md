@@ -1,8 +1,7 @@
 # Stage E · Sidearm and precision rifle
 
 Issue #56. Local slots 3 and 8 use the same validated first-person skeleton
-as the AR. The original procedural builders still supply world props and
-legacy mode. The local variants add moving parts and omit Gloves. The
+as the AR. [Stage G](world.md) supplies world props. Legacy mode uses the original builders. The local variants add moving parts and omit Gloves. The
 optical shader, model changes and joint poses are original project work.
 
 ## Integration

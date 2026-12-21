@@ -20,6 +20,20 @@ const PBR = preload("res://scripts/pbr_materials.gd")
 const FieldSuit := preload("res://scripts/characters/field_suit.gd")
 const LimbMotion := preload("res://scripts/characters/limb_motion.gd")
 
+const WorldProp := preload("res://scripts/realism/world_prop.gd")
+const WorldMotion := preload("res://scripts/realism/world_motion.gd")
+const Rollout := preload("res://scripts/realism/vault_light.gd")
+var _world := Rollout.enabled()
+var _prop: WorldProp
+var _feet: WorldMotion
+var _belt: Node3D
+var _details: Array[Node3D] = []
+var _finish: StandardMaterial3D
+var _remote_raise := 0.0
+var _remote_kick := 0.0
+var _remote_pitch := 0.0
+var _remote_hit := 0.0
+
 const MIXAMO_PATH := "res://assets/models/characters/%s_%s.glb"
 const TIER_GLB_PATH := "res://assets/models/characters/biomech_%s.glb"
 
@@ -221,6 +235,9 @@ func _clear() -> void:
 		child.queue_free()
 	_flash_materials.clear()
 	_glow_materials.clear()
+	_feet = null
+	_prop = null
+	_details.clear()
 	_body_root = null
 	_combat_fx_root = null
 	_mixamo_pivot = null
@@ -327,11 +344,15 @@ func _build_procedural_body() -> void:
 		_flash_materials.append(material)
 	var suit := FieldSuit.new(slim, machine, bot_tier, [shell, fabric, glow])
 
+	suit.detailed = _world
 	torso = _pivot(_body_root, "torso", Vector3.UP * HIP_HEIGHT)
 	head_pivot = _pivot(torso, "head_pivot", Vector3.UP * NECK_HEIGHT)
 	suit.dress(torso, suit.chest)
 	suit.dress(head_pivot, suit.helmet)
-	var shoulder := 0.218 if slim else 0.249
+	if _world:
+		_belt = _pivot(torso, "Pelvis", Vector3.ZERO)
+		suit.dress(_belt, suit.belt)
+	var shoulder := .232 if _world else (.218 if slim else .249)
 	for side: int in [-1, 1]:
 		var prefix := "left_" if side < 0 else "right_"
 		var arm := _pivot(torso, prefix + "arm", Vector3(shoulder * side, 0.455, 0))
@@ -346,6 +367,17 @@ func _build_procedural_body() -> void:
 		suit.dress(thigh, suit.thigh, side)
 		suit.dress(shin, suit.shin, side)
 		suit.dress(foot, suit.boot, side)
+		if _world and machine:
+			for joint: Node3D in [forearm, shin]:
+				var seal := _pivot(joint, prefix + "Bellows", Vector3.ZERO)
+				suit.dress(seal, suit.seal, side)
+				var plate := _pivot(joint, prefix + "Cuff", Vector3.ZERO)
+				suit.dress(plate, suit.cuff, side)
+				_details.append_array([seal, plate])
+		elif _world:
+			var tail := _pivot(torso, prefix + "Strap", Vector3(side * (.11 if slim else .135), .393, -.176))
+			suit.dress(tail, suit.tail, side)
+			_details.append(tail)
 		if side < 0:
 			left_arm = arm
 			left_forearm = forearm
@@ -363,22 +395,78 @@ func _build_procedural_body() -> void:
 
 	rifle = _pivot(torso, "rifle", RIFLE_BASE)
 	_equipped_model = ""
+	if _world:
+		set_weapon_model("plasma_rifle" if machine and bot_tier != "" else "ar15")
+		return
 	_build_rifle(_pivot(rifle, "BotProp", Vector3.ZERO), machine, boss, glow)
 
 
-## Only the visual child changes. The rig keeps its existing pose and hit regions.
+## The comparison path always showed the original generic rifle.
+func preview_weapon(model_id: String) -> void:
+	if _world:
+		set_weapon_model(model_id)
+
+
+## Replace just the prop, leaving the rig and hit regions intact.
 func set_weapon_model(model_id: String) -> void:
-	if model_id == _equipped_model or not WeaponModels.DEFAULT_MUZZLE_OFFSETS.has(model_id):
+	var allowed := WorldProp.FIT if _world else WeaponModels.DEFAULT_MUZZLE_OFFSETS
+	if model_id == _equipped_model or not allowed.has(model_id):
 		return
 	_equipped_model = model_id
 	for child in rifle.get_children():
 		rifle.remove_child(child)
 		child.queue_free()
+	if _world:
+		_attach_world_prop(model_id)
+		# A slot can change between locomotion ticks. Refit both hands now.
+		if _feet:
+			_fit_prop(rifle.position, rifle.rotation, 0)
+		return
 	var model := WeaponModels.build_weapon_model(model_id)
 	var gloves := model.get_node_or_null("Gloves")
 	if gloves:
 		gloves.free()
+	# Legacy and rifle study share the local factory. Reject the entire
+	# detached override so sibling sleeve meshes cannot follow a skeleton.
+	if not _static_weapon(model):
+		model.free()
+		_attach_world_prop(model_id)
+		return
 	rifle.add_child(model)
+
+
+func _static_weapon(model: Node3D) -> bool:
+	var pending: Array[Node] = [model]
+	var has_mesh := false
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		if node is Skeleton3D or node is AnimationMixer or node.name == "Gloves":
+			return false
+		if node is CollisionObject3D or node is CollisionShape3D or node is CollisionPolygon3D:
+			return false
+		if node is Node3D and not node.transform.is_finite():
+			return false
+		if node is MeshInstance3D:
+			if node.skin:
+				return false
+			if node.mesh and node.mesh.get_surface_count() > 0:
+				var bounds: AABB = node.mesh.get_aabb()
+				if not bounds.is_finite():
+					return false
+				has_mesh = has_mesh or bounds.has_surface()
+		pending.append_array(node.get_children())
+	return has_mesh
+
+
+func _attach_world_prop(model_id: String) -> void:
+	if not _prop:
+		_prop = WorldProp.new()
+		_finish = _mat(Color.WHITE, .58, .46, "gunmetal")
+		_finish.vertex_color_use_as_albedo = true
+		_finish.vertex_color_is_srgb = true
+		_flash_materials.append(_finish)
+	var tip: Vector3 = WeaponModels.DEFAULT_MUZZLE_OFFSETS.get(model_id, Vector3.ZERO)
+	rifle.add_child(_prop.build(model_id, tip, _finish))
 
 
 func _build_rifle(parent: Node3D, is_biomech: bool, is_juggernaut: bool, glow: StandardMaterial3D) -> void:
@@ -415,14 +503,91 @@ func _align_crouch() -> float:
 	return ratio
 
 
-## Use the actual travel direction for strafing and retreating. No extra
-## movement packets are needed. Ignore teleports and settle when motion stops.
-func _pose_limbs(delta: float, speed: float, prop: Vector3, angles: Vector3, blend: float) -> void:
-	rifle.position = rifle.position.lerp(prop, blend)
+func _physics_process(_delta: float) -> void:
+	if _feet and not _is_dead and _body_root.is_visible_in_tree():
+		_feet.probe(self, left_foot, right_foot)
+
+
+# Replica cues never enter the torso/head timers used for hit registration.
+func remote_shot() -> void:
+	_remote_raise = .62
+	_remote_kick = 1.0
+
+
+func remote_hit() -> void:
+	_remote_hit = 1.0
+
+
+func remote_view(delta: float, pitch: float) -> void:
+	_remote_pitch = lerpf(_remote_pitch, clampf(pitch, -.48, .48), 1 - exp(-13 * delta))
+	_remote_raise = maxf(0, _remote_raise - delta)
+	_remote_kick = maxf(0, _remote_kick - delta * 8)
+	_remote_hit = maxf(0, _remote_hit - delta * 5)
+
+
+# Rotate around the butt pad. The comb sets the final height against the
+# lower cheek guard. The pistol instead extends both arms on the centreline.
+func _fit_prop(prop: Vector3, angles: Vector3, blend: float) -> void:
+	var aim := maxf(_aim_weight, smoothstep(0, .21, _remote_raise))
+	if _is_dead or _stun_time > 0 or _telegraph_timer > 0:
+		aim = 0
+	else:
+		angles.y *= 1 - aim
+		angles.z *= 1 - aim
+		angles.x += .26 * (aim - _aim_weight) + aim * (_remote_pitch - torso.rotation.x)
+		angles.x += .15 * _remote_kick - .21 * _remote_hit
+		angles.z += .13 * _remote_hit
+	var shoulder := Vector3(.094 - _prop.cheek.x, .59 - _prop.cheek.y + _prop.shoulder.y, -.114)
+	if _prop.pistol:
+		shoulder = Vector3(.13, .538, -.115)
+		angles.y *= .32
+		prop = Vector3(.032, .332, -.397) if not _is_dead else prop
+	elif _prop.throwable:
+		shoulder = Vector3(.153, .427, -.135)
 	rifle.rotation = rifle.rotation.lerp(angles, blend)
-	var compact := _equipped_model == "pistol_1911"
-	_motion.hold(left_arm, left_forearm, left_hand, rifle.transform, -1, compact)
-	_motion.hold(right_arm, right_forearm, right_hand, rifle.transform, 1, compact)
+	if _prop.throwable:
+		aim *= .75
+	var kick := maxf(_remote_kick, _recoil)
+	var raised := shoulder - rifle.basis * _prop.shoulder + Vector3.BACK * kick * .026
+	rifle.position = rifle.position.lerp(prop.lerp(raised, aim), blend)
+	# The common shoulder spacing gives all four shells the same reach.
+	for side in [-1, 1]:
+		var arm := left_arm if side < 0 else right_arm
+		var anchor := _prop.left if side < 0 else _prop.right
+		var reach := rifle.transform * anchor - arm.position
+		rifle.position += reach.limit_length(2 * LimbMotion.ARM - .001) - reach
+	_feet.grip(left_arm, left_forearm, left_hand, rifle.transform, _prop.left, -1, _prop.pistol)
+	_feet.grip(right_arm, right_forearm, right_hand, rifle.transform, _prop.right, 1, _prop.pistol)
+
+
+func _secondary(delta: float, speed: float, rise: float) -> void:
+	_feet.settle(delta, maxf(_aim_weight, smoothstep(0, .21, _remote_raise)), _walk_phase, minf(speed / 4, 1), rise)
+	_belt.rotation.y = _feet.twist - torso.rotation.y
+	_belt.position.y = _feet.pelvis
+	for part in _details:
+		part.visible = _feet.detail > 0
+		if not part.visible:
+			continue
+		if part.get_parent() == torso:
+			var swing := .09 + .035 * sin(_walk_phase) * minf(speed, 4) + .23 * _feet.landing
+			part.rotation.x = lerpf(part.rotation.x, swing * _feet.detail, 1 - exp(-9 * delta))
+		else:
+			var bend := part.get_parent_node_3d().quaternion.get_angle()
+			var travel := minf(bend, TAU - bend) * .011 * _feet.detail
+			var rate := 13 if part.name.ends_with("Cuff") else 42
+			part.position.y = lerpf(part.position.y, travel, 1 - exp(-rate * delta))
+
+
+## Infer strafe and retreat from displacement. Ignore teleports.
+func _pose_limbs(delta: float, speed: float, prop: Vector3, angles: Vector3, blend: float) -> void:
+	if _world:
+		_fit_prop(prop, angles, blend)
+	else:
+		rifle.position = rifle.position.lerp(prop, blend)
+		rifle.rotation = rifle.rotation.lerp(angles, blend)
+		var compact := _equipped_model == "pistol_1911"
+		_motion.hold(left_arm, left_forearm, left_hand, rifle.transform, -1, compact)
+		_motion.hold(right_arm, right_forearm, right_hand, rifle.transform, 1, compact)
 
 	var ratio := _align_crouch()
 	var floor_y := -_body_root.position.y * ratio
@@ -431,15 +596,25 @@ func _pose_limbs(delta: float, speed: float, prop: Vector3, angles: Vector3, ble
 	if is_inside_tree():
 		travel = global_position - _last_position
 		_last_position = global_position
+		var rise := travel.y
 		travel.y = 0.0
 		if speed > 0.0 and delta > 0.0 and travel.length() < 8.0:
-			travel = global_basis.orthonormalized().transposed() * travel / (delta * scale.x)
-			travel = travel.limit_length(speed / scale.x)
+			travel = global_basis.orthonormalized().transposed() * travel
 		else:
 			travel = Vector3.ZERO
+		if _world:
+			_secondary(delta, speed, rise)
+			_feet.estimate_grade(travel, rise)
+		if delta > 0:
+			travel = (travel / (delta * scale.x)).limit_length(speed / scale.x)
 	_motion.advance(delta, travel, _walk_phase, _stride_rate(speed))
-	_motion.step(left_leg, left_shin, left_foot, -1, torso.position.y, floor_y, crouch, torso.position.z)
-	_motion.step(right_leg, right_shin, right_foot, 1, torso.position.y, floor_y, crouch, torso.position.z)
+	var hip := torso.position.y
+	var offset := 0.0
+	if _world:
+		hip += _feet.pelvis
+		offset = .108 * sin(_feet.twist)
+	_motion.step(left_leg, left_shin, left_foot, -1, hip, floor_y, crouch, torso.position.z, offset)
+	_motion.step(right_leg, right_shin, right_foot, 1, hip, floor_y, crouch, torso.position.z, -offset)
 
 
 ## One cycle advances both the torso and feet. A heavy gait also scales
@@ -669,7 +844,7 @@ func _update_muzzle_charge(windup_k: float) -> void:
 	if not show:
 		return
 	if rifle != null and is_inside_tree():
-		_muzzle_charge.position = to_local(rifle.to_global(RIFLE_MUZZLE_LOCAL))
+		_muzzle_charge.position = to_local(rifle.to_global(_prop.muzzle if _world else RIFLE_MUZZLE_LOCAL))
 	var flicker: float = 0.85 + 0.15 * sin(_anim_time * 40.0)
 	_muzzle_charge.scale = Vector3.ONE * (0.25 + 1.1 * windup_k) * flicker
 	var col: Color = accent_color.lerp(OVERCLOCK_COLOR, _overclock)
@@ -786,7 +961,12 @@ func reset_pose() -> void:
 	_flash_timer = 0.0
 	for material in _flash_materials:
 		material.emission_enabled = false
-	_motion = LimbMotion.new()
+	_remote_raise = 0
+	_remote_kick = 0
+	_remote_pitch = 0
+	_remote_hit = 0
+	_feet = WorldMotion.new() if _world else null
+	_motion = _feet if _world else LimbMotion.new()
 	_last_position = global_position if is_inside_tree() else Vector3.ZERO
 	_pose_limbs(0.0, 0.0, RIFLE_BASE, Vector3(-0.26, 0.54, -0.14), 1.0)
 	if _mixamo_anim != null and _mixamo_anim.has_animation("Idle"):

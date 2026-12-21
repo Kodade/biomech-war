@@ -646,6 +646,8 @@ func _refresh_summary() -> void:
 
 	var spin := _preview_rig.rotation.y
 	_preview_rig.setup(gender, skin)
+	const Weapons := preload("res://scripts/weapon_manager.gd")
+	_preview_rig.preview_weapon(Weapons.SLOT_MODELS[Weapons.STARTING_PRIMARY_SLOTS[primary]])
 	_preview_rig.rotation.y = spin  # keep the turntable angle across rebuilds
 	var accent: Color = _preview_rig.accent_color
 

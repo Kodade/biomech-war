@@ -103,6 +103,9 @@ for t in test_assets_and_audio test_soundscape test_character_motion test_combat
   test_realism_grips test_carbines test_pump test_power_kit test_power_launch test_power_cover test_throwables test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_vault_light test_rifle_runtime; do
   run_godot_test "$t" "$t"
 done
+run_godot_test test_realism_world test_realism_world
+run_godot_test test_realism_world_legacy test_realism_world -- --legacy-presentation
+run_godot_test test_realism_world_study test_realism_world -- --rifle-study
 run_godot_test test_infiltrator_motion test_rifle_motion -- --infiltrator
 run_godot_test test_infiltrator_runtime test_rifle_runtime -- --infiltrator
 run_godot_test test_infiltrator_invalid test_rifle_runtime -- --infiltrator --invalid-arms --expect-fallback

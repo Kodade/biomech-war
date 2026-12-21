@@ -31,8 +31,8 @@ throw from another slot temporarily hides the underlying model, returning
 it at 657 ms. A full-screen scope retains its view and suppresses this
 overlay. Switching, starting another reload, clearing scope or dying
 discards the overlay. The manager keeps its original cooldown throughout.
-Legacy mode and failed validation use the procedural inventory. Remote
-props, projectile visuals, collision and host proxy paths are unchanged.
+Legacy mode and failed validation use the procedural inventory. [World props](world.md) follow the replicated slot. Projectile visuals,
+collision and host proxy paths are unchanged.
 
 ## Field Trials audit
 

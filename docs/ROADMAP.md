@@ -2,7 +2,7 @@
 
 ## Desktop feature roadmap · 21 December 2026
 
-**Stable desktop v0.7.0.** Both factions now have first-person arms, weapon handling and equipment animations across all ten slots and Field Trials. Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
+**Stable desktop v0.8.0.** The preview shows the selected primary. Bots and remote players use weapon-specific grips and adjust their footing on slopes. Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
 
 **Multiplayer follow-up.** Automated checks cover local rematches and simulated network problems. Two consecutive live rematches across households remain open for [player feedback](PLAYING_MULTIPLAYER.md#cross-household-feedback).
 

@@ -3,8 +3,8 @@
 Issue #57. Slot 7 keeps its 850 ms cooldown, eight pellet rays, spread,
 camera kick, 56° aim, gameplay muzzle and single ammo transfer at 2.2 s.
 The adapter borrows the validated local arms from RifleRuntime. A missing
-rig, legacy mode or a remote actor leaves the original presentation in
-charge. The receiver, saddle and twin tubes come from the project's M870.
+rig or legacy mode restores the original local model. Remote actors use
+the [world prop](world.md). The receiver, saddle and twin tubes come from the project's M870.
 Only this instance gets the shortened stock, fitted grip, action bars,
 moving bolt, carrier, red hull and brass head. No new asset dependencies.
 
