@@ -1,0 +1,160 @@
+extends SceneTree
+## Run once normally and again with -- --realism in a disposable profile.
+var failures := 0
+
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func check(ok: bool, label: String) -> void:
+	print("PASS " if ok else "FAIL ", label)
+	if not ok:
+		failures += 1
+
+
+func run() -> void:
+	var arena := Node3D.new()
+	root.add_child(arena)
+	current_scene = arena
+	var config = root.get_node("GameConfig")
+	config.starting_primary = "AR-15"
+	config.character_skin = "Human Resistance"
+	config.controls.options.toggle_ads = false
+	var actor = load("res://scenes/player.tscn").instantiate()
+	arena.add_child(actor)
+	actor.set_physics_process(false)
+	actor._spawn_protect_timer = 0
+	var manager = actor.weapon_manager
+	manager.set_process(false)
+	await process_frame
+	var enabled := OS.get_cmdline_user_args().has("--realism")
+	if OS.get_cmdline_user_args().has("--expect-fallback"):
+		check(not actor.realism_active and manager._reload_pose != null, "invalid asset fallback")
+		quit(1 if failures else 0)
+		return
+	check((actor.get("realism_active") == true) == enabled and (manager._rifle != null) == enabled, "opt-in only")
+	if manager._rifle:
+		check(not actor._fp_sleeves.get_child(0).visible and not manager._reload_pose, "one set of arms")
+		await check_aim(actor, manager)
+		check_reload(actor, manager)
+		manager.switch_slot(2)
+		check(not actor.realism_active and manager._viewmodel_root.transform == Transform3D.IDENTITY, "ordinary slot")
+		config.character_skin = "Biomech Infiltrator"
+		manager.switch_slot(1)
+		check(not manager._rifle and manager._reload_pose != null, "Infiltrator fallback")
+		manager.switch_slot(2)
+		config.character_skin = "Human Resistance"
+		manager.weapons[1].model_id = "r6"
+		manager.switch_slot(1)
+		check(not manager._rifle and manager._reload_pose != null, "R6 fallback")
+		manager.switch_slot(2)
+		manager.weapons[1].model_id = "ar15"
+		config.character_gender = "Woman"
+		manager.switch_slot(1)
+		check(actor.realism_active, "both Resistance body choices")
+		begin(manager, 0)
+		manager._process(.83)
+		actor._die("test")
+		check(not manager._reloading and rested(manager._rifle) and not manager.visible, "death")
+	quit(1 if failures else 0)
+
+
+func check_aim(actor, manager) -> void:
+	var camera: Camera3D = actor.camera
+	var runtime = manager._rifle
+	Input.action_press("ads")
+	manager._process(1.0)
+	var sight: Node3D = runtime.pair.rifle.get_node("Sight")
+	var direction := -camera.global_basis.z
+	for distance in [1, 15, 150]:
+		var aim := camera.unproject_position(camera.global_position + direction * distance)
+		check(aim.distance_to(camera.unproject_position(sight.global_position)) < .5, "ray %d m" % distance)
+	check(not actor.hud._ch_top.visible and runtime.glass.get_shader_parameter("aiming"), "single dot")
+	actor.hud.show_hitmarker(true)
+	check(actor.hud.hitmarker_label.visible, "hit feedback")
+	var comfort = root.get_node("ProfileManager").comfort
+	for index in comfort.COLORS.size():
+		comfort.reticle = index
+		comfort.bold = index % 2 == 1
+		manager._process(.016)
+		check(runtime.glass.get_shader_parameter("tint") == comfort.COLORS[index]
+				and (runtime.glass.get_shader_parameter("radius") > 2) == comfort.bold, "reticle %d" % index)
+	var origin: Vector3 = manager._get_muzzle_world_position()
+	var wall := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2, 2, .1)
+	shape.shape = box
+	wall.add_child(shape)
+	current_scene.add_child(wall)
+	wall.global_position = camera.global_position + direction * .45
+	await physics_frame
+	await physics_frame
+	runtime.probe(camera, actor)
+	check(is_equal_approx(runtime.clearance, .4), "world probe excludes owner")
+	wall.free()
+	manager._process(.8)
+	check(manager._get_muzzle_world_position().is_equal_approx(origin)
+			and camera.global_position.distance_to(manager._active_muzzle.global_position) < .4, "wall only moves visuals")
+	manager._fire_once(manager.weapons[1])
+	manager._process(.001)
+	var view: Transform3D = camera.global_transform.affine_inverse() * runtime.pair.global_transform
+	var bounds: AABB = view * runtime.pair.rifle.get_node("Receiver").get_aabb()
+	check(bounds.end.z < -camera.near and manager.weapons[1].mag == 29, "stock clears on shot")
+	Input.action_release("ads")
+	runtime.clearance = 2
+	manager._process(1.0)
+	check(actor.hud._ch_top.visible and not runtime.glass.get_shader_parameter("aiming"), "hip restores bars")
+	var config = root.get_node("GameConfig")
+	for shake in [1.0, 0.0]:
+		config.camera_shake_scale = shake
+		camera.rotate_y(.3)
+		manager._process(.016)
+		var relative: Basis = camera.global_basis.inverse() * runtime.pair.global_basis
+		check((relative.get_euler().length() > .001) == (shake > 0), "turn lag at shake %.1f" % shake)
+
+
+func begin(manager, rounds: int) -> void:
+	manager.weapons[1].mag = rounds
+	manager._reloading = true
+	manager._reload_remaining = manager.weapons[1].reload_time
+
+
+func rested(runtime) -> bool:
+	var pair = runtime.pair
+	return pair.transform.is_equal_approx(Transform3D.IDENTITY) and (
+			pair.rifle.get_node("Magazine").transform == pair.rests.Magazine
+			and pair.rifle.get_node("Action").transform == pair.rests.Action)
+
+
+func check_reload(actor, manager) -> void:
+	var cues: Array[String] = []
+	manager._rifle.contact.connect(func(cue): cues.append(cue))
+	for rounds in [0, 12]:
+		cues.clear()
+		begin(manager, rounds)
+		manager._process(.8)
+		check(not rested(manager._rifle), "exchange")
+		manager._process(.001)
+		manager._process(1.0)
+		check(manager.weapons[1].mag == rounds and manager._reloading, "no early ammo")
+		manager._process(.15)
+		var expected := ["release", "out", "seat", "grip"]
+		if rounds == 0:
+			expected.insert(3, "bolt")
+		check(cues == expected and rested(manager._rifle) and manager.weapons[1].mag == 30, "one cue per crossing %d" % rounds)
+	for seconds in [.14, .84, 1.76]:
+		begin(manager, 3)
+		manager._process(seconds)
+		var old = manager._rifle
+		manager.switch_slot(2)
+		manager.switch_slot(1)
+		manager._process(2.0)
+		check(rested(old) and rested(manager._rifle) and manager.weapons[1].mag == 3, "swap %.2f" % seconds)
+	begin(manager, 1)
+	manager._process(.84)
+	var grenades: int = manager.weapons[5].mag
+	manager._quick_tactical(5)
+	check(rested(manager._rifle) and not manager._reloading and actor.realism_active
+			and manager.weapons[5].mag == grenades - 1, "quick throw")
