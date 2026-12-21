@@ -266,6 +266,11 @@ func _ready() -> void:
 	elif _deploy_btn != null:
 		_deploy_btn.grab_focus()
 
+	# Report the live presentation gate only after normal menu initialization.
+	if OS.get_cmdline_user_args().has("--desktop-smoke"):
+		const Gate := preload("res://scripts/realism/vault_light.gd")
+		print("DESKTOP_SMOKE menu_ready mode=", Gate.Mode.find_key(Gate.mode()))
+
 
 func _exit_tree() -> void:
 	_cancel_pending_room_lookup()

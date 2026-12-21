@@ -1,6 +1,6 @@
 # BioMech War
 
-Status: **v0.9.0** is the stable desktop version. See [the changelog](CHANGELOG.md) for release details.
+Status: **v0.9.1** is the stable desktop version. See [the changelog](CHANGELOG.md) for release details.
 
 ## Key documents
 

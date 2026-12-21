@@ -1,5 +1,6 @@
 extends SceneTree
 const SkinTest := preload("res://tests/test_resistance_rig.gd")
+const Visibility := preload("res://tests/throwable_visibility.gd")
 const SLOTS := {"frag": 5, "flashbang": 6, "smoke": 10, "echo": 6, "arc": 5}
 var failures := 0
 var args := OS.get_cmdline_user_args()
@@ -68,6 +69,8 @@ func inventory(arena, id: String, skin: String) -> void:
 	var legacy := args.has("--legacy-presentation") or args.has("--missing-arms")
 	check((held == null) == legacy and m.current_slot == slot, "dispatch")
 	m._process(1)
+	if held:
+		check(Visibility.canister(held, actor.camera), "visible equipped " + id)
 	if capture:
 		var env := Environment.new()
 		env.background_mode = Environment.BG_COLOR
@@ -140,6 +143,8 @@ func inventory(arena, id: String, skin: String) -> void:
 	check((m._quick == null) == legacy and m._viewmodel_root.visible == legacy, "quick ownership")
 	await process_frame
 	m._process(.18)
+	if not legacy:
+		check(Visibility.canister(m._quick, actor.camera), "visible quick " + id)
 	if capture:
 		await snap(skin + id + "-quick")
 	m._quick_tactical(slot)
@@ -206,14 +211,17 @@ func snap(label: String) -> void:
 func contacts(held, m) -> void:
 	var rig: Skeleton3D = held.pair.rig
 	var worst := INF
+	var samples := 0
 	var lock := Vector2.ZERO
 	held.throwing = true
 	for frame in 55:
 		var t := frame/54.0
 		m._cooldown = .9*(1-t)
 		held.present(m, 0, false)
-		if not held.kit.shell.visible:
+		# The shell leaves at 39% and redraws at 73% with ammunition left.
+		if t >= .39 and t < .73:
 			continue
+		check(held.kit.shell.is_visible_in_tree(), "held shell at frame %d" % frame)
 		var points := SkinTest.deform(rig.get_node("Glove"), rig)
 		var grip := INF
 		var pull := INF
@@ -231,10 +239,13 @@ func contacts(held, m) -> void:
 			if gap < -1.2 and gap < worst:
 				print("overlap ", frame, " ", part.get_path(), " ", gap)
 			worst = minf(worst, gap)
+		if is_finite(grip) and (t >= .34 or is_finite(pull)):
+			samples += 1
 		lock.x = maxf(lock.x, grip)
 		if t < .34:
 			lock.y = maxf(lock.y, pull)
 	print("mm grip / pull / minimum ", lock, " ", worst)
+	check(samples > 0 and is_finite(worst), "finite held contact samples")
 	check(worst >= -1.2 and lock.x <= 5 and lock.y <= 5, "surface fit")
 	held.reset()
 

@@ -61,6 +61,9 @@ run_step() {
   elif [ "${CHECK_GODOT_ERRORS:-0}" = 1 ]; then
     errs="$(grep -E "$GODOT_ERROR_RE" "$log" | head -20)"
   fi
+  if [ "$name" = test_beveled_box.gd ] && ! grep -qx 'Beveled box failures = 0' "$log"; then
+    errs="$errs Missing beveled box result"
+  fi
   if [[ "$name" == "Rendered spread "* ]] && ! grep -qx 'PASS rendered spread' "$log"; then
     errs="$errs Missing rendered spread result"
   fi
@@ -88,10 +91,13 @@ run_step "Node and Worker relay contract" "$NODE" relay-server/test_contract.js
 run_step "node --check relay-server/worker.js" "$NODE" --check relay-server/worker.js
 run_step "node --check web/app.js"       "$NODE" --check web/app.js
 run_step "bash -n play.sh"               bash -n play.sh
+run_step "desktop smoke checks" python3 -B tools/desktop/test_smoke.py
+run_step "performance checks" python3 -B tools/realism/performance/test_replay.py
 
 # --- Godot -----------------------------------------------------------------------------
 # Import first so a fresh clone (or CI runner) has .godot/ caches and class UIDs ready.
 CHECK_GODOT_ERRORS=1 run_step "godot --import" "$GODOT" --headless --path . --import --quit
+run_step "realism rollback" env GODOT="$GODOT" python3 tests/run_realism_rollback.py
 
 run_godot_test() {
   local name="$1" script="$2"
@@ -104,7 +110,7 @@ run_godot_test() {
 
 for t in test_assets_and_audio test_soundscape test_character_motion test_combat_authority test_v042_p1_combat_ai test_v043_p2_polish test_hit_regions test_bot_targeting test_v022_player_feel test_menu_and_arenas \
   test_solo_skirmish test_sector7_practice test_first_deployment test_match_results test_controls_and_dedicated \
-  test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_deployment_options test_settings_integration \
+  test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_beveled_box test_deployment_options test_settings_integration \
   test_round_presets test_round_compatibility test_field_trials test_switchyard_12 test_splicer test_signal_theft \
   test_field_kit_trials test_last_signal test_local_challenge \
   test_resistance_rig test_infiltrator_arms test_sleeve_framing test_weapon_overrides \

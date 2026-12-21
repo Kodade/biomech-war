@@ -19,7 +19,7 @@ If the operating system blocks a download or reports an invalid signature, stop.
 
 ## Restore the previous look
 
-Desktop v0.9.0 enables first-person arms, updated operator and bot models, arena lighting and surface details, impact effects and case sounds by default. Quit the game and run the command for your platform to restore the previous presentation for one session. On Windows and Linux, start in the extracted game folder.
+Desktop v0.9.1 enables first-person arms, updated operator and bot models, arena lighting and surface details, impact effects and case sounds by default. Quit the game and run the command for your platform to restore the previous presentation for one session. On Windows and Linux, start in the extracted game folder.
 
 - **macOS (Terminal)** — `open -a "BioMech War" --args -- --legacy-presentation`
 - **Windows (PowerShell)** — `.\BioMechWar.exe -- --legacy-presentation`

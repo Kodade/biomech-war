@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-21
+
+Weapons reuse mesh data during assembly to reduce work the first time you equip them. You may still notice a brief hitch on the first swap after launch, especially with the MP5 or M870. Aim, damage and weapon timing are unchanged.
+
+Use v0.9.1 on every machine for multiplayer. To restore the previous look and silent cases for one session, quit and launch with `-- --legacy-presentation`. Launch normally to switch back. Your settings carry over.
+
+**Playtesting still open**
+
+- Show both presentations to five fresh viewers. At least four of five should describe the reload without a progress indicator and prefer the new sense of weight.
+- Record any discomfort or trouble tracking targets. Check aim and movement with a physical mouse and controller.
+- Play two consecutive matches across households in the same lobby and compare results on every machine.
+
+Automated checks do not establish these playtest results.
+
 ## [0.9.0] - 2026-12-21
 
 Look for wet drains in Sector 7, heat ripples in Foundry 09, convoy tracks on Deadlock Bridge and rail hardware in Switchyard 12. Metal throws sparks, stone kicks up dust and spent cases tick when they land. Frag blasts leave a brief scorch mark on nearby floors. Cover, pickups and tactical smoke are unchanged.
