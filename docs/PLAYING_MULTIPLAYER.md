@@ -4,7 +4,7 @@ One player hosts from their own game and the others join. A lobby holds up to ei
 
 ## Before you start
 
-- **Everyone runs v0.9.1.** Check the badge on the main menu. Mixed versions can fail to join or be blocked from starting. [Install or update](guide/install.md).
+- **Everyone runs the same version.** Check the badge on the main menu. Mixed versions can fail to join or be blocked from starting. [Install or update](guide/install.md).
 - **Choose a callsign.** Open **MULTIPLAYER** and type it in **Player Callsign**. It appears on the roster, scoreboard and kill feed.
 - **Pick a host** with a reliable connection. If the host leaves, the room closes for everyone.
 

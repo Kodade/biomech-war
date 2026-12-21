@@ -1,6 +1,6 @@
 # Install and launch
 
-**Current stable release: v0.9.1** (21 December 2026) for macOS, Windows and Linux. The download includes everything needed to play. You do not need Godot or any developer tools.
+**Current stable release: {{ release_tag }}** for macOS, Windows and Linux. The download includes everything needed to play. You do not need Godot or any developer tools.
 
 ## Download
 
@@ -9,7 +9,7 @@
 
 | System | File | Notes |
 | --- | --- | --- |
-| macOS, Apple Silicon or Intel | `BioMechWar-v0.9.1-macOS-signed.dmg` | Developer ID–signed and notarized by Apple |
+| macOS, Apple Silicon or Intel | `BioMechWar-{{ release_tag }}-macOS-signed.dmg` | Developer ID–signed and notarized by Apple |
 | Windows 10/11, 64-bit | `BioMechWar-Windows.zip` | Signed `BioMechWar.exe` inside |
 | Linux, x86_64 | `BioMechWar-Linux.tar.gz` | Needs a Vulkan-capable graphics driver |
 
@@ -19,7 +19,7 @@
 2. Drag **BioMech War** into **Applications**.
 3. Eject the disk image, then open **BioMech War** from Applications or Launchpad.
 
-**Expected result:** the main menu appears with the version badge **v0.9.1**. macOS may ask once whether to open an app downloaded from the internet. Select **Open**.
+**Expected result:** the main menu appears with the version badge **{{ release_tag }}**. macOS may ask once whether to open an app downloaded from the internet. Select **Open**.
 
 Ignore any Mac `.zip` attached to older releases. Those were signing inputs and can report an invalid signature.
 
@@ -74,7 +74,7 @@ The game saves your profile, saved kits, arena rotation and Weekly Route times i
 
 ## Restore the previous look
 
-Desktop v0.9.1 turns on first-person arms, updated operator and bot models, arena lighting and surface details, impact effects and case sounds. To play one session with the earlier presentation, quit the game and launch it with an extra option:
+The default presentation includes first-person arms, updated operator and bot models, arena lighting and surface details, impact effects and case sounds. To play one session with the earlier presentation, quit the game and launch it with an extra option:
 
 - **macOS (Terminal):** `open -a "BioMech War" --args -- --legacy-presentation`
 - **Windows (PowerShell, in the game folder):** `.\BioMechWar.exe -- --legacy-presentation`

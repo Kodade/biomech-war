@@ -32,6 +32,8 @@ On tag pushes and manual retries, only an exact `vX.Y.Z` tag with three numeric 
 
 Both paths require both signing jobs, the original tag commit and exactly three draft assets whose downloaded hashes match the Linux export and signed outputs. An unexpected asset, including a leftover Mac ZIP, blocks publication. Review the draft before retrying.
 
+After publication, the [site agent](dev/PUBLISHING.md) deploys the website and docs from the latest stable tag. Its live checks run separately from the desktop release workflow.
+
 ## Manual macOS recovery
 
 On a Mac with the Developer ID Application identity unlocked, the `kodade-notarize` keychain profile and authenticated GitHub CLI, download the **biomech-war-desktop-builds** artifact from the matching Actions run. Use the SHA-256 of `checksums.sha256` printed by that run's **Record desktop SHA-256 checksums** step. Obtain it independently from the job log.
