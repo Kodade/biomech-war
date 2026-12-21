@@ -46,7 +46,7 @@ Layout names follow an Xbox-style pad. Other pads map to the same positions.
 
 **In menus:** D-pad or left stick to move, **A** to select, **B** to go back. **Enter**, arrows and **Esc** do the same on a keyboard. On rows with two selectors, such as Mode and Preset, press right to reach the second one.
 
-Physical controller feel has not yet been playtested for v0.9.1. Automated checks cover the bindings. [Report problems](https://github.com/Kodade/biomech-war/issues) with your controller model.
+Physical controller feel has not yet been playtested for v0.9.2. Automated checks cover the bindings. [Report problems](https://github.com/Kodade/biomech-war/issues) with your controller model.
 
 ## Change a binding
 

@@ -24,4 +24,4 @@ Then open `http://127.0.0.1:8000`. To publish them, see [Publishing the website 
 
 ## Feature notes
 
-Working notes for the first-person realism series (v0.6.0–v0.9.1) are kept with the source in [`docs/features/realism`](https://github.com/Kodade/biomech-war/tree/main/docs/features/realism). They record plans, evidence and open questions. They are not published on this site.
+Working notes for the first-person realism series (v0.6.0–v0.9.2) are kept with the source in [`docs/features/realism`](https://github.com/Kodade/biomech-war/tree/main/docs/features/realism). They record plans, evidence and open questions. They are not published on this site.

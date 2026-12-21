@@ -2,7 +2,7 @@
 
 ## Desktop feature roadmap · 21 December 2026
 
-**Desktop baseline for this plan (v0.9.1).** Weapons reuse mesh data during assembly. The first swap after launch can still hitch. Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
+**Desktop baseline for this plan (v0.9.2).** The game prepares weapon models during deployment to reduce first-swap delays. Four night arenas support Free-for-All (FFA), Team Deathmatch and ten-wave co-op. Solo players can fight bots. See the [changelog](CHANGELOG.md) for release details.
 
 **Multiplayer follow-up.** Automated checks cover local rematches and simulated network problems. Two consecutive live rematches across households remain open for [player feedback](PLAYING_MULTIPLAYER.md#cross-household-feedback).
 
@@ -312,7 +312,7 @@ This roadmap is designed for **two people learning game dev + AI-assisted coding
 
 ---
 
-## Release plan through v0.9.1
+## Release plan through v0.9.2
 
 See the [changelog](CHANGELOG.md) for the v0.4.0–v0.4.3 asset, audio and gameplay work.
 
@@ -329,6 +329,7 @@ See the [changelog](CHANGELOG.md) for the v0.4.0–v0.4.3 asset, audio and gamep
 | v0.8.0 | Fit world weapons to bots and other players, and plant operator boots on ramps. |
 | v0.9.0 | Add arena surfaces and impact effects, and keep combat randomness independent of effects. |
 | v0.9.1 | Reduce first-equip work when assembling weapons. |
+| v0.9.2 | Improve first swaps, grenade throws, rifle handling, scope transitions, smoke rendering and foot placement on slopes. |
 
 ### Multiplayer ideas for evaluation
 

@@ -9,7 +9,7 @@ extends Node
 
 ## Game version shown in the menu badge and compared against GitHub releases by
 ## scripts/update_checker.gd. Keep in sync with export_presets.cfg.
-const APP_VERSION: String = "0.9.1"
+const APP_VERSION: String = "0.9.2"
 const MapRegistryScript := preload("res://scripts/map_registry.gd")
 
 var character_gender: String = "Man"          # "Man" or "Woman" (cosmetic only)
