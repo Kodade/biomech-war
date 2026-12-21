@@ -9,6 +9,8 @@ func _initialize() -> void:
 
 
 func run() -> void:
+	# An assertion can stop this coroutine without quitting the scene tree.
+	create_timer(5).timeout.connect(func(): quit(1))
 	var config = root.get_node("GameConfig")
 	config.character_skin = "Human Resistance"
 	config.starting_primary = "MP5"

@@ -38,6 +38,14 @@ func run() -> void:
 	await process_frame
 	var study := args.has("--expect-study")
 	var enabled := not (study or args.has("--legacy-presentation") or args.has("--expect-fallback"))
+	if args.has("--invalid-rifle"):
+		check(manager._rifle_assets != null and manager._rifle_assets.gun == invalid
+				and manager._rifle_assets.sleeves != null, "invalid fixture reached the rifle factory")
+	elif args.has("--expect-fallback"):
+		check(manager._rifle_assets != null and (manager._rifle_assets.gun == null
+				or manager._rifle_assets.sleeves == null), "missing scene reached the rifle factory")
+	elif not enabled:
+		check(manager._rifle_assets == null, "procedural modes skip imported scenes")
 	check(actor.realism_active == enabled and (manager._rifle != null) == enabled, "local rifle activation")
 	if not enabled:
 		var expected = load("res://scripts/rifle_pose.gd") if study else load("res://scripts/weapon_models.gd").ReloadPose
@@ -47,6 +55,7 @@ func run() -> void:
 				and not actor._fp_sleeves.get_child(0).visible, "procedural gloves without duplicate arms")
 	if manager._rifle:
 		check(not actor._fp_sleeves.get_child(0).visible and not manager._reload_pose, "one set of arms")
+		await check_low_cover(actor, manager)
 		await check_aim(actor, manager)
 		check_framing(actor, manager)
 		check_wall_approach(actor, manager)
@@ -73,6 +82,51 @@ func run() -> void:
 		actor._die("test")
 		check(not manager._reloading and rested(manager._rifle) and not manager.visible, "death")
 	quit(1 if failures else 0)
+
+
+# A standing player can see over the barrier while the handguard overlaps it.
+func check_low_cover(actor, manager) -> void:
+	var camera: Camera3D = actor.camera
+	var eye := camera.global_transform
+	var source: Vector3 = manager._get_muzzle_world_position()
+	var barrier := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2, 1.4, .1)
+	shape.shape = box
+	barrier.add_child(shape)
+	current_scene.add_child(barrier)
+	barrier.global_transform = eye.translated_local(Vector3(0, -.9, -.75))
+	var runtime = manager._rifle
+	runtime.clearance = 2
+	manager._process(1.0)
+	await physics_frame
+	await physics_frame
+	var receiver: MeshInstance3D = runtime.pair.rifle.get_node("Receiver")
+	var vertices := PackedVector3Array()
+	for surface in receiver.mesh.get_surface_count():
+		vertices.append_array(receiver.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX])
+	var overlap := 0.0
+	for point in (barrier.global_transform.affine_inverse() * receiver.global_transform) * vertices:
+		if absf(point.z) < .05:
+			overlap = maxf(overlap, .7 - point.y)
+	check(overlap > .01, "unprotected handguard overlaps low cover by %.4f m" % overlap)
+	runtime.probe(camera, actor)
+	manager._process(1.0 / 60)
+	var gap := .70 + camera.to_local(manager._active_muzzle.global_position).z
+	check(gap > 0 and gap < .15, "low cover muzzle gap %.4f m" % gap)
+	check(camera.global_transform == eye and manager._get_muzzle_world_position().is_equal_approx(source),
+			"low cover preserves camera and shot source")
+	Input.action_press("ads")
+	manager._process(1.0)
+	runtime.probe(camera, actor)
+	manager._process(1.0)
+	check(runtime.clearance > 1 and runtime.glass.get_shader_parameter("aiming")
+			and not actor.hud._ch_top.visible, "clear ADS above low cover")
+	Input.action_release("ads")
+	barrier.free()
+	runtime.clearance = 2
+	manager._process(1.0)
 
 
 func check_aim(actor, manager) -> void:

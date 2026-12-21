@@ -60,11 +60,12 @@ shot and an interrupted reload returned to the rifle at 29/116.
   A separate flagged co-op run passed on host, client and solo. The only
   peer errors were the expected host rejections of spoofed authority RPCs.
 
-## Limits
+## Follow-up in Stage D
 
-Sudden wall approaches can outrun the eased correction, and two rays
-cannot cover every doorway edge. The seven texture handles reported at
+The [integrated route](route.md) added an inward travel limit, safe equip
+and two lateral probes for thin jambs. It also added [room lighting](light.md).
+The seven texture handles reported at
 renderer shutdown also appear in a bare ReflectionProbe reproduction.
 These captures do not measure live frame rate. Physical controller and
-mouse feel, other aspect ratios, fresh-viewer review, exported builds and
-cross-household matches remain separate checks. Lighting is unchanged.
+mouse feel, fresh-viewer review, exported builds and cross-household
+matches remain separate checks. See the route matrix for aspect ratios.

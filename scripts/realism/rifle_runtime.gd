@@ -95,8 +95,9 @@ func probe(camera: Camera3D, actor: CharacterBody3D) -> void:
 	# Trace both sides of the 48 mm fore-end parallel to the sight line.
 	# Undo the previous pullback so the probe stays put as the rifle retracts.
 	var barrel := camera.to_local(muzzle) / _distance_scale
-	for side: float in [-.035, .035]:
-		ray.from = camera.to_global(Vector3(barrel.x + side, barrel.y, 0))
+	# The bottom rail sits 35 mm below the bore and can catch low cover.
+	for offset: Vector3 in [Vector3(-.035, 0, 0), Vector3(.035, 0, 0), Vector3(0, -.035, 0)]:
+		ray.from = camera.to_global(Vector3(barrel.x, barrel.y, 0) + offset)
 		ray.to = ray.from - camera.global_basis.z * minf(1.5, clearance)
 		var hit := space.intersect_ray(ray)
 		if hit:

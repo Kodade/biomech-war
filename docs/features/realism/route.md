@@ -74,6 +74,12 @@ and 79 mm of forward mesh clearance where they overlapped the jamb.
 The stock cleared the near plane by at least 4 mm. The suite checks the
 camera, gameplay origin, projected sight and dot handoff on every tick.
 
+The standing hip test places a 1.40 m barrier 700 mm ahead, 100 mm deep.
+The handguard extended 21 mm below its top with all four earlier rays clear.
+The underside ray left 107 mm between the muzzle and the front face after
+one 60 Hz update. Raising the sight cleared the barrier and restored the dot
+without moving the camera or gameplay origin.
+
 ## Studio evidence with Vault lighting
 
 Godot 4.7.2 on M2 Max, Metal Forward+, 100% scale and 2× MSAA.

@@ -16,9 +16,9 @@ zero immediately. The generic reload clip is suppressed for this pair.
 The lens shader uses the projected center ray and opaque hood depth.
 The four HUD bars hide only when the center ray clears the front and rear
 hood openings. The center and diagonal muzzle rays share a physics query
-with two parallel rays 35 mm either side of the extended barrel. These
-catch thin jambs even when the center of the sight is in the opening.
-Using the full lateral offset keeps the probe stable during pullback.
+with three parallel rays, 35 mm left, right and below the extended bore.
+They catch thin jambs and low cover even when the sight line is clear.
+Using the full offset keeps the probe stable during pullback.
 [Stage D](route.md) caps inward travel against the latest probe while
 retaining the eased return and stock near-plane guard.
 
@@ -35,8 +35,9 @@ for size in 1280x720 1920x1080; do
 done
 ```
 
-In a copy missing the arms GLB and import sidecar, append
-`-- --expect-fallback` to the first command to verify procedural fallback.
+In separate fresh copies, omit either GLB and its import sidecar before import.
+Append `-- --expect-fallback` to the first command. Require the missing scene,
+ordinary pose and single set of gloves checks to pass in both copies.
 The unified runner checks an invalid scene, default and explicit activation,
 study mode and rollback, including conflicting flags.
 
@@ -45,4 +46,5 @@ was centered at both native sizes. Bold, recoil and simulated wall views
 stayed within 0.11 output pixels. The off-axis raise had no pink center
 pixels. Headless checks also cover the 0.4 m physical wall, near/mid/far
 rays, turn lag at zero and full shake, all reticle colors and both weights,
-hit feedback, interrupted swaps, death and quick frag. Physical input and different display ratios remain manual checks.
+hit feedback, interrupted swaps, death and quick frag. See the [route matrix](route.md)
+for aspect ratios. Physical input remains a manual check.

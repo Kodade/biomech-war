@@ -42,5 +42,5 @@ Studio review used the detached Player camera at hip, 78° vertical FOV,
 50 mm near plane and neutral light. The magazine and glove remain in frame
 at 25%, 42% and 57%. The well is exposed during the dip. The fore-end
 partially hides finger closure at regrip. First and last frames matched
-pixel for pixel. Moving camera, near-wall, recoil, audio and gameplay
-interruptions require the runtime integration pass.
+pixel for pixel. The [runtime tests](runtime.md) and [moving route](route.md)
+cover near-wall movement, recoil, audio and gameplay interruptions.

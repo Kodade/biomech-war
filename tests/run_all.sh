@@ -107,7 +107,7 @@ run_godot_test test_rifle_study_rollback test_rifle_runtime -- --legacy-presenta
 run_godot_test test_rifle_rollback test_rifle_runtime -- --realism --legacy-presentation
 run_godot_test test_rifle_runtime_enabled test_rifle_runtime -- --realism
 run_godot_test test_rifle_performance test_rifle_performance -- --realism
-run_godot_test test_realism_stride_enabled test_realism_stride -- --realism
+run_godot_test test_realism_stride_legacy test_realism_stride -- --legacy-presentation
 
 run_step "run_coop_net_test.sh" env GODOT="$GODOT" timeout 300 bash tests/run_coop_net_test.sh
 

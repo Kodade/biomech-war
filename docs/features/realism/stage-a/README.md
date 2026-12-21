@@ -50,11 +50,11 @@ These captures measure framing only.
 
 The support cuff stays attached through the visible pull and return. The
 doorway stays visible above the magazine. The stock still fills much of
-the lower right and the rigid fingers cannot open independently. Reserve
-finger articulation, a detailed magwell, action timing, sound and lighting
-for later stages. The graphical runs report seven texture RIDs on exit in
-both modes. Physical input, fresh viewer preference, other displays and
-sustained performance remain untested.
+the lower right and the rigid fingers cannot open independently. The
+[imported pair](../stage-b.md) and [moving route](../route.md) cover the
+later work on articulation, action timing, sound and lighting. Both Stage A
+modes reported seven texture RIDs on exit. See [performance](../performance.md)
+for the separate live measurements.
 
 The weapon readability test samples both skins and both body choices,
 checking the wrist endpoint, trigger grip, palm contact against magazine

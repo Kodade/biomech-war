@@ -70,4 +70,4 @@ For review use hip (.24, −.20, −.44) at 78° and ADS (0, −.082, −.28)
 at 56°. Stage A roll adds (.005, .078, −.10), rotates −.82 rad about Z
 and offsets Magazine (−.018, −.123, .008) at full extraction. The collapsed
 stock ends at +.225 Z, leaving 55 mm to the ADS camera and 315 mm at full
-roll. Recheck clearance with recoil and the final hand poses at integration.
+roll. The [runtime checks](runtime.md) cover stock clearance during recoil.

@@ -1,6 +1,7 @@
 # Stage B · Resistance and AR-15 together
 
-Issue #53 stops at a detached local asset pair. No game path calls the factory.
+Issue #53 introduced a detached local asset pair. The [local runtime](runtime.md)
+now assembles it on each eligible equip using [round-local scenes](performance.md).
 The [arm source](arms.md) and [rifle source](rifle.md) describe the editable
 Blender inputs, rights, texture budgets and individual import checks.
 
@@ -64,7 +65,7 @@ Magazine and regrip. No crossings remained. Independent Blender BVH checks
 confirmed both endpoints. Minimum glove vertex clearance
 was 0.325 mm at the lip and 0.174 mm at the floorplate proxy.
 
-These are static endpoints. Stage C still needs a clearance arc, moving
-magazine constraint, cancel and swap tests, and checks for stock clipping
-under recoil. Recheck sleeve framing at other FOVs and aspect ratios.
+These are static endpoints. See [motion](motion.md) for the clearance arc
+and moving magazine, [runtime](runtime.md) for cancellation, swaps and recoil,
+and the [route matrix](route.md) for framing across FOVs and aspect ratios.
 Twist is a skin inspection pose only.

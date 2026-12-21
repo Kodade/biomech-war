@@ -1,7 +1,10 @@
 # Stage D · Studio rifle timings
 
-These diagnostics compare the opt-in Resistance AR-15 at `5c4482e` with the
-round-local resource and particle changes. The default presentation is unchanged.
+These diagnostics compare the active Resistance AR-15 at `5c4482e` with the
+round-local scene cache and impact warmup in `ab92d4b`. Both runs used
+`--realism`. The v0.6.0 candidate enables the pair by default and adds
+one [low-cover ray](route.md) per active physics tick after these measurements.
+See [activation and rollback](light.md#activation-contract).
 
 ## Sector 7 Practice
 
@@ -55,14 +58,16 @@ in the RPG portion, without establishing a cause. Median peak static/video
 counters were 105.7/887.7 MiB before and 106.4/887.7 MiB after. These
 counters overlap. Both builds reported seven texture RIDs at process exit.
 Studio diagnostics cannot establish the M2 Air fullscreen or smoke stress
-gates. Keep the presentation opt-in.
+gates. Those checks remain open. Compare three warmed five-bot runs on
+the same M2 Air at 40% scale and 2× MSAA against 59 FPS and p95 ≤ 20 ms.
+Record the ten-minute eight-enemy Foundry smoke run separately.
 
 ## Lifetime check
 
 In an imported disposable copy with isolated HOME and CFFIXED_USER_HOME, run
 
 ```sh
-"$GODOT" --headless --quit-after 180 -s tests/test_rifle_performance.gd -- --realism
+timeout 60 "$GODOT" --headless -s tests/test_rifle_performance.gd
 ```
 
 Require three round passes and no script errors. The test opens with the
