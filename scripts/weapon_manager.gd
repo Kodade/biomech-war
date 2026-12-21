@@ -405,6 +405,7 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	# Pay for both imports during deployment even when opening with another gun.
 	if RifleRuntime.eligible("ar15", owner_player):
 		_rifle_assets = RifleRuntime.Pair.load_assets()
+		preload("res://scripts/realism/switch_resources.gd").prepare()
 	_send_input.call_deferred("equip", current_slot)
 
 	# Optional v0.1.5 projectile scripts (see PLASMA_PROJECTILE_PATH note above)

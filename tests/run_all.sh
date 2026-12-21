@@ -177,7 +177,7 @@ for mode in default legacy-presentation invalid-rifle; do
   done
 done
 if [ "${RENDERED_TESTS:-0}" = 1 ]; then
-  for script in test_power_cover test_throwables; do
+  for script in test_power_cover test_throwables test_switch_resources; do
     profile="$LOG_DIR/rendered-$script"
     mkdir -p "$profile"
     CHECK_GODOT_ERRORS=1 run_step "Rendered $script" env HOME="$profile" CFFIXED_USER_HOME="$profile" \
