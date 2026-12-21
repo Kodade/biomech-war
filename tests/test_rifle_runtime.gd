@@ -41,6 +41,7 @@ func run() -> void:
 		check_framing(actor, manager)
 		check_wall_approach(actor, manager)
 		check_wall_equip(actor, manager)
+		await check_doorway(actor, manager)
 		check_reload(actor, manager)
 		manager.switch_slot(2)
 		check(not actor.realism_active and manager._viewmodel_root.transform == Transform3D.IDENTITY, "ordinary slot")
@@ -170,6 +171,97 @@ func check_wall_equip(actor, manager) -> void:
 	manager._rifle.clearance = 2
 	manager._process(.5)
 	check(-camera.to_local(manager._active_muzzle.global_position).z > .9, "extends in open space")
+
+
+# A 1.4 m opening with both jambs at capsule distance. Keep the physics
+# bodies fixed and replay lateral movement at 60 Hz in the camera's basis.
+func check_doorway(actor, manager) -> void:
+	var camera: Camera3D = actor.camera
+	var start: Vector3 = actor.global_position
+	var config = root.get_node("GameConfig")
+	var prior_shake: float = config.camera_shake_scale
+	config.camera_shake_scale = 1.0
+	var doorway := StaticBody3D.new()
+	for side in [-1, 1]:
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(2, 2, .1)
+		shape.shape = box
+		shape.position = Vector3(side * 1.7, 0, -.45)
+		doorway.add_child(shape)
+	current_scene.add_child(doorway)
+	doorway.global_transform = camera.global_transform
+	await physics_frame
+	await physics_frame
+	var receiver: MeshInstance3D = manager._rifle.pair.rifle.get_node("Receiver")
+	var front := PackedVector3Array()
+	for surface in receiver.mesh.get_surface_count():
+		for vertex: Vector3 in receiver.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]:
+			if vertex.z < -.1:
+				front.append(vertex)
+	check(not front.is_empty(), "imported fore-end and barrel")
+	for ads in [false, true]:
+		if ads:
+			Input.action_press("ads")
+			camera.fov = actor.ADS_FOV
+		for speed: float in [actor.CROUCH_SPEED, actor.WALK_SPEED, actor.SPRINT_SPEED]:
+			if ads and speed == actor.SPRINT_SPEED:
+				continue # Player disables sprint while aiming.
+			for side: int in [-1, 1]:
+				actor.global_position = start
+				manager._rifle.probe(camera, actor)
+				manager._process(1.5)
+				check(-camera.to_local(manager._active_muzzle.global_position).z > .8, "open doorway")
+				traverse(actor, manager, doorway, receiver, front, speed, side, ads)
+	Input.action_release("ads")
+	camera.fov = 78
+	actor.global_position = start
+	doorway.free()
+	config.camera_shake_scale = prior_shake
+	manager._rifle.clearance = 2
+	manager._process(1.0)
+
+
+func traverse(actor, manager, doorway: Node3D, receiver: MeshInstance3D,
+		front: PackedVector3Array, speed: float, side: int, ads: bool) -> void:
+	var camera: Camera3D = actor.camera
+	var start: Vector3 = actor.global_position
+	var source := camera.to_local(manager._get_muzzle_world_position())
+	var sight: Node3D = manager._rifle.pair.rifle.get_node("Sight")
+	var center := camera.get_viewport().get_visible_rect().get_center()
+	var muzzle_gap := 2.0
+	var mesh_gap := 2.0
+	var stock_gap := 2.0
+	var step := speed / 60.0
+	# Include a grazing sample with the eye still inside the opening.
+	var edge := .7 - (.23 if side > 0 and not ads else .008)
+	for tick in range(-floori(edge / step), ceili((1.1 - edge) / step) + 1):
+		actor.global_position = start + doorway.global_basis.x * side * (edge + tick * step)
+		actor._stride.advance(1.0 / 60, Vector3.RIGHT * side * step, true, 0.0,
+				actor.WALK_SPEED, actor.SPRINT_SPEED, speed == actor.CROUCH_SPEED)
+		var eye := camera.global_transform
+		manager._rifle.probe(camera, actor)
+		manager._process(1.0 / 60)
+		var muzzle := doorway.to_local(manager._active_muzzle.global_position)
+		if absf(muzzle.x) >= .7:
+			muzzle_gap = minf(muzzle_gap, .4 + muzzle.z)
+		var local := doorway.global_transform.affine_inverse() * receiver.global_transform
+		for point in local * front:
+			if absf(point.x) >= .7:
+				mesh_gap = minf(mesh_gap, .4 + point.z)
+		var view := eye.affine_inverse() * receiver.global_transform
+		stock_gap = minf(stock_gap, -(view * receiver.get_aabb()).end.z - camera.near)
+		var shot := camera.to_local(manager._get_muzzle_world_position())
+		if camera.global_transform != eye or not shot.is_equal_approx(source):
+			check(false, "doorway moved camera or gameplay origin")
+		var dot: bool = manager._rifle.glass.get_shader_parameter("aiming")
+		if manager._reloading or dot != ads or actor.hud._ch_top.visible == ads:
+			check(false, "doorway aim state")
+		if ads and camera.unproject_position(sight.global_position).distance_to(center) > .5:
+			check(false, "doorway sight drift")
+	check(muzzle_gap > 0 and muzzle_gap < 2 and mesh_gap > 0 and mesh_gap < 2 and stock_gap > 0,
+			"doorway ADS=%s side=%d %.1f m/s muzzle/mesh/near gaps %.4f/%.4f/%.4f m" %
+			[ads, side, speed, muzzle_gap, mesh_gap, stock_gap])
 
 
 func begin(manager, rounds: int) -> void:

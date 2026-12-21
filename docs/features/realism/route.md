@@ -63,6 +63,17 @@ checks the muzzle gap every tick through crouch. The headless runtime
 suite also limits frame-to-frame travel and checks the gameplay source.
 Repeat the extra cell with `78 1280x720 --fast`.
 
+The [runtime suite](runtime.md) also strafes across both sides of a
+1.4 m opening at 60 Hz. Each jamb is 100 mm thick and 400 mm ahead.
+At 3.6 and 6.2 m/s it holds ADS without reloading and repeats at hip.
+The 9.2 m/s sprint is hip only. With just the center and diagonal rays,
+the hip muzzle passed the right face by 570 mm and the aimed barrel
+mesh passed either face by 403 mm while the muzzle marker stayed clear.
+With the parallel rays, all ten passes kept at least 76 mm of muzzle
+and 79 mm of forward mesh clearance where they overlapped the jamb.
+The stock cleared the near plane by at least 4 mm. The suite checks the
+camera, gameplay origin, projected sight and dot handoff on every tick.
+
 ## Studio evidence with Vault lighting
 
 Godot 4.7.2 on M2 Max, Metal Forward+, 100% scale and 2× MSAA.
@@ -111,8 +122,9 @@ original fill. Default and combined rollback runs matched explicit legacy.
 
 ## Remaining checks
 
-Two rays and a muzzle marker cannot prove clearance for every doorway,
-arm or weapon mesh. The crossing rig has no AI or network identity.
+The fixed jamb test samples forward receiver vertices. Angled obstacles,
+arm clearance and rapid turns still need playtesting. The crossing rig has
+no AI or network identity.
 Seven texture handles still appear at shutdown as in Stage C. Fixed-rate
 movies cannot establish live frame time, physical input comfort or fresh
 viewer preference. Keep the shared default off pending those checks,

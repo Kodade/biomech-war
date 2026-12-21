@@ -15,11 +15,13 @@ the final cue and finishing on the same frame is valid. Cancelling samples
 zero immediately. The generic reload clip is suppressed for this pair.
 
 The lens shader uses the projected center ray and opaque hood depth.
-The four HUD bars hide only when the center ray clears the front and rear hood openings. Wall clearance uses two world
-rays and eased scaling around the eye with a stock near-plane guard.
+The four HUD bars hide only when the center ray clears the front and rear
+hood openings. The center and diagonal muzzle rays share a physics query
+with two parallel rays 35 mm either side of the extended barrel. These
+catch thin jambs even when the center of the sight is in the opening.
+Using the full lateral offset keeps the probe stable during pullback.
 [Stage D](route.md) caps inward travel against the latest probe while
-retaining the eased return. The two rays cannot cover every edge or
-part of the arm silhouette.
+retaining the eased return and stock near-plane guard.
 
 ## Focused checks
 

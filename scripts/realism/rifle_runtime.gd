@@ -85,6 +85,16 @@ func probe(camera: Camera3D, actor: CharacterBody3D) -> void:
 		var hit := space.intersect_ray(ray)
 		if hit:
 			clearance = minf(clearance, eye.distance_to(hit.position))
+	# A thin jamb can end before the diagonal ray reaches the hip barrel.
+	# Trace both sides of the 48 mm fore-end parallel to the sight line.
+	# Undo the previous pullback so the probe stays put as the rifle retracts.
+	var barrel := camera.to_local(muzzle) / _distance_scale
+	for side: float in [-.035, .035]:
+		ray.from = camera.to_global(Vector3(barrel.x + side, barrel.y, 0))
+		ray.to = ray.from - camera.global_basis.z * minf(1.5, clearance)
+		var hit := space.intersect_ray(ray)
+		if hit:
+			clearance = minf(clearance, ray.from.distance_to(hit.position))
 
 
 func present(manager: Node3D, delta: float, ads: bool) -> void:
