@@ -4,7 +4,7 @@ extends SceneTree
 func _initialize() -> void:
 	verify.call_deferred()
 
-func deform(mesh: MeshInstance3D, rig: Skeleton3D) -> PackedVector3Array:
+static func deform(mesh: MeshInstance3D, rig: Skeleton3D) -> PackedVector3Array:
 	var transforms: Array[Transform3D] = []
 	for i in mesh.skin.get_bind_count():
 		var index := rig.find_bone(mesh.skin.get_bind_name(i))
@@ -120,6 +120,10 @@ func check_contacts(points: PackedVector3Array, clip: String) -> bool:
 	var receiver := INF
 	var guard := INF
 	var mag := INF
+	var lip := INF
+	var plate := INF
+	var radius := 140.0 / .45
+	var base := Vector3(0, -35-radius*sin(.45), -35-radius+radius*cos(.45))
 	for vertex in points:
 		var p := vertex * 1000
 		var local := (p - Vector3(0,-82,102)).rotated(Vector3.RIGHT, deg_to_rad(22))
@@ -130,6 +134,9 @@ func check_contacts(points: PackedVector3Array, clip: String) -> bool:
 		receiver = minf(receiver, clearance(p, Vector3(0,14,20), Vector3(24,22,110)))
 		guard = minf(guard, clearance(p, Vector3(0,-52,45), Vector3(9,3,27.5)))
 		if clip == "Magazine":
+			lip = minf(lip, clearance(p, Vector3(-19,-41,-35), Vector3(4,3.5,39)))
+			local = (p - base).rotated(Vector3.RIGHT, -.45)
+			plate = minf(plate, clearance(local, Vector3.ZERO, Vector3(15.5,5.5,33.5)))
 			var start := Vector3(0,-35,-35)
 			for i in 8:
 				var angle := .45 * (i + .5) / 8
@@ -140,6 +147,8 @@ func check_contacts(points: PackedVector3Array, clip: String) -> bool:
 	print("Grip, rail, receiver and mag minimum mm ", Vector4(grip,rail,receiver,mag))
 	assert(guard >= 0 and receiver >= 0 and grip > -1.2 and grip < 2)
 	if clip == "Magazine":
+		print("Lip and floorplate clearance mm ", Vector2(lip, plate))
+		assert(lip >= 0 and plate >= 0)
 		assert(mag > -.5 and mag < 2 and rail > 20)
 	else:
 		assert(rail >= 0 and rail < 2)

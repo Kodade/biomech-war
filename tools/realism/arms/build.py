@@ -458,10 +458,15 @@ for clip in ["Grip", "Open", "Release", "StraightTrigger", "Magazine", "Twist"]:
             if clip in ("StraightTrigger", "Magazine", "Release"):
                 for j, angle in enumerate([4, 22, 18]):
                     turn(f"Index{j + 1}_R", rx(-22) @ Y, -angle)
+            if clip == "Open":
+                # Clear the grip bevel as the firing palm opens.
+                root = pose["Upper_R"]
+                root.location = root.bone.matrix_local.to_3x3().inverted() @ to_blender @ X * 0.001
             if clip == "Magazine":
                 # Move the entire chain. Counter-rotate at the wrist for a bent elbow.
                 w = wrists["L"]
-                target = V((13, -123, -55)) + rx(105) @ (w - V((0, 6, -213)))
+                # Clear the flared magwell lip and the wider floorplate.
+                target = V((11.4, -124.6, -56.5)) + rx(105) @ (w - V((0, 6, -213)))
                 pivot = bones["Upper_L"][0]
                 p = pose["Upper_L"]
                 basis = p.bone.matrix_local.to_3x3()

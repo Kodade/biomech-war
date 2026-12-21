@@ -86,7 +86,8 @@ for t in test_assets_and_audio test_soundscape test_character_motion test_combat
   test_solo_skirmish test_sector7_practice test_first_deployment test_match_results test_controls_and_dedicated \
   test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_deployment_options test_settings_integration \
   test_round_presets test_round_compatibility test_field_trials test_switchyard_12 test_splicer test_signal_theft \
-  test_field_kit_trials test_last_signal test_local_challenge; do
+  test_field_kit_trials test_last_signal test_local_challenge \
+  test_resistance_rig test_rifle_asset test_rifle_pair; do
   # Settings, arena choices and records must not carry over to another test.
   mkdir -p "$LOG_DIR/$t"
   CHECK_GODOT_ERRORS=1 run_step "$t.gd" env HOME="$LOG_DIR/$t" CFFIXED_USER_HOME="$LOG_DIR/$t" \
