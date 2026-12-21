@@ -6,7 +6,7 @@ See the [launch flags](light.md#activation-contract) for rollback and study mode
 [Stage E](infiltrator.md) adds the armored rig and [1911 and M24 grips](grips.md).
 [Stage F](carbines.md) adds the MP5 and trial R-6. See also the [M870](pump.md), [RPG-7 and Phase-40](power.md) and [throwables and trial equipment](throwables.md). Invalid assets use the existing model path.
 
-## Local activation in v0.8.0
+## Local activation in v0.9.0
 
 Both body choices and both factions use the same handling. The [launch flags](light.md#activation-contract) apply to the whole inventory.
 

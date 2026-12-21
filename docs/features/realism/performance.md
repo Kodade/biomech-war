@@ -9,12 +9,10 @@ See [activation and rollback](light.md#activation-contract).
 ## Rendered spread regression
 
 In a disposable archive on a display, set GODOT to Godot 4.7.2 and run
-`RENDERED_TESTS=1 bash tests/run_all.sh`. The three extra checks use separate
-profiles, 640×360 windows and 40-second timeouts. Headless physics alone
-missed this regression. The test seeds once before AR deployment, switches
-to the unscoped M24 and fires before any impact, after the first metal
-impact and after the first dust impact. It checks the actual tracer endpoints
-against `595c93b` within 1 mm in default, legacy and invalid-rifle modes.
+`RENDERED_TESTS=1 bash tests/run_all.sh`. The [Stage H regression](impacts.md#seeded-release-regression)
+runs default, legacy and invalid-rifle modes with and without impacts in
+separate 640×360 windows with 40-second timeouts. The reference is the
+no-impact sequence from `595c93b`. Headless checks run separately.
 With seed 59 the first shot must miss a 25 cm radius sphere at 20 m.
 At `62c124f` it hit at 19.75 m.
 

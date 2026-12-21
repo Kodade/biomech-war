@@ -1,12 +1,11 @@
 extends SceneTree
-## Seed once before deployment. GPU particle creation and restart consume global
-## randomness, so headless runs cannot verify the original shot sequence.
+## H isolates impact randomness. Compare both runs with the F no-impact control.
+## Godot 4.7.2 Forward+, seed 59, measured relative to the eye.
 const Fx := preload("res://scripts/fx_manager.gd")
-# v0.5.0 (595c93b), Godot 4.7.2 Forward+, measured relative to the eye.
 const EXPECTED := [
 	Vector3(-3.327283, 11.98473, -159.5158),
-	Vector3(3.498537, 19.19007, -158.8065),
-	Vector3(3.53908, 30.30448, -157.064),
+	Vector3(-0.95102, 23.60964, -158.2456),
+	Vector3(-3.716012, 25.16157, -157.9655),
 ]
 
 
@@ -15,11 +14,13 @@ func _initialize() -> void:
 
 
 func run() -> void:
-	if DisplayServer.get_name() == "headless":
-		printerr("A rendered display is required")
+	var args := OS.get_cmdline_user_args()
+	# A headless diagnostic must never satisfy the rendered release gate.
+	var diagnostic := args.has("--headless-spread")
+	if diagnostic != (DisplayServer.get_name() == "headless"):
+		printerr("--headless-spread requires headless mode" if diagnostic else "A rendered display is required")
 		quit(1)
 		return
-	var args := OS.get_cmdline_user_args()
 	var invalid := PackedScene.new()
 	if args.has("--invalid-rifle"):
 		var empty := Node3D.new()
@@ -71,14 +72,28 @@ func run() -> void:
 	# Confirm that the target really intercepts the old regression's ray.
 	ok = ok and gun.resolve_hitscan(eye, target.global_position).get("collider") == target
 	for step in 3:
-		if step > 0:
-			pool.emit_impact(Vector3.ZERO, Vector3.UP, step == 1, false)
+		if not args.has("--dry"):
+			if step == 1:
+				pool.emit_impact(Vector3.ZERO, Vector3.UP, "metal", false)
+				ok = ok and pool._metal_emitters.size() == 1 and pool._dust_emitters.is_empty()
+			if step == 2:
+				# Force both rings through construction and reuse without reseeding.
+				var first := pool._metal_emitters[0]
+				for i in Fx.IMPACT_EMITTERS_PER_KIND + 1:
+					for kind in ["metal", "concrete"]:
+						pool.emit_impact(Vector3.ZERO, Vector3.UP, kind, true)
+					pool._process(.04)
+				ok = ok and pool._metal_emitters[0] == first and pool._next_dust == 1
+				Fx.spawn_explosion_fx(arena, Vector3.UP * 4, 5.5)
+				pool._process(.04)
 		gun._fire_once(gun.weapons[8])
 		# The unit tracer is centered halfway between the muzzle and the hit.
 		var beam: MeshInstance3D = arena.get_child(-1).get_child(0)
 		var end := beam.to_global(Vector3(0, 0, -.5))
 		print("Shot ", step, " endpoint ", end - eye, " range ", eye.distance_to(end))
 		ok = ok and (end - eye).distance_to(EXPECTED[step]) < .001
-	ok = ok and pool._metal_emitters.size() == 1 and pool._dust_emitters.size() == 1
-	print("PASS rendered spread" if ok else "FAIL rendered spread")
+	var count := 0 if args.has("--dry") else Fx.IMPACT_EMITTERS_PER_KIND
+	ok = ok and pool._metal_emitters.size() == count and pool._dust_emitters.size() == count
+	var label := "headless spread" if diagnostic else "rendered spread"
+	print("PASS " if ok else "FAIL ", label)
 	quit(0 if ok else 1)

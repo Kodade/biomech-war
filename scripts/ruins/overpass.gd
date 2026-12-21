@@ -80,8 +80,10 @@ func _walkway() -> void:
 	stencil(Vector3(-6, 5.04, 2.95), "07   //   LINK", 0.43, CHALK, PI)
 	var slope := Transform3D(Basis(Vector3.BACK, deg_to_rad(26)), Vector3(-21.5, 2, 0))
 	frame = frame * slope
-	for d in [-1, 1]:
-		box(Vector3(0, 0.312, 2.18 * d), Vector3(8.91, 0.035, 0.16), OCHRE)
+	# ArenaDetails replaces these strips with chipped paint on the bare slab.
+	if not preload("res://scripts/realism/vault_light.gd").enabled():
+		for d in [-1, 1]:
+			box(Vector3(0, 0.312, 2.18 * d), Vector3(8.91, 0.035, 0.16), OCHRE)
 	for i in range(-9, 10):
 		box(Vector3(i * 0.44, 0.314, 0), Vector3(0.069, 0.031, 4.21), IRON)
 	frame = frame * slope.affine_inverse()

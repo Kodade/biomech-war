@@ -101,5 +101,4 @@ both rigs. All 20 paths obstructed the target before the correction at
 720p. No blocked frames remained at either resolution after the fix.
 
 The integrated seed 59 check after quick frag matched all three original
-160 m endpoints in default, legacy and invalid-rifle modes. Keep impact
-emitters lazy to preserve the rendered spread sequence.
+160 m endpoints in default, legacy and invalid-rifle modes. That result predates [Stage H](impacts.md#seeded-release-regression), which isolates effects from combat randomness.

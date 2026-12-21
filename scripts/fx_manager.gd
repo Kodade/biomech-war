@@ -12,8 +12,11 @@ extends RefCounted
 ##     holding a fixed ring of particle emitters and a small, capped set of flash
 ##     lights (MAX_IMPACT_LIGHTS). A new impact re-uses the OLDEST emitter / light
 ##     instead of creating new nodes, so a full-auto mag dump never adds nodes.
-##   * Explosions are rare, so they still build their own short-lived nodes, but
-##     they share meshes and particle materials too.
+##   * Realism frags share the impact rings. Legacy retains its original burst.
+
+const Rollout := preload("res://scripts/realism/rollout.gd")
+const Emitter := preload("res://scripts/realism/impact_emitter.gd")
+const Trail := preload("res://scripts/realism/impact_trail.gd")
 
 ## Maximum simultaneous dynamic impact OmniLight3D flashes per scene.
 ## Extra impacts steal the light that has been glowing the longest.
@@ -119,7 +122,9 @@ static func spawn_impact_batch(parent: Node, impacts: Array) -> void:
 		if entry.category == "flesh":
 			continue
 		var normal: Vector3 = entry.normal.normalized()
-		pool.emit_impact(entry.position + normal * 0.02, normal, sparks_for(entry.category), i == 0)
+		if pool.enhanced and normal.is_zero_approx():
+			normal = Vector3.UP
+		pool.emit_impact(entry.position + normal * 0.02, normal, entry.category, i == 0)
 
 
 ## Draws short-lived bullet tracer beams from `from_pos` to each point in `to_points`.
@@ -151,10 +156,14 @@ static func spawn_tracers(parent: Node, from_pos: Vector3, to_points: PackedVect
 		container.get_tree().create_timer(TRACER_LIFETIME).timeout.connect(container.queue_free)
 
 
-## Spawns a layered explosion effect: expanding shockwave sphere, bright flash light,
-## and radial spark burst, all auto-freed cleanly.
+## Only presentation changes here. The legacy shockwave below keeps its
+## original radius while the new burst stays close to the contact.
 static func spawn_explosion_fx(parent: Node, pos: Vector3, radius: float) -> void:
 	if parent == null or not is_instance_valid(parent) or parent.get_tree() == null:
+		return
+
+	if Rollout.enabled():
+		_get_impact_pool(parent).detonate(pos)
 		return
 
 	var safe_radius: float = max(radius, 1.5)
@@ -202,18 +211,12 @@ static func spawn_explosion_fx(parent: Node, pos: Vector3, radius: float) -> voi
 	flash_tween.tween_property(flash_light, "light_energy", 0.0, 0.28).set_ease(Tween.EASE_OUT)
 
 	# 3. Radial glowing spark burst (shared mesh / material / process material)
-	var sparks := GPUParticles3D.new()
-	sparks.one_shot = true
-	sparks.explosiveness = 0.95
-	sparks.amount = 36
-	sparks.lifetime = 0.55
+	var sparks := Emitter.new(36, .95)
+	sparks.lifetime = .55
 	sparks.process_material = _shared_explosion_proc()
-	sparks.draw_pass_1 = _shared_explosion_spark_mesh()
-	sparks.material_override = _shared_explosion_spark_mat()
-	sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
+	sparks.set_geometry(_shared_explosion_spark_mesh(), _shared_explosion_spark_mat())
 	root.add_child(sparks)
-	sparks.emitting = true
+	sparks.restart()
 
 	# Auto-free container using a child Timer so it cancels cleanly if the scene changes
 	var cleanup_timer := Timer.new()
@@ -386,8 +389,8 @@ static func _basis_from_up(dir: Vector3) -> Basis:
 # and processing switches itself off when nothing is glowing.
 # ===========================================================================
 class ImpactPool extends Node3D:
-	var _metal_emitters: Array[GPUParticles3D] = []
-	var _dust_emitters: Array[GPUParticles3D] = []
+	var _metal_emitters: Array[Emitter] = []
+	var _dust_emitters: Array[Emitter] = []
 	var _next_metal: int = 0
 	var _next_dust: int = 0
 
@@ -402,34 +405,119 @@ class ImpactPool extends Node3D:
 	var _scorches: Array[MeshInstance3D] = []
 	var _next_scorch := 0
 	var _scorch_mesh: PlaneMesh
+	var enhanced := Rollout.enabled()
+	var trails: Dictionary[Emitter, Trail] = {}
+	var _profiles := {}
+	var _card: QuadMesh
+	var _soot: ImageTexture
+	var _chips: PrismMesh
+	var _stone: StandardMaterial3D
+	var _streak: BoxMesh
+	var _mark_age: Array[float] = []
 
 	func _ready() -> void:
 		set_process(false)
 
-	func emit_impact(pos: Vector3, dir: Vector3, is_metal: bool, with_light: bool) -> void:
-		if not is_metal and DisplayServer.get_name() != "headless":
-			_mark_surface(pos - dir * 0.016, dir)
-		var emitter: GPUParticles3D = _acquire_emitter(is_metal)
-		emitter.global_transform = Transform3D(FxManager._basis_from_up(dir), pos)
-		emitter.restart()
-		emitter.emitting = true
+	# A frag can burst in midair. Only a nearby static floor earns a mark.
+	# The incoming message still contains just the original detonation data.
+	func detonate(pos: Vector3) -> void:
+		var ray := PhysicsRayQueryParameters3D.create(pos, pos + Vector3.DOWN * 1.3, 1)
+		var ground := get_world_3d().direct_space_state.intersect_ray(ray)
+		var grounded: bool = not ground.is_empty() and ground.collider is StaticBody3D and ground.normal.y > .5
+		var kind := FxManager.impact_category(ground.collider) if grounded else "metal"
+		var up: Vector3 = ground.normal if grounded else Vector3.UP
+		var point: Vector3 = ground.position if grounded else pos
+		if not FxManager.sparks_for(kind):
+			# Hot casing fragments accompany the slower floor material.
+			_emit_trail(pos, up, "metal", false, point, false)
+		_emit_trail(pos, up, kind, true, point, grounded)
+		_flash_light(pos, true, true)
+
+	func emit_impact(pos: Vector3, dir: Vector3, kind: String, with_light: bool) -> void:
+		var is_metal := FxManager.sparks_for(kind)
+		if enhanced:
+			_emit_trail(pos, dir, kind, false, pos - dir * .02, true)
+		else:
+			if not is_metal and DisplayServer.get_name() != "headless":
+				_mark_surface(pos - dir * 0.016, dir)
+			var emitter := _acquire_emitter(is_metal)
+			emitter.global_transform = Transform3D(FxManager._basis_from_up(dir), pos)
+			emitter.restart()
 		if with_light:
 			_flash_light(pos, is_metal)
 
+	func _emit_trail(pos: Vector3, dir: Vector3, kind: String, blast: bool,
+			point: Vector3, grounded: bool) -> void:
+		var metal := FxManager.sparks_for(kind)
+		var emitter := _acquire_emitter(metal)
+		var trail: Trail = trails[emitter]
+		emitter.global_transform = Transform3D(FxManager._basis_from_up(dir), pos)
+		emitter.process_material = _debris(kind, blast)
+		emitter.lifetime = .48 if blast else (.22 if metal else .31)
+		trail.begin(kind, point, dir, blast, grounded, _card)
+		set_process(true)
+
+	# Only clone immutable presets once. Local +Y is rotated onto the hit
+	# normal, while world-space gravity continues to pull down on wall hits.
+	func _debris(kind: String, blast: bool) -> ParticleProcessMaterial:
+		if kind not in ["armor", "metal", "rubble"]:
+			kind = "concrete"
+		var key := kind + ("_frag" if blast else "")
+		if _profiles.has(key):
+			return _profiles[key]
+		var metal := FxManager.sparks_for(kind)
+		var base := FxManager._shared_spark_proc() if metal else FxManager._shared_dust_proc()
+		var debris := base.duplicate() as ParticleProcessMaterial
+		if not metal:
+			debris.angle_max = 360
+			debris.angular_velocity_min = -540
+			debris.angular_velocity_max = 540
+		debris.gravity = Vector3.DOWN * 12
+		match kind:
+			"armor":
+				debris.spread = 36
+				debris.initial_velocity_max = 6
+			"metal":
+				debris.spread = 68
+			"rubble":
+				debris.spread = 74
+				debris.initial_velocity_max = 4.2
+				debris.scale_max = 1.8
+			_:
+				debris.spread = 39
+		if blast:
+			debris.spread = 85 if metal else 70
+			debris.initial_velocity_min = 3.5
+			debris.initial_velocity_max = 10 if metal else 7
+			debris.scale_max *= 1.6
+		var shrink := CurveTexture.new()
+		shrink.curve = Curve.new()
+		shrink.curve.add_point(Vector2(0, 1))
+		shrink.curve.add_point(Vector2(.38, .86))
+		shrink.curve.add_point(Vector2(1, 0))
+		debris.scale_curve = shrink
+		_profiles[key] = debris
+		return debris
+
 	# A shared soft-edged decal works in Compatibility as well as Forward+.
 	# Metal hits include moving actors, so only stamp static dust impacts.
-	func _mark_surface(pos: Vector3, normal: Vector3) -> void:
+	func _mark_surface(pos: Vector3, normal: Vector3, blast := false) -> void:
 		if _scorch_mesh == null:
-			var mask := GradientTexture2D.new()
-			mask.fill = GradientTexture2D.FILL_RADIAL
-			mask.fill_from = Vector2(0.5, 0.5)
-			mask.fill_to = Vector2(1, 0.5)
-			mask.gradient = Gradient.new()
-			mask.gradient.offsets = PackedFloat32Array([0.0, 0.28, 1.0])
-			mask.gradient.colors = PackedColorArray([Color.BLACK, Color(0.07, 0.045, 0.03, 0.85), Color.TRANSPARENT])
 			var mat := StandardMaterial3D.new()
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.albedo_texture = mask
+			if enhanced:
+				# Specular highlights on a lit plane read as a shiny puddle.
+				mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				mat.albedo_texture = _soot
+			else:
+				var mask := GradientTexture2D.new()
+				mask.fill = GradientTexture2D.FILL_RADIAL
+				mask.fill_from = Vector2(0.5, 0.5)
+				mask.fill_to = Vector2(1, 0.5)
+				mask.gradient = Gradient.new()
+				mask.gradient.offsets = PackedFloat32Array([0.0, 0.28, 1.0])
+				mask.gradient.colors = PackedColorArray([Color.BLACK, Color(0.07, 0.045, 0.03, 0.85), Color.TRANSPARENT])
+				mat.albedo_texture = mask
 			_scorch_mesh = PlaneMesh.new()
 			_scorch_mesh.size = Vector2(0.22, 0.22)
 			_scorch_mesh.material = mat
@@ -439,18 +527,27 @@ class ImpactPool extends Node3D:
 			mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mark)
 			_scorches.append(mark)
+			if enhanced:
+				mark.material_override = _scorch_mesh.material.duplicate()
+				_mark_age.append(0.0)
 		_scorches[_next_scorch].global_transform = Transform3D(FxManager._basis_from_up(normal), pos)
+		if enhanced:
+			var mark := _scorches[_next_scorch]
+			mark.scale = Vector3.ONE * (5.5 if blast else 1.0)
+			mark.material_override.albedo_color.a = .78
+			mark.show()
+			_mark_age[_next_scorch] = 0
 		_next_scorch = (_next_scorch + 1) % 48
 
-	func _acquire_emitter(is_metal: bool) -> GPUParticles3D:
-		var list: Array[GPUParticles3D] = _metal_emitters if is_metal else _dust_emitters
+	func _acquire_emitter(is_metal: bool) -> Emitter:
+		var list: Array[Emitter] = _metal_emitters if is_metal else _dust_emitters
 		var idx: int = _next_metal if is_metal else _next_dust
 		if list.size() < FxManager.IMPACT_EMITTERS_PER_KIND:
 			# Grow lazily up to the cap so quiet scenes never allocate the full ring.
 			var e := _make_emitter(is_metal)
 			list.append(e)
 			idx = list.size() - 1
-		var emitter: GPUParticles3D = list[idx]
+		var emitter: Emitter = list[idx]
 		var next_idx: int = (idx + 1) % FxManager.IMPACT_EMITTERS_PER_KIND
 		if is_metal:
 			_next_metal = next_idx
@@ -458,35 +555,55 @@ class ImpactPool extends Node3D:
 			_next_dust = next_idx
 		return emitter
 
-	func _make_emitter(is_metal: bool) -> GPUParticles3D:
-		var p := GPUParticles3D.new()
-		p.one_shot = true
-		p.emitting = false
-		p.explosiveness = 0.92
-		p.amount = 18 if is_metal else 10
-		p.lifetime = 0.28 if is_metal else 0.42
-		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if is_metal:
-			p.process_material = FxManager._shared_spark_proc()
-			p.draw_pass_1 = FxManager._shared_spark_mesh()
-			p.material_override = FxManager._shared_spark_mat()
+	func _make_emitter(is_metal: bool) -> Emitter:
+		var p := Emitter.new(18 if is_metal else 10, .92)
+		p.lifetime = .28 if is_metal else .42
+		if not enhanced:
+			if is_metal:
+				p.process_material = FxManager._shared_spark_proc()
+				p.set_geometry(FxManager._shared_spark_mesh(), FxManager._shared_spark_mat())
+			else:
+				p.process_material = FxManager._shared_dust_proc()
+				p.set_geometry(FxManager._shared_dust_mesh(), FxManager._shared_dust_mat())
 		else:
-			p.process_material = FxManager._shared_dust_proc()
-			p.draw_pass_1 = FxManager._shared_dust_mesh()
-			p.material_override = FxManager._shared_dust_mat()
+			if not _card:
+				_card = Trail.dust_card()
+				_soot = Trail.soot()
+				_stone = FxManager._shared_dust_mat().duplicate()
+				_stone.albedo_color = Color("847d72")
+				_stone.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+				_chips = PrismMesh.new()
+				_chips.left_to_right = .29
+				_streak = BoxMesh.new()
+				_streak.size = Vector3(.014, .105, .014)
+				_chips.size = Vector3(.044, .026, .037)
+			var trail := Trail.new()
+			trail.emitter = p
+			trails[p] = trail
+			p.process_material = _debris("metal" if is_metal else "concrete", false)
+			if is_metal:
+				p.set_geometry(_streak, FxManager._shared_spark_mat(), true)
+			else:
+				p.set_geometry(_chips, _stone)
 		add_child(p)
 		return p
 
-	func _flash_light(pos: Vector3, is_metal: bool) -> void:
+	func _flash_light(pos: Vector3, is_metal: bool, blast := false) -> void:
 		var idx: int = _acquire_light_index()
 		var light: OmniLight3D = _lights[idx]
 		light.light_color = Color(1.0, 0.72, 0.25) if is_metal else Color(0.95, 0.88, 0.76)
 		light.omni_range = 3.6 if is_metal else 2.2
 		var energy: float = 4.5 if is_metal else 1.6
+		if blast:
+			energy = 11
+			light.omni_range = 8
+			light.light_color = Color(1, .56, .21)
 		light.light_energy = energy
 		light.global_position = pos
 		light.visible = true
 		var duration: float = 0.09 if is_metal else 0.06
+		if blast:
+			duration = .16
 		_light_time_left[idx] = duration
 		_light_duration[idx] = duration
 		_light_start_energy[idx] = energy
@@ -531,6 +648,23 @@ class ImpactPool extends Node3D:
 			else:
 				light.light_energy = _light_start_energy[i] * (left / maxf(_light_duration[i], 0.001))
 				any_active = true
+		for emitter in trails:
+			var trail := trails[emitter]
+			if trail.age >= Trail.END:
+				continue
+			if trail.advance(delta):
+				# Clear the 12 mm decorative floor finish without lifting wall hits.
+				var bias := .016 if trail.normal.y > .9 else .004
+				_mark_surface(trail.surface + trail.normal * bias, trail.normal, trail.blast)
+			any_active = true
+		for i in _mark_age.size():
+			if not _scorches[i].visible:
+				continue
+			_mark_age[i] += delta
+			var fade := smoothstep(.35, 1.0, _mark_age[i])
+			_scorches[i].material_override.albedo_color.a = .78 * (1.0 - fade)
+			_scorches[i].visible = fade < 1.0
+			any_active = true
 		if not any_active:
 			set_process(false)
 
@@ -555,12 +689,14 @@ class ShotPool extends Node3D:
 		var drift: Vector3
 		var spin: Vector3
 		var ground: float
+		var tick_pending := false
 		var age := 2.0
 
 		# The pool can outlive a paused viewmodel waiting to eject brass.
 		func expired() -> bool:
 			return age >= 1.35
 
+	var enhanced := Rollout.enabled()
 	var slots: Array[Shot] = []
 	var cursor := 0
 	var rng := RandomNumberGenerator.new()
@@ -656,6 +792,7 @@ class ShotPool extends Node3D:
 			shot.casing.scale = Vector3(size.x, size.y, size.x)
 			shot.velocity = view * Vector3(rng.randf_range(1.2, 1.9), rng.randf_range(0.8, 1.45), 0.32)
 			shot.spin = Vector3(12, 5, rng.randf_range(-22, -14))
+			shot.tick_pending = enhanced
 			shot.ground = floor_y + size.x
 		set_process(true)
 
@@ -681,6 +818,11 @@ class ShotPool extends Node3D:
 				# Approximate the local floor without physics bodies or gameplay rays.
 				if shot.casing.position.y < shot.ground:
 					shot.casing.position.y = shot.ground
+					if shot.tick_pending:
+						shot.tick_pending = false
+						var audio := get_node_or_null("/root/AudioManager")
+						if audio:
+							audio.play_case_tick(shot.casing.global_position, shot.casing.material_override == red)
 					shot.velocity *= Vector3(0.55, -0.32, 0.55)
 					shot.spin *= 0.44
 					shot.casing.rotation.z = PI * 0.5

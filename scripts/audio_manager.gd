@@ -82,7 +82,7 @@ const CLIP_BUS: Dictionary = {
 	"gun_rpg": &"Weapons", "gun_shotgun": &"Weapons", "gun_sniper": &"Weapons",
 	"gun_plasma": &"Weapons",
 	"rifle_release": &"Foley", "rifle_out": &"Foley", "rifle_seat": &"Foley",
-	"rifle_bolt": &"Foley", "rifle_grip": &"Foley",
+	"rifle_bolt": &"Foley", "rifle_grip": &"Foley", "case_tick": &"Foley",
 	"reload": &"Foley", "empty_click": &"Foley", "smoke_hiss": &"Foley",
 	"footstep": &"Foley", "footstep_metal": &"Foley", "footstep_rubble": &"Foley",
 	"bot_step_standard": &"Foley", "bot_step_enforcer": &"Foley", "bot_step_juggernaut": &"Foley",
@@ -490,6 +490,14 @@ func play_gunshot_3d(weapon_name: String, world_pos: Vector3) -> void:
 func broadcast_gunshot_3d(weapon_name: String, world_pos: Vector3, shooter: int = 1) -> void:
 	if _is_multiplayer() and multiplayer.is_server():
 		_rpc_play_gunshot_3d.rpc(weapon_name, world_pos, shooter)
+
+
+func play_case_tick(point: Vector3, shell: bool) -> void:
+	# Quiet local detail must never steal an active combat voice.
+	for voice in _pool_3d:
+		if not voice.playing:
+			play_3d("case_tick", point, -21 if shell else -17, .69 if shell else 1.0, 6)
+			return
 
 
 func play_impact_3d(world_pos: Vector3, category: String) -> void:
@@ -984,6 +992,16 @@ func _build_all_clips() -> void:
 	# Append so the deterministic noise in legacy clips stays identical.
 	for cue in CONTACT_LEVELS:
 		_synth_clip("rifle_" + cue, _make_rifle_contact.bind(cue), 1)
+
+	_synth_clip("case_tick", _make_case_tick, 1)
+
+
+func _make_case_tick() -> AudioStreamWAV:
+	var b := _new_buffer(.115)
+	_add_noise(b, 0, .013, .36, .003, 8900, 3500)
+	_add_metal(b, 0, .105, 2850, .55, .022)
+	_add_metal(b, .004, .075, 3870, .23, .016)
+	return _to_wav(b, .62, 1.2)
 
 
 ## AR-15 (5.56): very sharp supersonic crack + punchy low thump + short room echo.

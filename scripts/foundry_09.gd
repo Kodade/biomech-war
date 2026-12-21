@@ -93,6 +93,7 @@ func _ready() -> void:
 		_add_section(Galleries.new(), "Galleries")
 		_add_section(Machinery.new(), "Machinery")
 		_build_beacons()
+		preload("res://scripts/realism/arena_details.gd").install(self, "foundry_09")
 	if not benchmark_only:
 		_session.start_session(_get_pickup_defs(), _get_bot_spawns())
 

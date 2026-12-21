@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-21
+
+Look for wet drains in Sector 7, heat ripples in Foundry 09, convoy tracks on Deadlock Bridge and rail hardware in Switchyard 12. Metal throws sparks, stone kicks up dust and spent cases tick when they land. Frag blasts leave a brief scorch mark on nearby floors. Cover, pickups and tactical smoke are unchanged.
+
+The old GPU impact effect accidentally advanced the random sequence used by combat. After an impact, later shots can differ from v0.8.0 even with the same starting seed. With or without effects, gameplay now follows the no-effects sequence. The spread formula, aim, damage and shot timing are unchanged.
+
+Use v0.9.0 on every machine for multiplayer. Launch with `-- --legacy-presentation` to restore the previous look and silent cases for one session. Both modes include the randomness fix.
+
+**Playtesting still open**
+
+- Show both presentations to five fresh viewers. At least four of five should describe the reload without a progress indicator and prefer the new sense of weight.
+- Record any discomfort or trouble tracking targets. Check aim and movement with a physical mouse and controller.
+- Play two consecutive matches across households in the same lobby and compare results on every machine.
+
+Automated checks do not establish these playtest results.
+
 ## [0.8.0] - 2026-12-21
 
 The deployment preview now shows your selected primary. Bots and other players hold each weapon differently, including a two-handed grip on the 1911. Nearby operators plant their boots on ramps. At a distance, foot placement is approximate.

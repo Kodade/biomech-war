@@ -110,6 +110,7 @@ func _ready() -> void:
 	_build_landmark_cues()
 	if _weather != null:
 		_build_waterfront()
+	preload("res://scripts/realism/arena_details.gd").install(self, "deadlock_bridge")
 	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
 
 
