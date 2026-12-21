@@ -102,3 +102,25 @@ MP5, checks GLB residency before input, interrupts six partial poses per
 round and verifies release of each pair, both scene resources and the impact
 pool. It checks that the pool starts empty, allocates one emitter on first
 use of each material and wraps both rings at the original cap.
+
+## Stage I · First weapon equip (#60)
+
+A new weapon can need dozens of different beveled boxes. The first uncached
+size reads the subdivided cube once. Each size deforms a deep copy because
+a shallow copy shares packed vertices and normals. Deferred cleanup drops
+the source arrays after assembly. Only the existing finished meshes remain
+cached. A cache hit schedules no work.
+
+After import, run `"$GODOT" --headless -s tests/test_beveled_box.gd` in an
+isolated profile. This checks both bevel radii, face grids, dimensions,
+normals, source reuse, RNG and cleanup. A separate Metal comparison against
+`411afe2` matched all 130 serialized box surfaces byte for byte and the next
+global random draw after each of 12 seeded procedural builds.
+
+The earlier combined G/H Studio probe (M2 Max, Metal, 1280×720 window,
+40% scale, 2× MSAA) measured synchronous first MP5 equip at 26–26.5 ms
+before and 5.7–8.9 ms after, and M870 at 27–44 ms before and 7.9–10.2 ms
+after. Including the next frame still cost 61–65 ms and 84–88 ms respectively.
+These diagnostic runs used overlaid scripts and had variable background
+load, focus and driver cache state. Full v0.9.0 retests also lost focus.
+Use a separate Air run for performance acceptance.

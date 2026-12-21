@@ -948,16 +948,29 @@ static var _rings: Dictionary = {}
 static var _boxes: Dictionary = {}
 
 
+# A single equip can need dozens of sizes. Read the identical cube once
+# per batch, then release its CPU arrays when the deferred queue drains.
+static var _box_source: Array = []
+
+
+static func _clear_box_source() -> void:
+	_box_source.clear()
+
+
 ## Move the inner rows of a subdivided cube to the edges, then project its
 ## perimeter onto a rounded core. Adjacent faces share matching edge normals.
 static func _beveled_box(size: Vector3) -> ArrayMesh:
 	if _boxes.has(size):
 		return _boxes[size]
-	var cube := BoxMesh.new()
-	cube.subdivide_width = 2
-	cube.subdivide_height = 2
-	cube.subdivide_depth = 2
-	var arrays := cube.get_mesh_arrays()
+	if _box_source.is_empty():
+		var cube := BoxMesh.new()
+		cube.subdivide_width = 2
+		cube.subdivide_height = 2
+		cube.subdivide_depth = 2
+		_box_source = cube.get_mesh_arrays()
+		_clear_box_source.call_deferred()
+	# Each size edits its own packed vertices and normals.
+	var arrays := _box_source.duplicate(true)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var radius := minf(0.006, size[size.min_axis_index()] * 0.21)

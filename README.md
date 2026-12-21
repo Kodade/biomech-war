@@ -10,13 +10,15 @@ A gritty, Terminator-inspired biomechanical first-person shooter built in **Godo
 
 [Download the latest release](https://github.com/Kodade/biomech-war/releases/latest) and follow the [installation guide](docs/DESKTOP_APPS.md). Choose the signed DMG on macOS, the ZIP on Windows or the tar.gz on Linux. Players do not need Godot.
 
-[Desktop v0.9.0](CHANGELOG.md) adds surface details to four arenas, sparks on metal, dust on stone and a tick when spent cases land. The [installation guide](docs/DESKTOP_APPS.md#restore-the-previous-look) explains how to restore the previous look. Use the same version on every machine. See the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md) for setup and test coverage.
+[Desktop v0.9.1](CHANGELOG.md) reduces work when assembling weapons. The first swap after launch can still hitch. The [installation guide](docs/DESKTOP_APPS.md#restore-the-previous-look) explains how to restore the previous look. Use the same version on every machine. See the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md) for setup and test coverage.
 
 ## Run from source
 
 ### 1. Install Godot 4.7.2
 
 Use the [standard Godot 4.7.2 editor](https://github.com/godotengine/godot/releases/tag/4.7.2-stable) to match CI and desktop exports. Package managers may supply a different version.
+
+For local checks, export `GODOT` as the absolute editor path and set `export GODOT_BIN="$GODOT"` for desktop builds. New builds start in realism mode. Launch with `-- --legacy-presentation` to restore the previous look for one session. See [rollback checks](docs/features/realism/rollback.md), [performance probes](docs/features/realism/perf-qa.md) and [desktop smoke tests](docs/features/realism/desktop.md).
 
 ### 2. Open and Play
 1. Launch **Godot 4**.

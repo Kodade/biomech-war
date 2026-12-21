@@ -367,8 +367,47 @@ jobs:
           "asset_sha=$digest" >> $env:GITHUB_OUTPUT
           gh release upload "$env:TAG" dist/BioMechWar-Windows.zip -R "$env:GITHUB_REPOSITORY" --clobber
 
+  smoke-windows:
+    needs: export-desktop
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout smoke tooling and notices at the exported commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.export-desktop.outputs.target_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            tools/desktop
+            scripts
+            assets/fonts
+            licenses
+
+      - name: Download exported desktop builds
+        uses: actions/download-artifact@v4
+        with:
+          name: biomech-war-desktop-builds
+          path: dist
+
+      - name: Verify Windows smoke inputs
+        shell: bash
+        working-directory: dist
+        env:
+          MANIFEST_SHA: ${{ needs.export-desktop.outputs.manifest_sha }}
+        run: |
+          set -euo pipefail
+          echo "$MANIFEST_SHA  checksums.sha256" | sha256sum -c -
+          grep -E '^[0-9a-f]{64}  BioMechWar-Windows\.zip$' checksums.sha256 | sha256sum -c -
+
+      - name: Start the exported Windows game in both presentation modes
+        env:
+          TARGET_SHA: ${{ needs.export-desktop.outputs.target_sha }}
+        run: python -X utf8 tools/desktop/smoke.py dist "$env:TARGET_SHA"
+
   publish-release:
-    needs: [export-desktop, sign-notarize-macos, sign-windows]
+    needs: [export-desktop, sign-notarize-macos, sign-windows, smoke-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Download exported desktop builds
