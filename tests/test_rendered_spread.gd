@@ -52,7 +52,13 @@ func run() -> void:
 	elif args.has("--expect-fallback"):
 		ok = ok and (gun._rifle_assets.gun == null or gun._rifle_assets.sleeves == null)
 	print("Imported ", actor.get("realism_active"), " initial emitters ", pool.get_child_count())
+	# The first legacy M24 used to build its primitive meshes during equip.
+	var check_cache := args.has("--legacy-presentation") and not diagnostic and not args.has("--baseline")
+	var before := _mesh_count() if check_cache else 0
 	gun.switch_slot(8)
+	if check_cache and _mesh_count() != before:
+		printerr("Legacy M24 built new geometry on first switch")
+		ok = false
 	ok = ok and gun.current_slot == 8 and not gun._is_scoped
 	if not args.has("--baseline"):
 		ok = ok and (gun._rifle != null) == imported and actor.realism_active == imported
@@ -97,3 +103,8 @@ func run() -> void:
 	var label := "headless spread" if diagnostic else "rendered spread"
 	print("PASS " if ok else "FAIL ", label)
 	quit(0 if ok else 1)
+
+
+func _mesh_count() -> int:
+	var models = load("res://scripts/weapon_models.gd")
+	return models._boxes.size() + models._cylinders.size() + models._spheres.size() + models._rings.size()
