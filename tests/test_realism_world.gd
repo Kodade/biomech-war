@@ -224,8 +224,13 @@ func test_ground(actor: Node3D) -> void:
 		await physics_frame
 		actor.update_locomotion(DT, 0, false)
 	check(not actor._details[0].visible, "distant seal hidden")
-	check(actor._feet.detail == 0 and actor._feet._planes.is_empty(), "distant probes off")
+	check(actor._feet.detail == 0 and actor._feet._planes.is_empty(), "distant per-foot probes off")
 	await test_stride_clearance(actor, camera, ramp)
+	await test_slope_turn(actor, camera, ramp)
+	camera.position = actor.position + Vector3.BACK * 30
+	await physics_frame
+	await physics_frame
+	check(actor._feet._support.normal.is_zero_approx(), "no terrain sample beyond 24 m")
 	camera.free()
 	ramp.free()
 
@@ -259,7 +264,56 @@ func test_stride_clearance(actor: Node3D, camera: Camera3D, ramp: StaticBody3D) 
 			print("Slope ", angle, " distance ", distance, " minimum mm ", lowest * 1000, " maximum mm ", highest * 1000)
 			check(lowest > -.002 and highest > .05, "boot clears ramp and lifts on swing")
 			if distance == 20:
-				check(actor._feet._planes.is_empty(), "moving distant probes off")
+				check(actor._feet._planes.is_empty(), "moving distant per-foot probes off")
+
+
+# Interpolate after the physics sample, as a remote player does. Include
+# capsule clearance above the slope, a crouching stop and a half turn.
+func test_slope_turn(actor: Node3D, camera: Camera3D, ramp: StaticBody3D) -> void:
+	for angle in [.25, -.25]:
+		ramp.rotation = Vector3(0, 0, angle)
+		for distance in [2, 13, 20]:
+			actor.setup("Man", "Human Resistance")
+			var boots := [actor.left_foot, actor.right_foot]
+			var meshes := []
+			for boot in boots:
+				meshes.append(boot.get_node("Suit").mesh.get_faces())
+			var plants := [0, 0]
+			var lowest := INF
+			var turn_gap := 0.0
+			var lowest_knee := INF
+			var samples := 0
+			for frame in 150:
+				await physics_frame
+				var x := minf(frame, 85) * .026
+				actor.position = Vector3(x, x * tan(angle) + .013, 0)
+				actor.rotation.y = PI * (clampf((frame - 110) / 30.0, 0, 1) - .5)
+				actor.scale.y = 1.0 - (smoothstep(55, 70, frame) - smoothstep(90, 105, frame)) / 3.0
+				camera.position = actor.position + Vector3.BACK * distance
+				actor.update_locomotion(DT, 1.56 if frame < 85 else 0.0, false)
+				if distance == 20 and actor._feet._refresh == 5:
+					samples += 1
+				if frame < 15:
+					continue
+				for shin: Node3D in [actor.left_shin, actor.right_shin]:
+					lowest_knee = minf(lowest_knee, ramp.to_local(shin.global_position).y)
+				for side in 2:
+					var pose: Transform3D = ramp.global_transform.affine_inverse() * boots[side].global_transform
+					var gap := INF
+					for vertex: Vector3 in meshes[side]:
+						gap = minf(gap, (pose * vertex).y)
+					lowest = minf(lowest, gap)
+					if frame < 85 and absf(gap) < .005:
+						plants[side] += 1
+					if frame >= 110:
+						turn_gap = maxf(turn_gap, gap)
+			print("Turn ", angle, " distance ", distance, " plants ", plants, " range mm ", lowest * 1000, " to ", turn_gap * 1000)
+			if distance == 20:
+				check(samples > 0 and samples <= 26, "shared support at most once per six ticks on slow walk")
+			check(lowest_knee > 0, "crouched knee above ramp")
+			check(lowest > -.002, "crouch and turn clear ramp")
+			check(turn_gap < .005, "stopped boots stay planted through turn")
+			check(mini(plants[0], plants[1]) >= 10, "both boots plant repeatedly")
 
 
 func test_bots() -> void:
