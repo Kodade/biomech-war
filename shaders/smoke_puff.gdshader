@@ -31,8 +31,8 @@ void fragment() {
 	float visible = min(exit_distance, opaque_distance) - entry;
 	// Inside a puff, very little smoke separates the eye from the gun.
 	// Ramp up to full density over the first metre of view depth.
-	float density = smoothstep(0.45, 1.1, opaque_distance);
+	float density = smoothstep(0.15, 1.1, opaque_distance);
 	density = max(density, smoothstep(0.0, 0.05, entry));
-	ALPHA = tint.a * density * smoothstep(0.0, 0.20, visible);
+	ALPHA = tint.a * density * smoothstep(0.0, 0.04, visible);
 	ALBEDO = tint.rgb * (0.75 + 0.4 * half_chord / radius);
 }

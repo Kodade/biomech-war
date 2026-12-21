@@ -60,6 +60,19 @@ func _run():
 		cloud.visible = true
 		var covered: float = await _contrast()
 		_check(clear > 0.6 and covered < 0.05, "z=%d contrast %.3f -> %.3f" % [z, clear, covered])
+	# Check a nearby silhouette in both directions, including at the cloud edge.
+	# Distances are to the front of the 10 cm panel. Each limit is below
+	# the measured contrast of the old puff material at that location.
+	for sample in [Vector3(-2, .30, .70), Vector3(-2, .45, .70),
+			Vector3(-5, .30, .60), Vector3(2, .30, .80), Vector3(6, 1.10, .55)]:
+		camera.position = Vector3(0, 1.5, sample.x)
+		target.position.z = sample.x - signf(sample.x) * (sample.y + .05)
+		camera.look_at(target.position + Vector3.UP * 1.5)
+		cloud.visible = false
+		var clear: float = await _contrast()
+		cloud.visible = true
+		var covered: float = await _contrast()
+		_check(clear > .9 and covered < sample.z, "near z=%.1f range %.2f m contrast %.3f -> %.3f" % [sample.x, sample.y, clear, covered])
 	# Cross the front surface of puff 7. Clipped entry faces expose the target.
 	for child in cloud.get_children():
 		if child is MeshInstance3D:
