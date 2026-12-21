@@ -15,6 +15,13 @@ const BOUNDS := {
 	"Lens": AABB(Vector3(-.015,.067,-.01), Vector3(.03,.03,.00001)),
 }
 const POSES := ["Grip", "StraightTrigger", "Release", "Open", "Magazine", "Twist"]
+# Minimum extents of the paired left/right surfaces in their bind pose.
+const SKIN_SIZE := {
+	"Binding": Vector3(.52,.30,.53), "Flax": Vector3(.52,.32,.60),
+	"Glove": Vector3(.56,.39,.63), "Oxide": Vector3(.17,.08,.33),
+	"Ripstop": Vector3(.61,.37,.53), "Scuff": Vector3(.17,.07,.31),
+	"Suede": Vector3(.20,.14,.46),
+}
 
 var rifle: Node3D
 var arms: Node3D
@@ -105,13 +112,23 @@ func _validate_arms() -> bool:
 		return false
 	if arms.find_children("*", "", true, false).size() != 10 or rig.get_child_count() != 7:
 		return false
-	for label in ["Binding", "Flax", "Glove", "Oxide", "Ripstop", "Scuff", "Suede"]:
+	for label in SKIN_SIZE:
 		var mesh := rig.get_node_or_null(label) as MeshInstance3D
 		if not mesh or not mesh.skin or mesh.skin.get_bind_count() != 38:
 			return false
 		if mesh.get_node_or_null(mesh.skeleton) != rig:
 			return false
+		# A Skin resource can survive a mesh swap. Check the vertex buffers too.
+		var surface := mesh.mesh as ArrayMesh
+		if not surface or surface.get_surface_count() != 1:
+			return false
+		var required := Mesh.ARRAY_FORMAT_VERTEX | Mesh.ARRAY_FORMAT_BONES | Mesh.ARRAY_FORMAT_WEIGHTS | Mesh.ARRAY_FORMAT_INDEX
+		if (surface.surface_get_format(0) & required) != required:
+			return false
 		var box := mesh.mesh.get_aabb()
+		var minimum: Vector3 = SKIN_SIZE[label]
+		if box.size.x < minimum.x or box.size.y < minimum.y or box.size.z < minimum.z:
+			return false
 		if not box.is_finite() or not box.has_volume() or not AABB(Vector3(-.34,-.4,-.31), Vector3(.68,.46,.69)).encloses(box):
 			return false
 		var bound := {}
@@ -166,7 +183,8 @@ func fit_support_sleeve(roll_weight: float) -> void:
 	var hand := rig.get_bone_global_pose(wrist)
 	var arm := rig.get_bone_global_pose(upper)
 	var axis := (arm.origin - hand.origin).normalized()
-	var goal := basis.inverse() * Vector3(-.80, -.78, .63).normalized()
+	# Aim left of the floorplate even at full roll, allowing for the fabric radius.
+	var goal := basis.inverse() * Vector3(-1.08, -.78, .75).normalized()
 	var turn := Basis(Quaternion.IDENTITY.slerp(Quaternion(axis, goal), weight))
 	arm.basis = turn * arm.basis
 	var extension := .24 * weight

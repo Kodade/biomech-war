@@ -13,7 +13,8 @@ its carry transform. Omit the old gloves and sleeves. Free the pair together.
 Leave remote characters, hit rays, collision, damage and ammo on existing paths.
 
 The rifle and arms remain identity siblings. The factory checks the six marker
-frames, four rigid part bounds and pivots, seven skin meshes, 38-bone hierarchy
+frames, four rigid part bounds and pivots, seven skin meshes including
+their bind-pose dimensions and vertex skinning channels, 38-bone hierarchy
 and six complete animation clips before returning. All eleven draws use layer
 2 with shadow casting and GI disabled. Use `rests` by rifle child name and
 `bone_rests` by skeleton index. Keep these snapshots unchanged.
@@ -49,14 +50,18 @@ that plane by 5 mm at ADS and the clear aperture centers on the sight line.
 At −0.82 rad roll with the Stage A lift, both sleeves exit below frame.
 The left cuff stays connected and the seated magazine remains visible.
 The hood and fore-end obscure some finger motion from behind. The last
-two views inspect grip and magazine contact from the side at 45°.
+two sheet views inspect grip and magazine contact from the side at 45°.
+The separate `partial.png` checks the sleeve edge at 70% lift.
 Roll and regrip differed by zero pixels.
 
 The runner includes `test_rifle_asset`, `test_resistance_rig` and
-`test_rifle_pair`. Both directions of triangle edge tests found no glove
-crossings against the imported rifle at Grip, Open, StraightTrigger,
-Release, Magazine and regrip, before and after sleeve fitting. Independent
-Blender BVH checks also found no crossings. Minimum glove vertex clearance
+`test_rifle_pair`. A glove-only test missed 519 Ripstop triangle pairs
+crossing the magazine at full roll. Redirecting the elbow left cleared
+the floorplate while preserving the wrist pose. Both directions of triangle
+edge tests now cover all seven surfaces against all four rifle parts at
+0, 25, 50, 70, 75 and 100% lift for Grip, Open, StraightTrigger, Release,
+Magazine and regrip. No crossings remained. Independent Blender BVH checks
+confirmed both endpoints. Minimum glove vertex clearance
 was 0.325 mm at the lip and 0.174 mm at the floorplate proxy.
 
 These are static endpoints. Stage C still needs a clearance arc, moving

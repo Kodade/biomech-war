@@ -15,8 +15,9 @@ func verify() -> void:
 	assert(Pair._scene("res://assets/realism/missing.glb") == null)
 	assert(Pair._assemble(null, arms) == null and Pair._assemble(gun, null) == null)
 	assert(Pair._assemble(arms, gun) == null)
-	for defect in ["axis", "missing", "size", "pivot", "physics", "rig", "clip"]:
-		var arm_fault: bool = defect in ["rig", "clip"]
+	var arm_faults := ["rig", "clip", "box", "unskinned", "tiny"]
+	for defect in ["axis", "missing", "size", "pivot", "physics"] + arm_faults:
+		var arm_fault: bool = defect in arm_faults
 		var model := (arms if arm_fault else gun).instantiate()
 		match defect:
 			"axis": model.get_node("GripLeft").rotation.x = 0
@@ -29,6 +30,21 @@ func verify() -> void:
 				body.owner = model
 			"rig": model.get_node("Resistance/Skeleton3D").set_bone_name(0, "Broken")
 			"clip": model.get_node("AnimationPlayer").remove_animation_library("")
+			"box":
+				var box := BoxMesh.new()
+				box.size = Vector3.ONE * .05
+				model.get_node("Resistance/Skeleton3D/Glove").mesh = box
+			"unskinned", "tiny":
+				var glove := model.get_node("Resistance/Skeleton3D/Glove") as MeshInstance3D
+				var arrays := glove.mesh.surface_get_arrays(0)
+				if defect == "unskinned":
+					arrays[Mesh.ARRAY_BONES] = null
+					arrays[Mesh.ARRAY_WEIGHTS] = null
+				else:
+					arrays[Mesh.ARRAY_VERTEX] = Transform3D.IDENTITY.scaled(Vector3.ONE * .1) * arrays[Mesh.ARRAY_VERTEX]
+				var replacement := ArrayMesh.new()
+				replacement.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+				glove.mesh = replacement
 		var broken := PackedScene.new()
 		assert(broken.pack(model) == OK)
 		model.free()
@@ -57,41 +73,48 @@ func verify() -> void:
 	var solid := TriangleMesh.new()
 	assert(solid.create_from_faces(faces))
 	var rig: Skeleton3D = pair.rig
-	var glove := rig.get_node("Glove") as MeshInstance3D
-	var indices: PackedInt32Array = glove.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
 	var initial := PackedVector3Array()
 	for pose in ["Grip", "Open", "StraightTrigger", "Release", "Magazine", "Grip"]:
-		pair.player.play(pose)
-		pair.player.seek(pair.player.current_animation_length, true)
-		pair.player.pause()
-		pair.transform = Transform3D(Basis(Vector3.BACK,-.82), Vector3(.245,-.122,-.54))
-		var wrist := rig.find_bone("Wrist_L")
-		var planted := rig.get_bone_global_pose(wrist)
-		var raw := SkinProbe.deform(glove, rig)
-		assert(clear_skin(raw, indices, solid, faces), pose)
-		pair.fit_support_sleeve(1)
-		assert(rig.get_bone_global_pose(wrist).is_equal_approx(planted))
-		for side in ["L", "R"]:
-			var end: Vector3 = pair.transform * rig.get_bone_global_pose(rig.find_bone("Upper_"+side)).origin
-			assert(end.y + .06 < end.z * tan(deg_to_rad(39)), pose + side)
-		var vertices := SkinProbe.deform(glove, rig)
-		if initial.is_empty():
-			initial = vertices
-		elif pose == "Grip":
-			for i in vertices.size():
-				assert(vertices[i].distance_to(initial[i]) < .00001)
-		assert(clear_skin(vertices, indices, solid, faces), pose)
-		print(pose, " clear against imported rifle and magazine")
+		for lift in [0.0, .25, .5, .7, .75, 1.0]:
+			# Resample from authored tracks so the previous elbow fit cannot accumulate.
+			pair.player.play(pose)
+			pair.player.seek(pair.player.current_animation_length, true)
+			pair.player.pause()
+			pair.transform = Transform3D(Basis(Vector3.BACK, -.82 * lift),
+					Vector3(.24,-.20,-.44) + Vector3(.005,.078,-.10) * lift)
+			var wrist := rig.find_bone("Wrist_L")
+			var planted := rig.get_bone_global_pose(wrist)
+			pair.fit_support_sleeve(lift)
+			assert(rig.get_bone_global_pose(wrist).is_equal_approx(planted))
+			for side in ["L", "R"]:
+				var end: Vector3 = pair.transform * rig.get_bone_global_pose(rig.find_bone("Upper_"+side)).origin
+				assert(end.y + .06 < end.z * tan(deg_to_rad(39)), pose + side)
+			var skin := skin_faces(rig)
+			assert(clear_skin(skin, solid, faces), "%s lift %s" % [pose, lift])
+			if pose == "Grip" and lift == 1.0:
+				if initial.is_empty():
+					initial = skin
+				else:
+					for i in skin.size():
+						assert(skin[i].distance_to(initial[i]) < .01)
+		print(pose, " clear on all seven surfaces at six roll samples")
 	pair.free()
 	print("PASS detached rifle pair, rejection, sleeve framing and regrip")
 	quit(0)
 
 
-func clear_skin(vertices: PackedVector3Array, indices: PackedInt32Array,
-		solid: TriangleMesh, faces: PackedVector3Array) -> bool:
+# Merge all surfaces into one acceleration structure per sample.
+func skin_faces(rig: Skeleton3D) -> PackedVector3Array:
 	var skin := PackedVector3Array()
-	for index in indices:
-		skin.append(vertices[index] * 1000)
+	for mesh: MeshInstance3D in rig.get_children():
+		var vertices := SkinProbe.deform(mesh, rig)
+		var indices: PackedInt32Array = mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+		for index in indices:
+			skin.append(vertices[index] * 1000)
+	return skin
+
+
+func clear_skin(skin: PackedVector3Array, solid: TriangleMesh, faces: PackedVector3Array) -> bool:
 	var surface := TriangleMesh.new()
 	assert(surface.create_from_faces(skin))
 	return clear_edges(skin, solid) and clear_edges(faces, surface)

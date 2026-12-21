@@ -30,7 +30,8 @@ func run() -> void:
 	var pair = preload("res://scripts/realism/rifle_pair.gd").create()
 	camera.add_child(pair)
 	var hip := camera.fov
-	for label in ["hip", "ads", "roll", "Release", "Magazine", "regrip", "side", "contact"]:
+	for label in ["hip", "ads", "roll", "Release", "Magazine", "regrip", "side", "contact", "partial"]:
+		var lift := .7 if label == "partial" else 1.0
 		camera.fov = 56 if label == "ads" else hip
 		pair.transform = Transform3D(Basis.IDENTITY, Vector3(.24,-.20,-.44))
 		if label == "ads":
@@ -39,8 +40,8 @@ func run() -> void:
 			pair.transform = Transform3D(Basis(Vector3.UP, 1.1), Vector3(0,.04,-.53))
 			camera.fov = 45
 		elif label != "hip":
-			pair.position += Vector3(.005,.078,-.10)
-			pair.rotation.z = -.82
+			pair.position += Vector3(.005,.078,-.10) * lift
+			pair.rotation.z = -.82 * lift
 		var pose := "Grip"
 		if label in ["Magazine", "contact"]:
 			pose = "Magazine"
@@ -49,8 +50,8 @@ func run() -> void:
 		pair.player.play(pose)
 		pair.player.seek(pair.player.current_animation_length, true)
 		pair.player.pause()
-		if label in ["roll", "Release", "Magazine", "regrip"]:
-			pair.fit_support_sleeve(1.0)
+		if label in ["roll", "Release", "Magazine", "regrip", "partial"]:
+			pair.fit_support_sleeve(lift)
 		for frame in 5:
 			await RenderingServer.frame_post_draw
 		var path := OS.get_environment("OUT").path_join(label + ".png")
