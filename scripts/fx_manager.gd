@@ -406,14 +406,6 @@ class ImpactPool extends Node3D:
 	func _ready() -> void:
 		set_process(false)
 
-	# Register both particle pipelines during deployment without firing a shot.
-	# Leave the cursors at zero so the first hits use these idle emitters.
-	func prepare_emitters() -> void:
-		if _metal_emitters.is_empty():
-			_metal_emitters.append(_make_emitter(true))
-		if _dust_emitters.is_empty():
-			_dust_emitters.append(_make_emitter(false))
-
 	func emit_impact(pos: Vector3, dir: Vector3, is_metal: bool, with_light: bool) -> void:
 		if not is_metal and DisplayServer.get_name() != "headless":
 			_mark_surface(pos - dir * 0.016, dir)
@@ -453,10 +445,11 @@ class ImpactPool extends Node3D:
 	func _acquire_emitter(is_metal: bool) -> GPUParticles3D:
 		var list: Array[GPUParticles3D] = _metal_emitters if is_metal else _dust_emitters
 		var idx: int = _next_metal if is_metal else _next_dust
-		if idx == list.size():
+		if list.size() < FxManager.IMPACT_EMITTERS_PER_KIND:
 			# Grow lazily up to the cap so quiet scenes never allocate the full ring.
 			var e := _make_emitter(is_metal)
 			list.append(e)
+			idx = list.size() - 1
 		var emitter: GPUParticles3D = list[idx]
 		var next_idx: int = (idx + 1) % FxManager.IMPACT_EMITTERS_PER_KIND
 		if is_metal:

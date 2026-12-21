@@ -440,8 +440,6 @@ func _install_detonation_effects() -> void:
 	var arena := get_tree().current_scene
 	if arena != null:
 		GrenadeScript.effects_for(arena)
-		if _rifle_assets and DisplayServer.get_name() != "headless":
-			FxManagerScript._get_impact_pool(arena).prepare_emitters()
 
 
 func _aiming() -> bool:

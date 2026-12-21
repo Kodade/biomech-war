@@ -40,12 +40,11 @@ func run() -> void:
 			assert(gun.get_ref() and arms.get_ref())
 
 		var pool := Fx._get_impact_pool(arena)
-		pool.prepare_emitters()
-		pool.prepare_emitters()
-		assert(pool.get_child_count() == 2)
+		assert(pool.get_child_count() == 0)
 		for metal in [true, false]:
+			var before := pool.get_child_count()
 			var first := pool._acquire_emitter(metal)
-			assert(not first.emitting and pool.get_child_count() <= Fx.IMPACT_EMITTERS_PER_KIND + 1)
+			assert(not first.emitting and pool.get_child_count() == before + 1)
 			for i in range(1, Fx.IMPACT_EMITTERS_PER_KIND):
 				assert(pool._acquire_emitter(metal) != first)
 			assert(pool._acquire_emitter(metal) == first)
