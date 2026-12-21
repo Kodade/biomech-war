@@ -1,7 +1,7 @@
 # Stage E · Infiltrator first-person arms (#56)
 
 The local AR-15 now equips either faction under the [existing rollout rules](light.md#activation-contract).
-This supersedes the Infiltrator fallback described in [Stage C](runtime.md).
+See the [runtime activation table](runtime.md#local-activation-in-v070) for the full kit.
 Both body choices share the same grips, placement, 38 bone rests and six
 [authored clips](arms.md). The Resistance GLB stays unchanged.
 

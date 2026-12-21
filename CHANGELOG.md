@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+Choose Human Resistance or Biomech Infiltrator to see your gloves and sleeves across all ten slots and Field Trials. Watch the 1911 slide lock open on the last round, work the M24 bolt or load the M870 one shell at a time. The MP5 and R-6 have distinct sights and reloads. The RPG-7 shows the round seating, and the Phase-40 vents as it heats up.
+
+Quick throws briefly bring your equipment into view. The projectile still launches as soon as the throw is accepted. Shot paths, ammo timing, hitboxes and other players’ views stay the same. Launch with `-- --legacy-presentation` to restore the original presentation for one session. Use v0.7.0 on every machine for multiplayer.
+
+**Playtesting still open**
+
+- Show both presentations to five fresh viewers. At least four of five should describe the reload without a progress indicator and prefer the new sense of weight.
+- Record any discomfort or trouble tracking targets. Check aim and movement with a physical mouse and controller.
+- Play two consecutive matches across households in the same lobby and compare results on every machine.
+
+Automated checks do not establish these playtest results.
+
 ## [0.6.0] - 2026-12-21
 
 Choose Human Resistance and equip the AR-15 to see the new first-person rifle, gloves and reflex sight. Both body choices get the same view. Watch the support hand pull the magazine free, seat its replacement and return to the grip. Footsteps and reload sounds follow the movement.

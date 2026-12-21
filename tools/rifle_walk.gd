@@ -53,8 +53,8 @@ func _run() -> void:
 		quit(1)
 		return
 	player.position = Vector3(-.7, 0.1, 22)
-	var rest_left: Vector3
-	var rest_right: Vector3
+	var rest_left := {}
+	var rest_right := {}
 	var hold: Vector3
 	var pixels := Vector2(root.size) / root.get_visible_rect().size
 	player.hud.visible = not args.has("--clean")
@@ -107,7 +107,7 @@ func _run() -> void:
 			printerr("Unexpected view fill at tick ", tick)
 			quit(1)
 			return
-		if imported != (realism and manager.current_slot == 1) or (
+		if imported != realism or (
 				not imported and (not pose or not pose.hand or not pose.magazine
 				or (manager.current_slot == 1 and study != is_instance_of(pose, study_script)))):
 			printerr("Unexpected weapon at tick ", tick)
@@ -126,20 +126,23 @@ func _run() -> void:
 			var rig: Skeleton3D = pair.rig
 			var wrist := rig.get_bone_global_pose(rig.find_bone("Wrist_L"))
 			var right := rig.get_bone_global_pose(rig.find_bone("Wrist_R")).origin
-			if tick == 0:
-				rest_left = wrist.origin
-				rest_right = right
-			grip = right.distance_to(rest_right)
+			# The MP5 has its own locked grip. Keep the original AR reference on return.
+			var slot: int = manager.current_slot
+			if not rest_left.has(slot):
+				rest_left[slot] = wrist.origin
+				rest_right[slot] = right
+			grip = right.distance_to(rest_right[slot])
 			var elapsed: float = 1.9 - manager._reload_remaining
 			if elapsed <= .21 or elapsed >= 1.78:
-				grip = maxf(grip, wrist.origin.distance_to(rest_left))
+				grip = maxf(grip, wrist.origin.distance_to(rest_left[slot]))
 			elif elapsed >= .47 and elapsed <= 1.55:
 				var local: Vector3 = pair.rifle.get_node("Magazine").transform.affine_inverse() * wrist.origin
 				if tick == 389:
 					hold = local
 				grip = maxf(grip, local.distance_to(hold))
 			palm = camera.unproject_position(rig.to_global(wrist.origin))
-			var magazine: MeshInstance3D = pair.rifle.get_node("Magazine")
+			# The MP5 magazine is segmented beneath a pivot.
+			var magazine: MeshInstance3D = pair.rifle.get_node("Magazine").get_child(12) if slot == 2 else pair.rifle.get_node("Magazine")
 			mag = camera.unproject_position(magazine.to_global(magazine.get_aabb().get_center()))
 		else:
 			palm = camera.unproject_position(pose.hand.get_node("Palm").global_position)

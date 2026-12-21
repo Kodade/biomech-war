@@ -99,7 +99,7 @@ for t in test_assets_and_audio test_soundscape test_character_motion test_combat
   test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_deployment_options test_settings_integration \
   test_round_presets test_round_compatibility test_field_trials test_switchyard_12 test_splicer test_signal_theft \
   test_field_kit_trials test_last_signal test_local_challenge \
-  test_resistance_rig test_infiltrator_arms test_realism_grips test_carbines test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_vault_light test_rifle_runtime; do
+  test_resistance_rig test_infiltrator_arms test_realism_grips test_carbines test_pump test_power_kit test_power_launch test_power_cover test_throwables test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_vault_light test_rifle_runtime; do
   run_godot_test "$t" "$t"
 done
 run_godot_test test_infiltrator_motion test_rifle_motion -- --infiltrator
@@ -111,6 +111,11 @@ run_godot_test test_grips_missing test_realism_grips -- --missing-arms
 run_godot_test test_carbines_legacy test_carbines -- --legacy-presentation
 run_godot_test test_carbines_missing test_carbines -- --missing-arms
 run_godot_test test_carbines_invalid test_carbines -- --invalid-r6
+for script in test_pump test_power_kit test_throwables; do
+  run_godot_test "${script}_legacy" "$script" -- --legacy-presentation
+  run_godot_test "${script}_missing" "$script" -- --missing-arms
+done
+run_godot_test test_power_launch_legacy test_power_launch -- --legacy-presentation
 run_godot_test test_rifle_invalid test_rifle_runtime -- --invalid-rifle --expect-fallback
 run_godot_test test_rifle_legacy test_rifle_runtime -- --legacy-presentation
 run_godot_test test_rifle_study test_rifle_runtime -- --rifle-study --expect-study
@@ -132,6 +137,14 @@ if [ "${RENDERED_TESTS:-0}" = 1 ]; then
       XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
       timeout 40 "$GODOT" --windowed --resolution 640x360 --audio-driver Dummy --fixed-fps 60 \
       -s tests/test_rendered_spread.gd -- ${flag:+"$flag"}
+  done
+  for script in test_power_cover test_throwables; do
+    profile="$LOG_DIR/rendered-$script"
+    mkdir -p "$profile"
+    CHECK_GODOT_ERRORS=1 run_step "Rendered $script" env HOME="$profile" CFFIXED_USER_HOME="$profile" \
+      XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
+      OUT="$profile" timeout 150 "$GODOT" --windowed --resolution 1280x720 --audio-driver Dummy \
+      --fixed-fps 60 -s "tests/$script.gd" -- --realism --clearance
   done
 fi
 

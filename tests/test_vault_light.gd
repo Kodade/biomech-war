@@ -99,6 +99,12 @@ func capture(output: String) -> void:
 							check(frame.get_size() == Vector2i(1280, 720) and frame.save_png(file) == OK, file)
 				paused = false
 			actor.weapon_manager.switch_slot(2)
+			check(actor.realism_active == active, "MP5 activation")
+			check(is_equal_approx(actor._view_fill.light_energy, .68 if active else 2.8), "MP5 fill")
+			# Force a real fallback now that every standard slot supports both rigs.
+			actor.weapon_manager._rifle_assets = null
+			actor.weapon_manager.switch_slot(1)
+			check(not actor.realism_active, "missing assets")
 			check(is_equal_approx(actor._view_fill.light_energy, 2.8), "slot fallback")
 			check(bool(actor._flashlight.light_cull_mask & 2), "flashlight restored")
 		unload_current_scene()

@@ -4,7 +4,24 @@ See [Stage C](stage-c.md) for the integrated moving route and evidence.
 The local AR-15 uses the imported pair by default for both factions.
 See the [launch flags](light.md#activation-contract) for rollback and study mode. Both body choices share the same grip targets.
 [Stage E](infiltrator.md) adds the armored rig and [1911 and M24 grips](grips.md).
-[Stage F](carbines.md) adds the MP5 and trial R-6. Invalid assets use the existing model path.
+[Stage F](carbines.md) adds the MP5 and trial R-6. See also the [M870](pump.md), [RPG-7 and Phase-40](power.md) and [throwables and trial equipment](throwables.md). Invalid assets use the existing model path.
+
+## Local activation in v0.7.0
+
+Both body choices and both factions use the same handling. The [launch flags](light.md#activation-contract) apply to the whole inventory.
+
+| Local selection | Presentation |
+| --- | --- |
+| AR-15 | Imported rifle and faction arms |
+| 1911, M24, MP5, M870, RPG-7, Phase-40 | Local weapon parts on the same arm rig |
+| R-6 | Imported trial receiver and faction arms |
+| Frag, flashbang, smoke, Arc Clamp, Echo | Held equipment or a brief quick-throw overlay |
+| Missing or invalid shared assets, legacy mode | Original procedural models |
+| Rifle study alone | Stage A AR pose and ordinary models for other slots |
+
+Remote props and host inventories never instantiate the local rig. The MP5 keeps the Vault lighting on during the [moving route](route.md). The route tracks its grip separately and checks the original AR wrist positions after the swap back.
+
+## AR motion and sights
 
 WeaponManager owns ammo, the 1.90 s countdown and shot origins. Its child
 ViewmodelRoot compensates for the manager transform and presents the

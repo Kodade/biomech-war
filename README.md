@@ -10,7 +10,7 @@ A gritty, Terminator-inspired biomechanical first-person shooter built in **Godo
 
 [Download the latest release](https://github.com/Kodade/biomech-war/releases/latest) and follow the [installation guide](docs/DESKTOP_APPS.md). Choose the signed DMG on macOS, the ZIP on Windows or the tar.gz on Linux. Players do not need Godot.
 
-[Desktop v0.6.0](CHANGELOG.md) updates the first-person Human Resistance AR-15 and Bio-Vault lighting and scenery. The [installation guide](docs/DESKTOP_APPS.md#restore-the-previous-look) explains how to restore the previous look. Use the same version on every machine. See the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md) for setup and test coverage.
+[Desktop v0.7.0](CHANGELOG.md) adds first-person weapon handling for both factions across the full kit, including Field Trials. The [installation guide](docs/DESKTOP_APPS.md#restore-the-previous-look) explains how to restore the previous look. Use the same version on every machine. See the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md) for setup and test coverage.
 
 ## Run from source
 
