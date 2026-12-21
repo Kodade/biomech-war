@@ -13,6 +13,9 @@ var pending_case: RefCounted
 var front: MeshInstance3D
 var _reload_delay := 0.0
 var _last_fade := -1.0
+var ocular: MeshInstance3D
+var glow: MeshInstance3D
+var _manager: Node3D
 
 
 static func equip(id: String, actor: CharacterBody3D, assets: Pair.Assets, slot: Dictionary):
@@ -43,6 +46,13 @@ func ready() -> void:
 		front.material_override.emission_energy_multiplier = 1
 	else:
 		surfaces = pair.find_children("*", "MeshInstance3D", true, false)
+		glow = pair.rifle.get_node("ScopeReticleGlow")
+		# The local glass is an unnamed quad. Match its shader, not child order.
+		for part in surfaces:
+			var material = part.material_override
+			if material is ShaderMaterial and material.shader == preload("res://assets/realism/optics/ocular.gdshader"):
+				ocular = part
+				break
 	reset()
 	if pistol:
 		preload("res://scripts/realism/grip_palm.gd").fit(pair)
@@ -58,6 +68,7 @@ func reset() -> void:
 
 func equip_pose(manager: Node3D) -> void:
 	# A swap can arrive after present() and inherit the prior gun's position.
+	_manager = manager
 	present(manager, 0, false)
 
 
@@ -65,6 +76,26 @@ func set_aim(_aiming: bool) -> void:
 	raise = 0
 	# clear_scope also runs on death while the independent FX pool keeps ticking.
 	reset()
+	# Pause can stop processing on this frame. Restore both pose and finish.
+	if not pistol and _manager:
+		present(_manager, 0, false)
+
+
+func _fade_scope(ads: bool) -> void:
+	# The glow can shine through transparent glass. Yield it immediately on
+	# ADS and only bring it back behind the glass at the end of lowering.
+	glow.transparency = 1.0 if ads else smoothstep(0, .08, raise)
+	glow.visible = glow.transparency < 1
+	ocular.transparency = smoothstep(0, .16, raise)
+	ocular.visible = ocular.transparency < 1
+	# Finish the handoff while the bell is still at the edge of the mask.
+	var fade := smoothstep(0, .32, raise)
+	if fade != _last_fade:
+		_last_fade = fade
+		pair.visible = fade < 1
+		for part in surfaces:
+			if part != ocular and part != glow:
+				part.transparency = fade
 
 
 func reload_at(seconds: float, empty: bool) -> void:
@@ -113,11 +144,7 @@ func present(manager: Node3D, delta: float, ads: bool) -> void:
 	else:
 		offset += Vector3(-.083, .055, -.05) * (1-blend) + Vector3(0, -.002, 0)*blend
 		actor.hud.set_eye_relief(1-blend if ads else 0)
-		var fade := smoothstep(.55, .78, raise)
-		if _last_fade != fade:
-			_last_fade = fade
-			for part in surfaces:
-				part.transparency = fade
+		_fade_scope(ads)
 	# The manager remains at the original replicated shot source.
 	var reach := .72 if pistol else 1.38
 	var target := clampf((clearance - .08)/reach, .18, 1)

@@ -65,6 +65,8 @@ func inventory(arena: Node3D) -> void:
 		contacts(pair, slot)
 		check_clearance(runtime, slot)
 		aim(actor, manager, slot)
+		if slot == 8:
+			scope_handoff(actor, manager)
 		cycle(manager, slot)
 		reloads(manager, slot)
 		empty_reload(manager, slot)
@@ -142,6 +144,43 @@ func aim(actor, manager, slot: int) -> void:
 	check(not manager.is_scoped() and manager._viewmodel_root.visible, "immediate release")
 	camera.fov = 78
 	manager._process(1)
+
+
+# Sample the real manager and HUD at each refresh rate, including direction
+# changes before either endpoint. The display probe measures the actual pixels.
+func scope_handoff(actor, manager) -> void:
+	var runtime = manager._rifle
+	for hz in [30, 60, 120]:
+		var delta: float = 1.0 / hz
+		var half := roundi(.104 * hz)
+		for count in [half, -half, 1, -1, 1, -1, 3 * half, -3 * half]:
+			var ads: bool = count > 0
+			if ads:
+				Input.action_press("ads")
+			else:
+				Input.action_release("ads")
+			var valid := true
+			for tick in absi(count):
+				manager._process(delta)
+				valid = valid and manager.is_scoped() == ads and actor.hud._scope_root.visible == ads
+				if ads:
+					valid = valid and not runtime.glow.is_visible_in_tree() and not actor.hud._crosshair_root.visible
+				if runtime.raise >= .16:
+					valid = valid and not runtime.ocular.is_visible_in_tree()
+				if runtime.raise >= .32:
+					valid = valid and not runtime.pair.is_visible_in_tree()
+				if runtime.raise == 0:
+					valid = valid and runtime.ocular.is_visible_in_tree() and runtime.glow.is_visible_in_tree()
+					for part in runtime.surfaces:
+						valid = valid and part.transparency == 0
+			check(valid, "M24 handoff %d Hz, %d frames" % [hz, count])
+		Input.action_press("ads")
+		manager._process(.12)
+		Input.action_release("ads")
+		manager.clear_scope()
+		check(runtime.raise == 0 and runtime.ocular.is_visible_in_tree()
+				and runtime.glow.transparency == 0 and not actor.hud._scope_root.visible,
+				"interrupt restores hip before next process pass")
 
 
 func cycle(manager, slot: int) -> void:
