@@ -1056,6 +1056,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 
 
+## Small camera-relative counter-motion for the local rifle study only.
+func rifle_carry() -> Vector3:
+	if is_aiming():
+		return Vector3.ZERO
+	var phase := _sprint_phase - 0.35
+	return Vector3(-0.003 * sin(phase), -0.0035 * cos(2.0 * phase), 0) * _walk_weight * GameConfig.get_camera_shake_scale()
+
+
 func is_aiming() -> bool:
 	return _aim_latched if GameConfig.controls.options.toggle_ads else Input.is_action_pressed("ads")
 

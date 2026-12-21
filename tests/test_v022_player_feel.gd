@@ -195,6 +195,16 @@ func _run() -> void:
 	local.set_process(false)
 	local.set_process_unhandled_input(false)
 	await _wait_physics(3)
+	# The study uses existing camera motion settings without moving the camera.
+	local._walk_weight = 1.0
+	_check(local.rifle_carry() != Vector3.ZERO, "walk produces a carry offset")
+	gc.camera_shake_scale = 0.0
+	_check(local.rifle_carry() == Vector3.ZERO, "zero shake suppresses carry")
+	gc.camera_shake_scale = 1.0
+	Input.action_press("ads")
+	_check(local.rifle_carry() == Vector3.ZERO, "ADS suppresses carry")
+	Input.action_release("ads")
+	local._walk_weight = 0.0
 	var lcap: CapsuleShape3D = (local.get("_collider") as CollisionShape3D).shape as CapsuleShape3D
 	_check(is_equal_approx(lcap.height, 1.8), "local capsule starts at 1.8 m")
 	_check(bool(local.call("_set_local_crouch", true)) and is_equal_approx(lcap.height, 1.2),

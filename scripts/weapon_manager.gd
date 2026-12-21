@@ -7,6 +7,7 @@ const RocketScript := preload("res://scripts/projectile_rocket.gd")
 const GrenadeScript := preload("res://scripts/projectile_grenade.gd")
 const ArcClamp := preload("res://scripts/arc_clamp.gd")
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
+const RiflePose := preload("res://scripts/rifle_pose.gd")
 const WeaponModelsScript := preload("res://scripts/weapon_models.gd")
 
 ## v0.1.5 projectiles are owned by a parallel branch (V015-A). They are loaded at runtime
@@ -466,6 +467,8 @@ func _process(delta: float) -> void:
 		_reload_pose.sample(1.0 - _reload_remaining / float(weapons[current_slot].reload_time))
 
 	position = _base_pos + _recoil_offset
+	if _reload_pose is RiflePose and is_instance_valid(owner_player):
+		_viewmodel_root.position = owner_player.rifle_carry()
 	# Local view delta covers both mouse and controller. Only move the model.
 	if is_instance_valid(camera):
 		var view := camera.global_basis
@@ -884,6 +887,9 @@ func _trigger_muzzle_flash() -> void:
 
 func _get_muzzle_world_position() -> Vector3:
 	if _active_muzzle != null and is_instance_valid(_active_muzzle) and _active_muzzle.is_inside_tree():
+		# Carry is local. Keep replicated tracers and sound at the original source.
+		if _reload_pose is RiflePose:
+			return _active_muzzle.global_position - global_basis * _viewmodel_root.position
 		return _active_muzzle.global_position
 	return global_position
 
@@ -1195,7 +1201,11 @@ func _refresh_viewmodel() -> void:
 	if current_slot == 5 and GameConfig.support_enabled(GameConfig.SupportTrial.ARC):
 		ArcClamp.add_coils(model)
 	_viewmodel_root.add_child(model)
-	_reload_pose = WeaponModelsScript.ReloadPose.new(model)
+	_viewmodel_root.position = Vector3.ZERO
+	if model_id == "ar15" and model.has_node("Gloves/Wrist") and OS.get_cmdline_user_args().has("--rifle-study"):
+		_reload_pose = RiflePose.new(model)
+	else:
+		_reload_pose = WeaponModelsScript.ReloadPose.new(model)
 	_port = model.find_child("CaseExit", true, false) as Node3D
 	# Player creates FPSleeves just after setup. Keep its scope/death visibility
 	# logic intact by toggling only the two legacy arm children.
