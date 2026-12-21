@@ -89,7 +89,7 @@ func verify() -> void:
 	root.add_child(floor_body)
 	# Force the procedural path regardless of the launch flag or future default.
 	var config := root.get_node("GameConfig")
-	config.character_skin = "Biomech Infiltrator"
+	config.character_skin = "Unsupported test skin"
 	var player = load("res://scripts/player.gd").new()
 	root.add_child(player)
 	player.set_physics_process(false)

@@ -164,6 +164,7 @@ var _is_ads: bool = false
 var _scope_root: Control
 var _scope_label: Label
 var _sniper_scoped: bool = false
+var _eye_relief := 0.0
 
 var _toast_timer: float = 0.0
 var _hitmarker_timer: float = 0.0
@@ -929,6 +930,14 @@ func _build_sniper_scope() -> void:
 	_scope_root.add_child(_scope_label)
 
 
+# Preserve the original aperture and reticle from the first scoped tick.
+# Ease the off-axis shadow away as the physical ocular reaches the eye.
+func set_eye_relief(weight: float) -> void:
+	if not is_equal_approx(weight, _eye_relief):
+		_eye_relief = weight
+		_scope_root.queue_redraw()
+
+
 func _draw_sniper_scope() -> void:
 	var view: Vector2 = _scope_root.size
 	if view.x <= 0.0 or view.y <= 0.0:
@@ -947,6 +956,13 @@ func _draw_sniper_scope() -> void:
 	# Lens edge: soft vignette band + thin cyan rim.
 	_scope_root.draw_arc(c, r - 10.0, 0.0, TAU, 160, Color(0.0, 0.0, 0.0, 0.35), 20.0, true)
 	_scope_root.draw_arc(c, r, 0.0, TAU, 160, Color(0.35, 0.9, 1.0, 0.35), 1.5, true)
+
+	if _eye_relief > 0:
+		for i in 8:
+			var width := r * .023 * _eye_relief
+			var center := c + Vector2(.06,-.04) * r * _eye_relief
+			_scope_root.draw_arc(center, r - width*(i+.5), 0, TAU, 128,
+					Color(.01,.02,.035,(8-i)*.08*_eye_relief), maxf(1,width+1), true)
 
 	# Duplex reticle: heavy outer posts, thin precision lines toward the centre.
 	var inner: float = r * 0.42
@@ -982,6 +998,8 @@ func _draw_sniper_scope() -> void:
 ## Called by player.gd when the M24 scope is raised / lowered.
 func set_sniper_scope(is_scoped: bool) -> void:
 	_sniper_scoped = is_scoped
+	if not is_scoped:
+		_eye_relief = 0
 	if _scope_root != null:
 		_scope_root.visible = is_scoped
 		if is_scoped:

@@ -1,9 +1,9 @@
 # Stage D · Bio-Vault light
 
-Bio-Vault lighting is on by default. The rack dressing is map-local. Only the local
-imported Resistance AR-15 trades the two general blue keys and flashlight
+Bio-Vault lighting is on by default. The rack dressing is map-local. Local equipment on either
+imported arm rig trades the two general blue keys and flashlight
 spill for the existing rack spots and cool Vault fixtures. The same camera
-fill drops from 2.8 to 0.68. Switching away restores the original masks and
+fill drops from 2.8 to 0.68. Falling back to a procedural model restores the original masks and
 fill. Other arenas keep their usual lighting. The pair stays shadowless.
 
 The six patch panels, screws and dust use three MultiMeshes. One opaque
@@ -53,5 +53,6 @@ Each mode writes 64 game frames. Compare aisle, warm, door and cool at
 flashlight, with 1 on and 0 off. Inspect the receiver edge against polymer,
 the glove weave, the sight outline and the unobstructed central pickup.
 The test compares shape transforms and local bounds via the two manifests,
-checks restoration on a slot swap and loads Sector 7 to check fallback.
+checks MP5 lighting and verifies restoration when the AR assets are missing.
+Sector 7 keeps its original fill.
 Use the integrated moving route to judge enemy tracking and frame time.

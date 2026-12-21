@@ -4,6 +4,8 @@ const Motion := preload("res://scripts/realism/rifle_motion.gd")
 
 func verify() -> void:
 	quit(1)
+	if OS.get_cmdline_user_args().has("--infiltrator"):
+		root.get_node("GameConfig").character_skin = "Biomech Infiltrator"
 	var pair = Pair.create()
 	root.add_child(pair)
 	var motion := Motion.new(pair)

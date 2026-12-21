@@ -9,7 +9,8 @@ import numpy as np
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
-folder, size = sys.argv[sys.argv.index("--") + 1 :]
+folder, size, *variant = sys.argv[sys.argv.index("--") + 1 :]
+carbine = variant == ["r6"]
 out = Path(folder).resolve()
 out.mkdir(parents=True, exist_ok=True)
 size = int(size)
@@ -113,6 +114,8 @@ for name, pos, angle in [
     ("MagWell", (0, -35, -35), 0),
     ("CaseExit", (31, 16, -10), 0),
 ]:
+    if carbine:
+        continue
     marker = attach(name)
     marker.location = blender(pos)
     marker.rotation_euler.x = radians(angle)
@@ -195,6 +198,8 @@ def screw(side, x, y, z, r=3):
 
 # Upper shell surrounds a recessed carrier. The right wall stops on either
 # side of the ejection window. Lower walls and flared lip leave the well open.
+if carbine:
+    assembly = "UpperReceiver"
 box((-5, 14, 20), (38, 43, 220), paint, 5, segments=4)
 # Stepped left forging, upper spine and pin bosses catch the key light
 # when the player looks along the receiver from behind.
@@ -210,7 +215,11 @@ for y, h in [(0, 14), (30, 12)]:
     box((17, y, 20), (14, h, 220), paint, 2)
 for z, d in [(-66, 48), (76, 108)]:
     box((18, 16, z), (12, 21, d), paint, 1.7)
+if carbine:
+    assembly = "Bolt"
 drum((10, 15, -9), 10, 69, steel)
+if carbine:
+    assembly = "Receiver"
 box((25, 1, -10), (3, 12, 67), steel, 1, -18, "Z")
 drum((25, 6, -10), 1.7, 74)
 profile(
@@ -272,6 +281,8 @@ for i in range(6):
 drum((0, 14, -522.6), 9, 0.5, poly, 2, 24, 0.15)
 
 # Compact collapsed stock with an open brace and a textured heel.
+if carbine:
+    assembly = "Buttstock"
 drum((0, 12, 166), 15, 84)
 for z in (135, 139, 143):
     drum((0, 12, z), 17, 3)
@@ -333,6 +344,8 @@ box(magazine_point(0, 0, 0.45), (31, 11, 67), poly, 2, 0.45 * 180 / pi)
 # Chamfered reflex hood. Build continuous annular sections around the clear
 # aperture so there are no overlapping faces or seams at the corners.
 assembly = "Receiver"
+if carbine:
+    assembly = "Optic"
 box((0, 51, 10), (33, 14, 55), steel, 2)
 box((0, 61, 10), (40, 10, 60), paint, 2)
 # Recessed rubber brightness keys below the aperture. Nothing emissive.
@@ -394,6 +407,15 @@ parts[assembly] = (pane + [blender((0, 82, -10))], [(i, (i + 1) % 8, 8) for i in
 # Project each face in its dominant plane at a fixed density. Orient long faces
 # along U to keep all islands inside their finish band.
 for name, (points, faces, kinds) in parts.items():
+    # The adapter retains the validated AR action, magazine, lens and markers.
+    if carbine and name in ("Lens", "Action", "Magazine"):
+        continue
+    if carbine and name == "Buttstock":
+        for p in points:
+            p.y = -0.124 + (p.y + 0.124) * 0.56
+    if carbine and name == "Optic":
+        for p in points:
+            p.y = -0.010 + (p.y + 0.010) * 2.1
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(points, [], faces)
     mesh.update()
@@ -404,7 +426,7 @@ for name, (points, faces, kinds) in parts.items():
         for i, value in enumerate(coating.data):
             value.color = (1, 1, 1, 0.18 if i == 8 else 1)
         continue
-    mesh.materials.append(finish)
+    mesh.materials.append(bpy.data.materials.new("SharedFinish") if carbine else finish)
     mesh.uv_layers.new()
     tint = mesh.color_attributes.new(name="Cavity", type="BYTE_COLOR", domain="CORNER")
     uv = mesh.uv_layers.active
@@ -430,12 +452,15 @@ for name, (points, faces, kinds) in parts.items():
             uv.data[index].uv = (0.5 + p[u] / 1.2, kind * 0.25 + 0.125 + (p[v] - center[v]) / 1.2)
             origin = p.lerp(center, 0.035) + n * 0.00018
             shade = 1 - 0.13 * sum(tree.ray_cast(origin, d, 0.009)[0] is not None for d in directions)
-            tint.data[index].color = (*[c * shade for c in colors[kind]], 1)
+            color = colors[kind]
+            if carbine and name in ("Optic", "UpperReceiver") and kind == paint:
+                color = (0.62, 0.185, 0.054)
+            tint.data[index].color = (*[c * shade for c in color], 1)
     # Resolve concave end caps before tangent generation.
     obj.modifiers.new("Triangles", "TRIANGULATE")
 
 bpy.ops.export_scene.gltf(
-    filepath=str(out / "ar15.glb"),
+    filepath=str(out / ("r6.glb" if carbine else "ar15.glb")),
     export_format="GLB",
     export_yup=True,
     export_apply=True,

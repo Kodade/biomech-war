@@ -1,4 +1,4 @@
-"""Resistance field jacket and gloves. Author dimensions in weapon-space mm."""
+"""Shared gloves and rig with faction-specific tailoring. Author dimensions in weapon-space mm."""
 
 import os
 from itertools import pairwise
@@ -10,6 +10,8 @@ import numpy as np
 from mathutils import Matrix, Quaternion, kdtree
 from mathutils import Vector as V
 
+infiltrator = os.getenv("INFILTRATOR") == "1"
+variant = "infiltrator" if infiltrator else "resistance"
 out = Path(os.environ["OUT"])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -143,6 +145,13 @@ thread = Surface("Flax")
 steel = Surface("Oxide")
 wear = Surface("Scuff")
 wrists = {}
+if infiltrator:
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from armor import gauntlet
+
+    armor = [Surface(name) for name in ["Seal", "Carapace", "Titanium", "Status"]]
 
 
 def model_arm(side):
@@ -239,6 +248,10 @@ def model_arm(side):
             ]
         )
         shell.loft(rings, rot @ (X if left and i == 4 else Y))
+    if infiltrator:
+        front = (Y + Z - d * (Y + Z).dot(d)).normalized()
+        gauntlet(armor, elbow, wrist, fore, twist, upper, front, grip, radius, hand, left)
+        return
     # Scalloped reinforcement and stitched diagonal seam across the back.
     for i in range(4):
         y = 30 - 20 * i
@@ -322,41 +335,53 @@ def saddle(x, y):
     return to_blender.transposed() @ (p * 1000 + n * 1.1), weights
 
 
-grid = []
-for j in range(22):
-    row = []
-    for i in range(13):
-        t = j / 21
-        y = -17 + 24 * t + (i - 6) * (1.8 + 0.54 * sin(t * 3.14))
-        p, w = saddle(-152 - 39 * t + abs(i - 6) * 0.45, y)
-        row.append(len(pads.verts))
-        pads.verts.append(p)
-        pads.weights.append(w)
-        if i and j:
-            pads.faces.append((grid[-1][i - 1], grid[-1][i], row[i], row[i - 1]))
-        if i in [1, 11] and j % 2:
-            thread.bead(pads.verts[grid[-1][i]] - 0.35 * X, p - 0.35 * X, 0.53, w)
-    grid.append(row)
-for surface in [cloth, pads, trim, thread, steel, wear]:
+def tailoring():
+    grid = []
+    for j in range(22):
+        row = []
+        for i in range(13):
+            t = j / 21
+            y = -17 + 24 * t + (i - 6) * (1.8 + 0.54 * sin(t * 3.14))
+            p, w = saddle(-152 - 39 * t + abs(i - 6) * 0.45, y)
+            row.append(len(pads.verts))
+            pads.verts.append(p)
+            pads.weights.append(w)
+            if i and j:
+                pads.faces.append((grid[-1][i - 1], grid[-1][i], row[i], row[i - 1]))
+            if i in [1, 11] and j % 2:
+                thread.bead(pads.verts[grid[-1][i]] - 0.35 * X, p - 0.35 * X, 0.53, w)
+        grid.append(row)
+    return [cloth, pads, trim, thread, steel, wear]
+
+
+for surface in armor if infiltrator else tailoring():
     surface.finish()
 
 
 # Bake a seamless diagonal twill height field into tangent normals and ORM.
-def bake(size):
+def bake(size, metal=False):
     y, x = np.mgrid[:size, :size].astype("f") * (tau / size)
     h = 0.5 * np.sin(144 * x + 64 * y) * np.cos(128 * y - 48 * x) + 0.24 * np.sin(16 * x + 32 * y)
     grain = np.random.default_rng(53).normal(0, 0.065, h.shape).astype("f")
     h += grain
     shade = 0.91 + 0.085 * h + 0.03 * np.cos(x * 3 + y * 7)
 
+    if metal:
+        # Broken parallel tool marks over mottled, bead-blasted gunmetal.
+        mottling = np.cos(x * 3 - y * 7) * np.sin(x * 9 + y * 2)
+        score = np.maximum(0, np.cos(41 * x + 67 * y + .1 * mottling)) ** 32
+        score *= np.maximum(0, np.sin(x * 7 + y * 3) + 3 * grain)
+        h = grain * .9 - score * .36
+        shade = .8 + .08 * mottling + grain + score * .42
+
     def image(name, r, g, b):
-        img = bpy.data.images.new(name, size, size)
+        img = bpy.data.images.new(("Alloy" if metal else "") + name, size, size)
         if name != "Twill":
             img.colorspace_settings.name = "Non-Color"
         img.pixels.foreach_set(
             np.stack(np.broadcast_arrays(r, g, b, np.ones_like(h)), axis=-1).astype("f").ravel()
         )
-        img.filepath_raw = str(out / (name + ".png"))
+        img.filepath_raw = str(out / (img.name + ".png"))
         img.file_format = "PNG"
         img.save()
         img.pack()
@@ -364,17 +389,24 @@ def bake(size):
 
     dx, dy = [(np.roll(h, 1, k) - np.roll(h, -1, k)) * (size / 4600) for k in [1, 0]]
     length = np.sqrt(1 + dx * dx + dy * dy)
+    rough = .51 + grain + .06 * mottling - score * .16 if metal else .78 - .17 * h + grain
     return (
         image("Twill", shade, shade, shade),
         image("Grain", 0.5 + 0.5 * dx / length, 0.5 + 0.5 * dy / length, 0.5 + 0.5 / length),
-        image("Weave", 0.96 + 0.09 * h, 0.78 - 0.17 * h + grain, 0),
+        image("Weave", 0.96 + 0.09 * h, rough, .64 if metal else 0),
     )
 
 
-images = bake(int(os.getenv("SIZE", "1024")))
+fabric = bake(int(os.getenv("SIZE", "1024")))
+if infiltrator:
+    alloy = bake(512, metal=True)
 settings = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
 settings.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
-for obj, hex_color in zip(parts, ["292c2d", "555849", "464949", "222526", "998568", "494744", "bcad91"]):
+if infiltrator:
+    palette = ["252830", "181b20", "535d69", "979997", "f53820"]
+else:
+    palette = ["292c2d", "555849", "464949", "222526", "998568", "494744", "bcad91"]
+for obj, hex_color in zip(parts, palette):
     mat = bpy.data.materials.new(obj.name)
     mat.use_nodes = True
     mat.use_backface_culling = True
@@ -383,10 +415,20 @@ for obj, hex_color in zip(parts, ["292c2d", "555849", "464949", "222526", "99856
     inputs = nodes["Principled BSDF"].inputs
     rgb = [pow(c / 255, 2.2) for c in bytes.fromhex(hex_color)]
     inputs["Base Color"].default_value = (*rgb, 1)
+    if obj.name == "Status":
+        inputs["Emission Color"].default_value = (*rgb, 1)
+        inputs["Emission Strength"].default_value = .72
+        continue
+    if obj.name == "Titanium":
+        inputs["Metallic"].default_value = .88
+        inputs["Roughness"].default_value = .29
+        continue
     if obj.name in ("Oxide", "Scuff"):
         inputs["Metallic"].default_value = 0.79
         inputs["Roughness"].default_value = 0.43 if obj.name == "Oxide" else 0.25
         continue
+
+    images = alloy if obj.name == "Carapace" else fabric
 
     def tex(index, nodes=nodes):
         node = nodes.new("ShaderNodeTexImage")
@@ -482,9 +524,9 @@ for clip in ["Grip", "Open", "Release", "StraightTrigger", "Magazine", "Twist"]:
             p.keyframe_insert(data_path="location", frame=frame)
     rig.animation_data.action = None
 scene.frame_set(1)
-bpy.ops.wm.save_as_mainfile(filepath=str(out / "resistance.blend"))
+bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{variant}.blend"))
 bpy.ops.export_scene.gltf(
-    filepath=str(out / "resistance.glb"),
+    filepath=str(out / f"{variant}.glb"),
     export_format="GLB",
     export_yup=True,
     export_skins=True,

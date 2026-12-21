@@ -35,12 +35,18 @@ const DEFAULT_MUZZLE_OFFSETS: Dictionary = {
 ## Supported IDs: "ar15", "mp5", "pistol_1911", "rpg7", "frag", "flashbang",
 ## "shotgun_m870", "sniper_m24", "plasma_rifle", "smoke".
 static func build_weapon_model(weapon_id: String) -> Node3D:
-	var glb_path: String = "%s%s.glb" % [OVERRIDE_DIR, weapon_id]
-	if ResourceLoader.exists(glb_path):
-		var loaded: Node3D = _load_glb_override(glb_path, weapon_id)
-		if loaded != null:
-			return loaded
+	var custom := load_override(weapon_id)
+	return custom if custom else build_procedural(weapon_id)
 
+
+static func load_override(weapon_id: String, local_view := false) -> Node3D:
+	var path := OVERRIDE_DIR + weapon_id + ".glb"
+	if not ResourceLoader.exists(path):
+		return null
+	return _load_glb_override(path, weapon_id, local_view)
+
+
+static func build_procedural(weapon_id: String) -> Node3D:
 	match weapon_id:
 		"echo":
 			var disc := preload("res://scripts/echo_puck.gd").model(0.65)
@@ -77,23 +83,16 @@ static func build_weapon_model(weapon_id: String) -> Node3D:
 
 ## Loads and instantiates a custom `.glb` weapon override if present.
 ## Ensures a "Muzzle" Marker3D exists for firearms so tracers & flashes still work.
-static func _load_glb_override(glb_path: String, weapon_id: String) -> Node3D:
-	var scene_res := ResourceLoader.load(glb_path)
-	if not (scene_res is PackedScene):
-		push_warning("WeaponModels: Override '%s' is not a PackedScene." % glb_path)
+static func _load_glb_override(glb_path: String, weapon_id: String, local_view := false) -> Node3D:
+	var scene := ResourceLoader.load(glb_path) as PackedScene
+	if not scene or not scene.can_instantiate():
 		return null
-
-	var instance := (scene_res as PackedScene).instantiate()
-	var root: Node3D
-	if instance is Node3D:
-		root = instance as Node3D
-	else:
-		root = Node3D.new()
-		root.add_child(instance)
+	var root := scene.instantiate()
+	if not root is Node3D or not _prepare_visual(root, local_view):
+		if root:
+			root.free()
+		return null
 	root.name = "WeaponModel_%s" % weapon_id
-
-	# Disable shadow casting on first-person viewmodel meshes to avoid floating shadows.
-	_disable_shadows_recursive(root)
 
 	# Guarantee a "Muzzle" Marker3D on firearms if the imported GLB does not define one.
 	if DEFAULT_MUZZLE_OFFSETS.has(weapon_id) and root.find_child("Muzzle", true, false) == null:
@@ -102,11 +101,27 @@ static func _load_glb_override(glb_path: String, weapon_id: String) -> Node3D:
 	return root
 
 
-static func _disable_shadows_recursive(node: Node) -> void:
-	if node is GeometryInstance3D:
-		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for child in node.get_children():
-		_disable_shadows_recursive(child)
+# Validate the entire detached scene, including the root and siblings after a valid mesh.
+static func _prepare_visual(root: Node3D, local_view: bool) -> bool:
+	var has_geometry := false
+	var pending: Array[Node] = [root]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		if node is CollisionObject3D or node is CollisionShape3D or node is CollisionPolygon3D:
+			return false
+		if node is Node3D and not node.transform.is_finite():
+			return false
+		if node is GeometryInstance3D:
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if local_view:
+				node.layers = PBR.VIEWMODEL_LAYER
+		if node is MeshInstance3D and node.mesh and node.mesh.get_surface_count() > 0:
+			var bounds: AABB = node.mesh.get_aabb()
+			if not bounds.is_finite():
+				return false
+			has_geometry = has_geometry or bounds.has_surface()
+		pending.append_array(node.get_children())
+	return has_geometry
 
 
 # ------------------------------------------------------------------------------
@@ -192,7 +207,7 @@ static func _build_ar15() -> Node3D:
 ## [2] MP5: Compact close-quarters SMG with ribbed foregrip, curved banana mag,
 ## shrouded suppressor barrel, collapsible twin-rail stock, and tritium sights.
 ## Sight center: (0.0, 0.058, -0.224)
-static func _build_mp5() -> Node3D:
+static func _build_mp5(local := false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "WeaponModel_mp5"
 
@@ -242,10 +257,43 @@ static func _build_mp5() -> Node3D:
 
 	for i in 6:
 		_ring(root, Vector3(0, 0.012, -0.278 - i * 0.023), 0.019, 0.0013, steel)
-	_add_box(root, Vector3(0.034, 0.01, 0.014), Vector3(-0.021, 0.034, -0.14), steel, Vector3(0, -18, 0))
+	var handle := _pivot(root, "Action") if local else root
+	_add_box(handle, Vector3(0.034, 0.01, 0.014), Vector3(-0.021, 0.034, -0.14), steel, Vector3(0, -18, 0))
 	_add_box(root, Vector3(0.007, 0.016, 0.046), Vector3(0.021, 0.016, -0.02), polymer)
 	_case_exit(root, Vector3(0.026, 0.016, -0.02))
-	_gloves(root, "PistolGrip", Vector3(0, 0.002, -0.166))
+	if local:
+		# Collapse the rails for eye relief and leave the rear notch clear.
+		for side in ["StockRailLeft", "StockRailRight"]:
+			var rail: MeshInstance3D = root.get_node(side)
+			rail.position.z -= .044
+			rail.scale.z = .45
+		root.get_node("Buttplate").position.z -= .088
+		root.get_node("Buttplate").position.y = -.026
+		for i in 9:
+			_add_box(root, Vector3(.039, .003, .003), Vector3(0, -.057+i*.008, .187), polymer)
+		# The handle stays forward during automatic fire. The recessed bolt cycles independently.
+		var bolt := _pivot(root, "Bolt")
+		_add_box(bolt, Vector3(.003, .012, .042), Vector3(.025, .016, -.02), steel)
+		_add_box(handle, Vector3(.019, .015, .021), Vector3(-.037, .034, -.137), polymer, Vector3.ZERO, "Latch")
+		for i in 4:
+			_add_box(handle, Vector3(.002, .010, .018), Vector3(-.044+i*.004, .039, -.137), steel)
+		_add_box(root, Vector3(.034, .024, .049), Vector3(0, -.034, -.058), gunmetal)
+		_add_box(root, Vector3(.038, .005, .052), Vector3(0, -.042, -.058), steel, Vector3.ZERO, "MagWellLip")
+		_add_box(root, Vector3(.006, .018, .008), Vector3(0, -.035, .025), steel, Vector3(-20, 0, 0))
+		for side in [-1, 1]:
+			_add_box(root, Vector3(.004, .009, .16), Vector3(.022*side, .003, .013), steel)
+			for z in [-.074, .081]:
+				_add_cylinder(root, .004, .004, .006, Vector3(.023*side, -.014, z), steel, Vector3(0, 0, 90))
+		for dot in root.get_children():
+			if dot is MeshInstance3D and dot.material_override == tritium:
+				if dot.name == "FrontTritiumDot":
+					dot.position.y = .058
+				else:
+					dot.scale = Vector3.ONE * .58
+		_pivot(root, "Sight").position = Vector3(0, .058, -.224)
+		_pivot(root, "MagWell").position = Vector3(0, -.046, -.058)
+	else:
+		_gloves(root, "PistolGrip", Vector3(0, 0.002, -0.166))
 	_add_muzzle(root, DEFAULT_MUZZLE_OFFSETS["mp5"])
 	return root
 
@@ -253,7 +301,7 @@ static func _build_mp5() -> Node3D:
 ## [3] 1911 .45: Iconic heavy sidearm with brushed-steel slide, dark frame,
 ## angled walnut/polymer grip panels, and glowing 3-dot tritium iron sights.
 ## Sight center: (0.0, 0.052, -0.118)
-static func _build_pistol_1911() -> Node3D:
+static func _build_pistol_1911(local := false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "WeaponModel_pistol_1911"
 
@@ -269,13 +317,23 @@ static func _build_pistol_1911() -> Node3D:
 	_add_box(action, Vector3(0.010, 0.012, 0.038), Vector3(0.013, 0.030, -0.015), dark_frame, Vector3.ZERO, "EjectionPort")
 
 	# Barrel tip & dark lower frame
-	_add_cylinder(root, 0.0085, 0.0085, 0.024, Vector3(0.0, 0.024, -0.138), dark_frame, Vector3(-90.0, 0.0, 0.0), 14, "BarrelTip")
+	# Keep the muzzle face fixed. The local slide exposes 38 mm more barrel
+	# at lock, so carry the tube back into the receiver at full travel.
+	var length := .095 if local else .024
+	_add_cylinder(root, .0085, .0085, length, Vector3(0, .024, -.150 + length * .5),
+			dark_frame, Vector3(-90, 0, 0), 14, "BarrelTip")
 	_add_box(root, Vector3(0.030, 0.024, 0.185), Vector3(0.0, -0.004, -0.010), dark_frame, Vector3.ZERO, "Frame")
 
 	# Trigger guard, trigger, and rear hammer
-	_add_box(root, Vector3(0.016, 0.005, 0.044), Vector3(0.0, -0.036, 0.008), dark_frame)
-	_add_box(root, Vector3(0.016, 0.022, 0.005), Vector3(0.0, -0.024, -0.012), dark_frame)
-	_add_box(root, Vector3(0.006, 0.016, 0.008), Vector3(0.0, -0.022, 0.012), brushed_steel, Vector3(10.0, 0.0, 0.0), "Trigger")
+	if local:
+		# Leave room between the frame and guard for the gloved fingertip.
+		_add_box(root, Vector3(.015, .004, .063), Vector3(0, -.042, .001), dark_frame, Vector3.ZERO, "TriggerGuard")
+		_add_box(root, Vector3(.015, .029, .005), Vector3(0, -.028, -.028), dark_frame, Vector3.ZERO, "GuardFront")
+		_add_box(root, Vector3(.009, .022, .008), Vector3(0, -.026, .011), brushed_steel, Vector3.ZERO, "Trigger")
+	else:
+		_add_box(root, Vector3(0.016, 0.005, 0.044), Vector3(0.0, -0.036, 0.008), dark_frame)
+		_add_box(root, Vector3(0.016, 0.022, 0.005), Vector3(0.0, -0.024, -0.012), dark_frame)
+		_add_box(root, Vector3(0.006, 0.016, 0.008), Vector3(0.0, -0.022, 0.012), brushed_steel, Vector3(10.0, 0.0, 0.0), "Trigger")
 	_add_box(root, Vector3(0.008, 0.016, 0.016), Vector3(0.0, 0.022, 0.088), brushed_steel, Vector3(25.0, 0.0, 0.0), "Hammer")
 
 	# Angled grip & dark walnut/polymer side panels
@@ -283,22 +341,44 @@ static func _build_pistol_1911() -> Node3D:
 	_add_box(root, Vector3(0.006, 0.086, 0.038), Vector3(-0.015, -0.062, 0.056), grip_wood, Vector3(-18.0, 0.0, 0.0), "GripPanelLeft")
 	_add_box(root, Vector3(0.006, 0.086, 0.038), Vector3(0.015, -0.062, 0.056), grip_wood, Vector3(-18.0, 0.0, 0.0), "GripPanelRight")
 
-	# Glowing 3-dot tritium iron sights
-	_sight_wear(root, Vector3(-0.008, 0.0546, 0.0745), 0.006)
-	_add_box(root, Vector3(0.007, 0.010, 0.010), Vector3(-0.008, 0.050, 0.070), dark_frame)
-	_add_box(root, Vector3(0.007, 0.010, 0.010), Vector3(0.008, 0.050, 0.070), dark_frame)
-	_add_sphere(root, 0.0020, Vector3(-0.008, 0.052, 0.076), tritium)
-	_add_sphere(root, 0.0020, Vector3(0.008, 0.052, 0.076), tritium)
-	_add_box(root, Vector3(0.004, 0.011, 0.010), Vector3(0.0, 0.050, -0.122), dark_frame)
-	_add_sphere(root, 0.0022, Vector3(0.0, 0.052, -0.118), tritium, Vector3.ONE, "FrontTritiumDot")
+	if local:
+		# Recessed firing pin plate and hammer spur on the rear face.
+		_add_box(action, Vector3(.019,.022,.003), Vector3(0,.032,.083), dark_frame)
+		_add_cylinder(action,.004,.004,.003,Vector3(0,.034,.085),brushed_steel,Vector3(90,0,0))
+		var hammer := root.get_node("Hammer") as Node3D
+		hammer.position = Vector3(0, .008, .093)
+		hammer.rotation_degrees.x = 55
+		_add_box(hammer, Vector3(.014,.005,.012), Vector3(0,.009,0), dark_frame)
+		# All three blades ride the slide. The rear gap leaves daylight at full stroke.
+		for side in [-1, 1]:
+			_add_box(action, Vector3(.009,.012,.012), Vector3(.008*side,.051,.07), dark_frame)
+			_add_sphere(action, .001, Vector3(.008*side,.053,.076), tritium)
+		_add_box(action, Vector3(.005,.012,.009), Vector3(0,.051,-.122), dark_frame)
+		_add_sphere(action, .0016, Vector3(0,.054,-.117), tritium, Vector3.ONE, "FrontTritiumDot")
+		_pivot(action, "Sight").position = Vector3(0,.054,-.117)
+		_case_exit(action, Vector3(.02,.03,-.015))
+		_pivot(root, "MagWell").position = Vector3(0,-.112,.072)
+		var mag := _pivot(root, "Magazine")
+		_add_box(mag, Vector3(.016,.092,.029), Vector3(0,-.07,.059), brushed_steel, Vector3(-18,0,0))
+		_add_box(mag, Vector3(.031,.008,.044), Vector3(0,-.115,.073), dark_frame, Vector3(-18,0,0))
+	else:
+		# Glowing 3-dot tritium iron sights
+		_sight_wear(root, Vector3(-0.008, 0.0546, 0.0745), 0.006)
+		_add_box(root, Vector3(0.007, 0.010, 0.010), Vector3(-0.008, 0.050, 0.070), dark_frame)
+		_add_box(root, Vector3(0.007, 0.010, 0.010), Vector3(0.008, 0.050, 0.070), dark_frame)
+		_add_sphere(root, 0.0020, Vector3(-0.008, 0.052, 0.076), tritium)
+		_add_sphere(root, 0.0020, Vector3(0.008, 0.052, 0.076), tritium)
+		_add_box(root, Vector3(0.004, 0.011, 0.010), Vector3(0.0, 0.050, -0.122), dark_frame)
+		_add_sphere(root, 0.0022, Vector3(0.0, 0.052, -0.118), tritium, Vector3.ONE, "FrontTritiumDot")
 
 	for side in [-1, 1]:
 		for i in 9:
-			_add_box(root, Vector3(0.002, 0.024, 0.002), Vector3(side * 0.016, 0.022, 0.04 + i * 0.004), dark_frame, Vector3(-17, 0, 0))
+			_add_box(action if local else root, Vector3(0.002, 0.024, 0.002), Vector3(side * 0.016, 0.022, 0.04 + i * 0.004), dark_frame, Vector3(-17, 0, 0))
 		for y in [-0.092, -0.032]:
 			_add_cylinder(root, 0.004, 0.004, 0.003, Vector3(side * 0.018, y, 0.056 - (y + 0.062) * 0.32), brushed_steel, Vector3(0, 0, 90), 8)
-	_case_exit(root, Vector3(0.02, 0.03, -0.015))
-	_gloves(root, "GripFrame")
+	if not local:
+		_case_exit(root, Vector3(0.02, 0.03, -0.015))
+		_gloves(root, "GripFrame")
 	_add_muzzle(root, DEFAULT_MUZZLE_OFFSETS["pistol_1911"])
 	return root
 
@@ -506,7 +586,7 @@ static func _build_shotgun_m870() -> Node3D:
 ## [8] M24 Precision Sniper Rifle: Long fluted barrel + muzzle brake, matte tactical
 ## stock, bolt handle, top rail, and large sniper scope with cyan objective lens glint.
 ## Sight center (scope axis): (0.0, 0.088, -0.04)
-static func _build_sniper_m24() -> Node3D:
+static func _build_sniper_m24(local := false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "WeaponModel_sniper_m24"
 
@@ -570,11 +650,44 @@ static func _build_sniper_m24() -> Node3D:
 		_ring(root, Vector3(0, 0.088, z), 0.019, 0.003, gunmetal)
 	for i in 5:
 		_ring(root, Vector3(0, 0.088, 0.134 + i * 0.006), 0.024, 0.0018, gunmetal)
-	var lens := _make_mat(Color("124058"), 0.58, 0.1)
-	_add_sphere(root, 0.021, Vector3(0, 0.088, 0.158), lens, Vector3(1, 1, 0.18))
-	_add_sphere(root, 0.006, Vector3(-0.009, 0.098, 0.161), cyan_lens, Vector3(1, 0.44, 0.12))
+	if local:
+		# Slim the local grip and relieve the underside for the thumb web.
+		root.get_node("StockGrip").mesh = _beveled_box(Vector3(.030,.088,.045))
+		var stock := root.get_node("Buttstock") as MeshInstance3D
+		stock.mesh = _beveled_box(Vector3(.04,.05,.22))
+		stock.position.y = .0015
+		var finish := matte_stock.duplicate() as StandardMaterial3D
+		finish.normal_scale = .22
+		finish.uv1_scale = Vector3.ONE * 14
+		stock.material_override = finish
+		root.get_node("Buttpad").material_override = finish
+		_pivot(root, "Sight").position = Vector3(0,.088,.163)
+		_pivot(root, "MagWell").position = Vector3(0,-.032,-.03)
+		root.get_node("InternalMag").reparent(_pivot(root, "Magazine"), false)
+		var coat := ShaderMaterial.new()
+		coat.shader = preload("res://assets/realism/optics/ocular.gdshader")
+		var glass := MeshInstance3D.new()
+		glass.mesh = QuadMesh.new()
+		glass.mesh.size = Vector2(.043,.043)
+		glass.position = Vector3(0,.088,.16)
+		glass.material_override = coat
+		glass.layers = 2
+		glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(glass)
+		_ring(root, Vector3(0,.088,.161), .0235, .0035, matte_stock)
+		_ring(root, Vector3(0,.088,.164), .0215, .0008, chrome)
+		for i in 24:
+			var angle := TAU * i / 24
+			var radial := Vector3.UP.rotated(Vector3.BACK, angle)
+			_add_box(root, Vector3(.0015,.001,.014), Vector3(0,.088,.145) + radial*.025,
+					gunmetal, Vector3(0,0,rad_to_deg(angle)))
+	else:
+		var lens := _make_mat(Color("124058"), 0.58, 0.1)
+		_add_sphere(root, 0.021, Vector3(0, 0.088, 0.158), lens, Vector3(1, 1, 0.18))
+		_add_sphere(root, 0.006, Vector3(-0.009, 0.098, 0.161), cyan_lens, Vector3(1, 0.44, 0.12))
 	_case_exit(root, Vector3(0.025, 0.024, 0.005))
-	_gloves(root, "StockGrip", Vector3(0, -0.008, -0.216))
+	if not local:
+		_gloves(root, "StockGrip", Vector3(0, -0.008, -0.216))
 	var muzzle_offset: Vector3 = DEFAULT_MUZZLE_OFFSETS["sniper_m24"]
 	_add_muzzle(root, muzzle_offset)
 	return root

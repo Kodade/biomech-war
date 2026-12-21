@@ -19,7 +19,7 @@ If the operating system blocks a download or reports an invalid signature, stop.
 
 ## Restore the previous look
 
-Desktop v0.6.0 enables the new first-person Human Resistance AR-15 and Bio-Vault visuals by default. Quit the game and run the command for your platform to restore the previous presentation for one session. On Windows and Linux, start in the extracted game folder.
+Desktop v0.7.0 enables first-person arms for both factions across the full kit and Bio-Vault lighting by default. Quit the game and run the command for your platform to restore the previous presentation for one session. On Windows and Linux, start in the extracted game folder.
 
 - **macOS (Terminal)** — `open -a "BioMech War" --args -- --legacy-presentation`
 - **Windows (PowerShell)** — `.\BioMechWar.exe -- --legacy-presentation`

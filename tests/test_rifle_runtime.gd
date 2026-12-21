@@ -17,17 +17,18 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	# Shadow the imported scene in this process only, leaving the checkout intact.
 	var invalid := PackedScene.new()
-	if args.has("--invalid-rifle"):
+	if args.has("--invalid-rifle") or args.has("--invalid-arms"):
 		var empty := Node3D.new()
 		check(invalid.pack(empty) == OK, "pack invalid fixture")
 		empty.free()
-		invalid.take_over_path(preload("res://scripts/realism/rifle_pair.gd").RIFLE)
+		var pair := preload("res://scripts/realism/rifle_pair.gd")
+		invalid.take_over_path(pair.INFILTRATOR if args.has("--invalid-arms") else pair.RIFLE)
 	var arena := Node3D.new()
 	root.add_child(arena)
 	current_scene = arena
 	var config = root.get_node("GameConfig")
 	config.starting_primary = "AR-15"
-	config.character_skin = "Human Resistance"
+	config.character_skin = "Biomech Infiltrator" if args.has("--infiltrator") else "Human Resistance"
 	config.controls.options.toggle_ads = false
 	var actor = load("res://scenes/player.tscn").instantiate()
 	arena.add_child(actor)
@@ -41,6 +42,9 @@ func run() -> void:
 	if args.has("--invalid-rifle"):
 		check(manager._rifle_assets != null and manager._rifle_assets.gun == invalid
 				and manager._rifle_assets.sleeves != null, "invalid fixture reached the rifle factory")
+	elif args.has("--invalid-arms"):
+		check(manager._rifle_assets != null and manager._rifle_assets.sleeves == invalid
+				and manager._rifle_assets.gun != null, "invalid fixture reached the arm factory")
 	elif args.has("--expect-fallback"):
 		check(manager._rifle_assets != null and (manager._rifle_assets.gun == null
 				or manager._rifle_assets.sleeves == null), "missing scene reached the rifle factory")
@@ -63,20 +67,27 @@ func run() -> void:
 		await check_doorway(actor, manager)
 		check_reload(actor, manager)
 		manager.switch_slot(2)
-		check(not actor.realism_active and manager._viewmodel_root.transform == Transform3D.IDENTITY, "ordinary slot")
+		check(actor.realism_active and manager._rifle.pair.rifle.has_node("Foregrip"), "MP5")
 		config.character_skin = "Biomech Infiltrator"
 		manager.switch_slot(1)
-		check(not manager._rifle and manager._reload_pose != null, "Infiltrator fallback")
+		check(manager._rifle and manager._rifle.pair.rig.has_node("Carapace"), "Infiltrator Man")
+		check(manager._rifle_assets.skin == config.character_skin
+				and manager._rifle_assets.sleeves.resource_path == manager._rifle.pair.INFILTRATOR,
+				"inventory retains swapped armor")
+		manager.switch_slot(2)
+		config.character_gender = "Woman"
+		manager.switch_slot(1)
+		check(manager._rifle and manager._rifle.pair.rig.has_node("Carapace"), "Infiltrator Woman")
 		manager.switch_slot(2)
 		config.character_skin = "Human Resistance"
 		manager.weapons[1].model_id = "r6"
 		manager.switch_slot(1)
-		check(not manager._rifle and manager._reload_pose != null, "R6 fallback")
+		check(manager._rifle and manager._rifle.pair.rifle.has_node("Optic"), "R6")
 		manager.switch_slot(2)
 		manager.weapons[1].model_id = "ar15"
 		config.character_gender = "Woman"
 		manager.switch_slot(1)
-		check(actor.realism_active, "both Resistance body choices")
+		check(actor.realism_active and manager._rifle.pair.rig.has_node("Ripstop"), "Resistance Woman")
 		begin(manager, 0)
 		manager._process(.83)
 		actor._die("test")

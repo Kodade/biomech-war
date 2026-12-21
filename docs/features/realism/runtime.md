@@ -1,9 +1,27 @@
 # Stage C local AR runtime
 
 See [Stage C](stage-c.md) for the integrated moving route and evidence.
-The local Human Resistance AR-15 uses the imported pair by default.
-See the [launch flags](light.md#activation-contract) for rollback and study mode. Both Resistance body choices use the same
-pair. An invalid pair, Infiltrator or R-6 follows the existing model path.
+The local AR-15 uses the imported pair by default for both factions.
+See the [launch flags](light.md#activation-contract) for rollback and study mode. Both body choices share the same grip targets.
+[Stage E](infiltrator.md) adds the armored rig and [1911 and M24 grips](grips.md).
+[Stage F](carbines.md) adds the MP5 and trial R-6. See also the [M870](pump.md), [RPG-7 and Phase-40](power.md) and [throwables and trial equipment](throwables.md). Invalid assets use the existing model path.
+
+## Local activation in v0.7.0
+
+Both body choices and both factions use the same handling. The [launch flags](light.md#activation-contract) apply to the whole inventory.
+
+| Local selection | Presentation |
+| --- | --- |
+| AR-15 | Imported rifle and faction arms |
+| 1911, M24, MP5, M870, RPG-7, Phase-40 | Local weapon parts on the same arm rig |
+| R-6 | Imported trial receiver and faction arms |
+| Frag, flashbang, smoke, Arc Clamp, Echo | Held equipment or a brief quick-throw overlay |
+| Missing or invalid shared assets, legacy mode | Original procedural models |
+| Rifle study alone | Stage A AR pose and ordinary models for other slots |
+
+Remote props and host inventories never instantiate the local rig. The MP5 keeps the Vault lighting on during the [moving route](route.md). The route tracks its grip separately and checks the original AR wrist positions after the swap back.
+
+## AR motion and sights
 
 WeaponManager owns ammo, the 1.90 s countdown and shot origins. Its child
 ViewmodelRoot compensates for the manager transform and presents the
@@ -48,3 +66,23 @@ pixels. Headless checks also cover the 0.4 m physical wall, near/mid/far
 rays, turn lag at zero and full shake, all reticle colors and both weights,
 hit feedback, interrupted swaps, death and quick frag. See the [route matrix](route.md)
 for aspect ratios. Physical input remains a manual check.
+
+## Drop-in weapon models
+
+On every equip, a valid [weapon override](../../../assets/models/weapons/README.md)
+takes priority over the local kit in both presentation modes. An override uses
+its own Muzzle or the existing firearm offset. Legacy sleeves fill in unless
+the model includes Gloves. Quick throws of custom equipment keep the active
+model on screen and use the original instant throw.
+
+The local and remote factories check the detached scene before attaching it.
+A 3D root needs mesh geometry with finite bounds and no collision bodies,
+areas or shapes. Rejected or missing models leave the normal kit selection
+intact, including procedural fallback. Only local overrides force layer 2.
+
+Run both checks in a clean imported copy. Fixtures live in memory only.
+
+```sh
+"$GODOT" --headless -s tests/test_weapon_overrides.gd
+"$GODOT" --headless -s tests/test_weapon_overrides.gd -- --legacy-presentation
+```
