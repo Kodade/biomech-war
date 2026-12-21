@@ -84,6 +84,15 @@ func _run():
 		camera.position = puff.position + Vector3.BACK * (puff.scale.z + cm * 0.01)
 		var contrast: float = await _contrast()
 		_check(contrast < 0.6, "puff entry %d cm contrast %.3f" % [cm, contrast])
+	# Follow the same puff out. A clipped back face restores full target
+	# contrast in one step instead of clearing gradually before the near plane.
+	var previous := 0.0
+	for cm in range(60, -11, -2):
+		camera.position = puff.position + Vector3.FORWARD * (puff.scale.z - cm * 0.01)
+		var contrast: float = await _contrast()
+		_check(cm == 60 or absf(contrast - previous) < .15, "puff exit %d cm contrast %.3f" % [cm, contrast])
+		previous = contrast
+	_check(previous > .90, "clear after puff exit")
 	cloud.deactivate()
 	_check(not hud._smoke_hides_enemy(camera, target), "HUD recovers")
 	_check(not bot._is_sight_blocked_by_smoke(camera.position, target.position), "bot sight recovers")

@@ -10,6 +10,10 @@ void vertex() {
 	// Puffs and haze particles both use uniformly scaled, centered spheres.
 	center = MODELVIEW_MATRIX[3].xyz;
 	radius = length((MODELVIEW_MATRIX * vec4(VERTEX, 0.0)).xyz);
+	// Only enlarge the raster mesh. Keep the analytic sphere unchanged.
+	// The extra margin keeps its exit face beyond the camera near plane
+	// until the last visible smoke has faded, even between coarse vertices.
+	VERTEX *= 1.09 + 0.16 / max(radius, 0.001);
 }
 
 void fragment() {
@@ -33,6 +37,8 @@ void fragment() {
 	// Ramp up to full density over the first metre of view depth.
 	float density = smoothstep(0.15, 1.1, opaque_distance);
 	density = max(density, smoothstep(0.0, 0.05, entry));
-	ALPHA = tint.a * density * smoothstep(0.0, 0.04, visible);
-	ALBEDO = tint.rgb * (0.75 + 0.4 * half_chord / radius);
+	// Ease out at the far surface independently of close opaque targets.
+	float edge = smoothstep(0.10, 0.55, exit_distance);
+	ALPHA = tint.a * density * edge * smoothstep(0.0, 0.04, visible);
+	ALBEDO = tint.rgb * (0.75 + 0.4 * half_chord / max(radius, 0.001));
 }
