@@ -121,16 +121,48 @@ b9a1935 M | 3 | 59.966 | 19.013 | 20.275 | 2082 | 1516 | 606.3
 
 ### Ten-minute smoke trials
 
-The baseline kept eight enemies active over 15,321 frames and renewed the cloud every six seconds. All ten images showed dense smoke with the diagonal cut visible over the weapon. Background CPU sampled every ten seconds had a 5.0% median and a 29.76% peak across eight cores. No thermal warning was reported. These samples do not establish equal chip temperatures. RSS is the measured peak in MiB. Each minute counts intervals by start time. Changed/800 measures the central samples whose brightness differed from the clear reference.
+**Modern improved from 25.535 to 51.337 FPS. Legacy improved from 27.107 to 48.838 FPS.** Both corrected runs were near 60 FPS for the first two minutes, then slowed. In minute ten they averaged 48.938 and 45.409 FPS respectively. The comparison is complete. Sustained 60 FPS under smoke remains a separate goal.
 
-The corrected modern attempt lost focus after five measured minutes. Physical input interrupted the retry. Each attempt saved six of ten cloud images. Neither produced a complete timing file. The console locked before a fresh trial. Complete the corrected modern run and both legacy runs before comparing presentations. This baseline alone cannot establish an improvement or the separate 60 FPS stress goal.
+Use the Stage H stress command in the [performance procedure](perf-qa.md) on each revision with and without `--legacy-presentation`. Start each process on AC after cooldown. Measure 600 seconds after 15 seconds of warmup. Hold the opening Foundry 09 lane in co-op wave 7 and renew a ten-second cloud five metres ahead every six seconds. Every measured frame kept eight enemies, the AR-15 and a dense central puff in view. The clear frame and all ten cloud images per run passed replay. The baseline's diagonal cut across the rifle disappeared in both corrected presentations.
+
+Two earlier modern attempts stopped on focus loss and physical input respectively. Each saved six cloud images and no complete timing file. After the console was unlocked the replacement finished. The first corrected legacy run (busy) passed replay but background CPU peaked at 43.98% and averaged 17.09% in minute four. A full retry after five minutes of cooldown provided the closer match. The busy run is shown for context and excluded from the comparison.
+
+#### Load and memory
+
+Each run contributed 60 background CPU samples taken ten seconds apart, excluding Godot and normalized across eight cores. No thermal warning or CPU/GPU limit was reported. Background activity varied and these samples cannot establish equal chip temperatures or attribute the entire change to the shader. The first and last columns of RSS measurements show minute medians in MiB. Both presentations reported seven texture handles at exit on every completed trial. Separate one-load and five-load tests in the same viewport on the merged build also reported seven each. The warning persists without an increase in count.
+
+Build | Median CPU % | Mean CPU % | Peak CPU % | First minute RSS | Last minute RSS
+--- | ---: | ---: | ---: | ---: | ---:
+b9a1935 L | 2.93 | 4.72 | 21.59 | 611.6 | 604.0
+b9a1935 M | 5.04 | 7.74 | 29.76 | 631.0 | 623.8
+67411dd L (busy) | 3.46 | 7.92 | 43.98 | 613.1 | 601.8
+67411dd L | 3.99 | 6.42 | 24.11 | 619.6 | 616.4
+67411dd M | 4.12 | 5.46 | 19.34 | 634.3 | 623.8
+
+#### Frame timing and coverage
+
+FPS uses frame count divided by total measured time. The p95 and p99 columns show nearest-rank frame times in milliseconds. RSS is the measured-window peak in MiB. Each minute includes intervals by start time. Changed/800 counts central brightness samples that differed from the clear frame by more than 0.04. The minimum required is 160.
 
 Build | FPS | p95 | p99 | Frames | RSS
 --- | ---: | ---: | ---: | ---: | ---:
+b9a1935 L | 27.107 | 50.871 | 57.887 | 16264 | 629.4
 b9a1935 M | 25.535 | 54.513 | 62.705 | 15321 | 631.0
+67411dd L (busy) | 49.052 | 25.962 | 29.557 | 29432 | 613.6
+67411dd L | 48.838 | 25.903 | 28.967 | 29303 | 635.0
+67411dd M | 51.337 | 24.183 | 26.768 | 30803 | 634.4
 
 Build | Minute | FPS | p95 | p99 | Changed/800
 --- | ---: | ---: | ---: | ---: | ---:
+b9a1935 L | 1 | 31.582 | 41.138 | 42.95 | 757
+b9a1935 L | 2 | 31.767 | 40.44 | 42.41 | 760
+b9a1935 L | 3 | 28.567 | 49.678 | 55.728 | 786
+b9a1935 L | 4 | 24.964 | 54.86 | 62.304 | 788
+b9a1935 L | 5 | 25.799 | 50.974 | 55.36 | 787
+b9a1935 L | 6 | 25.822 | 52.086 | 58.569 | 787
+b9a1935 L | 7 | 25.848 | 52.305 | 58.027 | 787
+b9a1935 L | 8 | 25.583 | 53.48 | 59.172 | 787
+b9a1935 L | 9 | 25.717 | 50.825 | 60.303 | 786
+b9a1935 L | 10 | 25.417 | 52.999 | 58.26 | 787
 b9a1935 M | 1 | 30.920 | 42.608 | 44.997 | 759
 b9a1935 M | 2 | 30.743 | 42.613 | 44.902 | 767
 b9a1935 M | 3 | 25.266 | 55.909 | 64.561 | 788
@@ -141,3 +173,33 @@ b9a1935 M | 7 | 24.327 | 54.456 | 60.358 | 787
 b9a1935 M | 8 | 24.212 | 54.734 | 64.135 | 785
 b9a1935 M | 9 | 23.714 | 56.682 | 64.193 | 786
 b9a1935 M | 10 | 23.829 | 57.07 | 65.435 | 787
+67411dd L (busy) | 1 | 59.900 | 18.142 | 19.383 | 787
+67411dd L (busy) | 2 | 59.593 | 18.294 | 19.167 | 787
+67411dd L (busy) | 3 | 46.631 | 27.415 | 30.968 | 787
+67411dd L (busy) | 4 | 41.663 | 29.185 | 31.541 | 788
+67411dd L (busy) | 5 | 45.219 | 27.478 | 31.554 | 788
+67411dd L (busy) | 6 | 48.203 | 25.304 | 27.221 | 787
+67411dd L (busy) | 7 | 47.461 | 25.411 | 27.222 | 787
+67411dd L (busy) | 8 | 48.028 | 25.408 | 28.121 | 790
+67411dd L (busy) | 9 | 47.721 | 24.477 | 26.352 | 787
+67411dd L (busy) | 10 | 46.103 | 26.789 | 29.45 | 789
+67411dd L | 1 | 59.901 | 18.187 | 19.833 | 789
+67411dd L | 2 | 59.065 | 18.617 | 19.732 | 787
+67411dd L | 3 | 46.180 | 26.565 | 28.798 | 788
+67411dd L | 4 | 47.854 | 25.267 | 27.829 | 788
+67411dd L | 5 | 48.074 | 24.198 | 26.682 | 788
+67411dd L | 6 | 46.851 | 25.441 | 27.224 | 788
+67411dd L | 7 | 43.492 | 29.181 | 31.295 | 788
+67411dd L | 8 | 46.059 | 26.921 | 29.353 | 790
+67411dd L | 9 | 45.489 | 26.049 | 28.621 | 787
+67411dd L | 10 | 45.409 | 27.071 | 29.393 | 789
+67411dd M | 1 | 59.917 | 18.521 | 20.042 | 782
+67411dd M | 2 | 59.902 | 18.456 | 20.114 | 782
+67411dd M | 3 | 56.583 | 22.546 | 25.13 | 784
+67411dd M | 4 | 46.151 | 25.387 | 27.717 | 782
+67411dd M | 5 | 47.372 | 25.341 | 27.231 | 784
+67411dd M | 6 | 47.135 | 25.238 | 27.666 | 784
+67411dd M | 7 | 49.362 | 24.249 | 26.886 | 783
+67411dd M | 8 | 49.780 | 23.254 | 26.197 | 784
+67411dd M | 9 | 48.231 | 24.81 | 27.059 | 784
+67411dd M | 10 | 48.938 | 24.122 | 27.87 | 786
