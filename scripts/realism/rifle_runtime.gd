@@ -16,6 +16,7 @@ var _distance_scale := (.4 - .08) / 1.08
 var _elapsed := 0.0
 var reload_duration := 1.9
 var _empty := false
+var _press := 0.0
 
 
 static func eligible(model: String, actor: CharacterBody3D) -> bool:
@@ -69,13 +70,22 @@ func set_aim(aiming: bool) -> void:
 	glass.set_shader_parameter("aiming", aiming)
 
 
+# Only an accepted AR round starts a press. Held input alone can be dry,
+# blocked by spawn protection or still waiting for the firing cooldown.
+func accepted_shot() -> void:
+	_press = 1.0
+	motion.press_trigger(_press)
+
+
 func reset() -> void:
+	_press = 0.0
 	_elapsed = 0.0
 	motion.sample(0.0, false)
 
 
 # Cross every contact even on a long frame, including the completion frame.
 func reload_at(seconds: float, empty: bool) -> void:
+	_press = 0.0
 	if _elapsed == 0:
 		_empty = empty
 	for cue in motion.CONTACTS:
@@ -117,6 +127,11 @@ func framing_offset(_manager: Node3D) -> Vector3:
 
 
 func present(manager: Node3D, delta: float, ads: bool) -> void:
+	# Once released, a blocked re-press cannot freeze a half-bent finger.
+	if _press > 0 and (_press < 1 or not Input.is_action_pressed("fire")
+			or manager.weapons[manager.current_slot].mag == 0):
+		_press = move_toward(_press, 0, delta / .10)
+		motion.press_trigger(smoothstep(0, 1, _press))
 	var actor: CharacterBody3D = manager.owner_player
 	var shake := GameConfig.get_camera_shake_scale()
 	var carry: Vector3 = actor.realism_carry(delta, ads)

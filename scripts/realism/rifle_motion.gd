@@ -9,6 +9,10 @@ var _upper: int
 var _wrist: int
 var _grip: Vector3
 var _hold: Vector3
+var _index: Array[int] = []
+var _rest: Array[Quaternion] = []
+var _pads: Array[int] = []
+var _outer: Array[int] = []
 
 
 func _init(pair: Pair) -> void:
@@ -35,6 +39,44 @@ func _init(pair: Pair) -> void:
 	_hold = pair.rig.get_bone_global_pose(_wrist).origin
 	_pose(0)
 	_grip = pair.rig.get_bone_global_pose(_wrist).origin
+	for i in 3:
+		var joint := pair.rig.find_bone("Index%d_R" % (i + 1))
+		_index.append(joint)
+		_rest.append(pair.rig.get_bone_pose_rotation(joint))
+	for digit in ["Middle", "Ring", "Little"]:
+		for i in 3:
+			_outer.append(pair.rig.find_bone("%s%d_L" % [digit, i + 1]))
+	for side in ["L", "R"]:
+		for digit in ["Thumb", "Middle", "Ring", "Little"]:
+			_pads.append(pair.rig.find_bone(digit + "3_" + side))
+	_shape_grip(0, 0)
+
+
+# Local Y runs down the finger. Curl around local Z from the authored
+# grip every time, so successive rounds never accumulate rotation.
+func press_trigger(weight: float) -> void:
+	const CURL := [.7, 2.0, 4.0]
+	for i in 3:
+		var turn := Quaternion(Vector3.BACK, deg_to_rad(CURL[i]) * weight)
+		_pair.rig.set_bone_pose_rotation(_index[i], _rest[i] * turn)
+
+
+func _shape_grip(peel: float, reach: float) -> void:
+	var rig := _pair.rig
+	# Compress across the pad without shortening the distal segment.
+	for joint in _pads:
+		var open := peel - reach if rig.get_bone_name(joint).ends_with("_L") else 0.0
+		rig.set_bone_pose_scale(joint, Vector3(lerpf(.84, 1, open), 1, 1))
+	if peel <= 0 or peel >= 1:
+		return
+	# Delay the outer digits and then their tips. Rejoin the authored open
+	# pose before the wrist leaves the rail, also on a reverse seek.
+	for i in _outer.size():
+		var joint := _outer[i]
+		var delay := .06 + .09 * floori(i / 3.0) + .035 * (i % 3)
+		var fraction := maxf(0, (peel - delay) / (1 - delay)) / peel
+		var closed := rig.get_bone_rest(joint).basis.get_rotation_quaternion()
+		rig.set_bone_pose_rotation(joint, closed.slerp(rig.get_bone_pose_rotation(joint), fraction))
 
 
 func _pose(weight: float) -> void:
@@ -58,6 +100,7 @@ func sample(seconds: float, empty: bool) -> void:
 	_pair.rifle.get_node("Action").transform = _pair.rests.Action.translated(Vector3.BACK * .042 * bolt)
 	_pair.rifle.get_node("Magazine").transform = _pair.rests.Magazine.translated(travel)
 	_pose(trigger + peel + reach)
+	_shape_grip(peel, reach)
 	if lift == 0:
 		return
 	# Interpolating shoulder rotations alone swings the knuckles through
