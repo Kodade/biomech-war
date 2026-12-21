@@ -170,7 +170,6 @@ func activation(player):
 # Quick throws temporarily replace the visible rifle without changing its slot.
 func quick_throws(player, row):
 	var manager = player.weapon_manager
-	manager.resupply_ammo()
 	for slot in [5, 6, 10]:
 		while manager._cooldown > 0:
 			await process_frame
@@ -260,9 +259,17 @@ func events(carbine):
 			report.events.append(row)
 			continue
 		await create_timer(0.5).timeout
-		for lap in range(1 if brief else 4):
+		# Full-kit smoke must revisit the throwables consumed on lap zero.
+		for lap in range(1 if brief and not full_kit else 4):
+			if full_kit and lap == 1:
+				# Restock outside swap timing. Later laps only equip these items,
+				# so this same supply also covers the final quick throws.
+				manager.resupply_ammo()
 			for slot in sequence:
 				await process_frame
+				if slot in [5, 6, 10] and manager.weapons[slot].mag <= 0:
+					fail("Empty equipment at lap %d slot %d" % [lap, slot])
+					return
 				start = Time.get_ticks_usec()
 				if slot == 4 and lap == 0:
 					manager.grant_rpg()

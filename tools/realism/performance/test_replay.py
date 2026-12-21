@@ -158,7 +158,7 @@ class Portable(unittest.TestCase):
         for skin in ("Human Resistance", "Biomech Infiltrator"):
             for carbine in (False, True):
                 for kind in ("cold", "restart"):
-                    swaps = [[0, slot, 1, 2, True] for slot in sequence]
+                    swaps = [[lap, slot, 1, 2, True] for lap in range(4) for slot in sequence]
                     shots = [[i, verify.MODELS[i], True, 2, 1] for i in [1] + sequence[:-1]]
                     if carbine:
                         swaps, shots = [], [[1, "r6", True, 2, 1]]
@@ -167,6 +167,11 @@ class Portable(unittest.TestCase):
                                      swaps=swaps, quick=quick))
         for stage in ("F", "H"):
             verify.events(rows, stage, verify.KITS[stage], True)
+            swaps = rows[0]["swaps"]
+            rows[0]["swaps"] = swaps[:len(sequence)]
+            with self.assertRaisesRegex(ValueError, "swap sequence"):
+                verify.events(rows, stage, verify.KITS[stage], True)
+            rows[0]["swaps"] = swaps
             for field in (1, 2, 3, 4):
                 rows[0]["quick"][0][field] = 0
                 with self.assertRaisesRegex(ValueError, "quick throw"):

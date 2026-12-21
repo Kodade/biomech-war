@@ -108,7 +108,8 @@ def events(rows, stage, active, brief):
     for row, (skin, carbine, label) in zip(rows, expected):
         require(row["skin"] == skin and row["kind"] == label and 0 < row["deployment_ms"] < 240000,
                 "deployment")
-        order = [] if carbine else [(lap, slot) for lap in range(1 if brief else 4) for slot in sequence]
+        laps = 1 if brief and not full else 4
+        order = [] if carbine else [(lap, slot) for lap in range(laps) for slot in sequence]
         require([(s[0], s[1]) for s in row["swaps"]] == order, "swap sequence")
         quick = [[slot, 1, bool(active), bool(active), bool(active)] for slot in (5, 6, 10)]
         require(row.get("quick", []) == (quick if full and not carbine else []), "quick throw")

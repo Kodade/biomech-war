@@ -12,8 +12,9 @@ python3 "$qa/run.py" smoke --stage "$stage"
 python3 "$qa/run.py" smoke --stage "$stage" --legacy-presentation
 ```
 
-Smoke runs one swap lap per deployment and both Foundry fixtures in a
-1280 × 720 window, with four seconds of warmup and two seconds measured
+Smoke runs one swap lap per Practice deployment for D and E and four for
+F and H. Both Foundry fixtures run in the same 1280 × 720 window, with
+four seconds of warmup and two seconds measured
 each. This checks instrumentation only. Keep the game focused and leave
 the keyboard, controller and mouse alone. Smoke records and warns about
 focus loss. All fullscreen trials reject it.
@@ -81,7 +82,9 @@ smoke, 240 for events, 120 per warm process and 680 for stress.
   for the next process frame.
   F and H check held equipment on slots 5, 6 and 10 through its own arm
   rig and require a visible canister mesh on a camera layer at equip and
-  before fire. After the swaps, resupply and quick-throw each item from the AR-15.
+  before fire. Lap 0 consumes each throwable. Resupply once before lap 1,
+  outside swap timing, and require stock at every throwable swap. Laps
+  1–3 only equip the items. After the swaps, quick-throw each from the AR-15.
   The same mesh check runs while the quick-throw shell is visible. A
   visible container with hidden geometry fails before release.
   Each quick row records slot, ammunition used, overlay activation, visible
