@@ -732,6 +732,7 @@ func _process_remote(delta: float) -> void:
 		var moving := Vector2(travel.x, travel.z).length() > 0.8 * delta
 		_update_footsteps(delta, moving and not teleport and _net_move_speed > 0.8,
 			_net_move_speed > WALK_SPEED + 0.1, _net_crouched, true)
+		_remote_rig.remote_view(delta, _net_target_pitch)
 		_remote_rig.update_locomotion(delta, _net_move_speed, false)
 		_sync_remote_head_hitbox()
 
@@ -989,6 +990,8 @@ func _set_remote_dead_visual(dead_state: bool) -> void:
 
 func broadcast_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 	if _is_multiplayer() and multiplayer.is_server():
+		if _remote_rig:
+			_remote_rig.remote_shot()
 		_rpc_spawn_remote_tracer.rpc(from_pos, to_pos)
 
 
@@ -1003,6 +1006,8 @@ func _rpc_spawn_remote_tracer(from_pos: Vector3, to_pos: Vector3) -> void:
 	var dist: float = from_pos.distance_to(to_pos)
 	if dist < 0.2:
 		return
+	if _remote_rig:
+		_remote_rig.remote_shot()
 	var beam := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = Vector3(0.018, 0.018, dist)
@@ -1433,6 +1438,7 @@ func _server_apply_damage(
 		_play_local_hit_feedback(absorbed > 0.0, armor_broke, attacker_pos, has_attacker_pos)
 	else:
 		if _remote_rig != null:
+			_remote_rig.remote_hit()
 			_remote_rig.flash_damage(is_headshot)
 		_rpc_owner_hit.rpc_id(peer_id, hp, armor, absorbed > 0.0, armor_broke, attacker_pos, has_attacker_pos)
 
@@ -1443,6 +1449,7 @@ func _server_apply_damage(
 @rpc("any_peer", "call_remote", "unreliable")
 func _rpc_damage_flash(head: bool) -> void:
 	if _sent_by_host() and _remote_rig != null and not _dead:
+		_remote_rig.remote_hit()
 		_remote_rig.flash_damage(head)
 
 

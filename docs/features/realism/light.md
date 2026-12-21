@@ -16,10 +16,10 @@ shadow maps, screen passes, collision shapes or per-frame room queries.
 The room, rifle factory and procedural pose use the same mode in
 `vault_light.gd`. Pass game switches after Godot’s `--` separator.
 
-- No switch or `--realism` enables the imported pair and room details.
+- No switch or `--realism` enables the imported pair, room details and [world models](world.md).
 - `--rifle-study` alone selects the procedural Stage A pose and original room.
   Explicit `--realism` takes precedence over the study.
-- `--legacy-presentation` always restores the ordinary pose and original room,
+- `--legacy-presentation` always restores the ordinary pose, original room and previous world models,
   regardless of switch order.
 
 Missing or invalid assets and unsupported characters retain the ordinary weapon

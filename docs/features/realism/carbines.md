@@ -51,7 +51,7 @@ the replacement before ready, prime the manual tree once and use
 GripMotion.place after sampling. Use local pivots for moving parts and
 framing_offset for visual translation. Use the existing reload_at, reset,
 equip_pose and present boundary. Keep projectile origins independent of
-visual pullback. Check death, rapid reuse and the unmodified remote prop
+visual pullback. Check death, rapid reuse and the [remote prop](world.md)
 before enabling a new shot effect.
 
 ## Verification on Studio

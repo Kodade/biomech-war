@@ -11,6 +11,7 @@ const SOFT := Finish.SOFT
 const LIGHT := Finish.LIGHT
 
 static var _cache := {}
+var detailed := false
 var _variant: String
 var _machine: bool
 var _slim: bool
@@ -43,7 +44,7 @@ func _init(slim: bool, machine: bool, tier: String, materials: Array[StandardMat
 
 
 func dress(pivot: Node3D, part: Callable, side := 0) -> void:
-	var key := _variant + str(pivot.name)
+	var key := str(detailed) + _variant + str(pivot.name)
 	if not _cache.has(key):
 		if side == 0:
 			part.call()
@@ -174,13 +175,19 @@ func chest() -> void:
 		SOFT
 	)
 	shell(_coat, [[467, 124, 122], [503, 132, 133], [531, 103, 106]], SOFT)
-	shell(RUBBER, [[-10, 178, 126], [48, 174, 120]], SOFT, 12, .68)
-	pad(EDGE, Vector3(0, 20, -130), Vector3(84, 54, 16))
-	pad(DARK, Vector3(0, 20, -141), Vector3(57, 30, 8))
 	if _machine:
 		_carapace(w)
 	else:
 		_carrier(w)
+	if detailed:
+		return
+	belt()
+
+
+func belt() -> void:
+	shell(RUBBER, [[-10, 178, 126], [48, 174, 120]], SOFT, 12, .68)
+	pad(EDGE, Vector3(0, 20, -130), Vector3(84, 54, 16))
+	pad(DARK, Vector3(0, 20, -141), Vector3(57, 30, 8))
 	for s in [-1, 1]:
 		# Utility belt and quick-release catches.
 		pad(_coat, Vector3(s * 152, 7, -69), Vector3(87, 111, 95), Vector3(0, -.44 * s, 0), SOFT)
@@ -205,6 +212,11 @@ func _carrier(w: int) -> void:
 		pad(_trim, Vector3(-38 + i * 28, 378, -183), Vector3(15, 30, 5), Vector3(0, 0, -.32))
 	for s in [-1, 1]:
 		var x: int = s * (w - 60)
+		if detailed:
+			pad(WEB, Vector3(x, 510, 0), Vector3(61, 41, 221), Vector3(-.04, 0, 0), SOFT)
+			if s > 0:
+				for y in [170, 211, 252]:
+					pad(WEB, Vector3(0, y, -146), Vector3(w * 1.73, 27, 31), Vector3.ZERO, SOFT)
 		pad(WEB, Vector3(x, 391, -135), Vector3(62, 265, 54), Vector3(-.15, 0, -.12 * s), SOFT)
 		pad(DARK, Vector3(x, 419, -153), Vector3(71, 64, 43))
 		pad(EDGE, Vector3(x, 422, -175), Vector3(57, 13, 8))
@@ -212,7 +224,7 @@ func _carrier(w: int) -> void:
 		pad(WEB, Vector3(x, 462, 98), Vector3(62, 164, 95), Vector3(.31, 0, 0), SOFT)
 		pad(_coat, Vector3(x, 262, 164), Vector3(87, 203, 116), Vector3.ZERO, SOFT)
 	for i in [-1, 0, 1]:
-		pad(WEB, Vector3(i * 94, 218, -155), Vector3(89, 150, 76), Vector3.ZERO, SOFT)
+		pad(WEB, Vector3(i * 94, 218, -148 if detailed else -155), Vector3(89, 150, 76), Vector3.ZERO, SOFT)
 		pad(_coat, Vector3(i * 94, 255, -178), Vector3(89, 70, 44), Vector3.ZERO, SOFT)
 		pad(DARK, Vector3(i * 94, 222, -200), Vector3(29, 39, 8))
 	pad(WEB, Vector3(0, 311, 187), Vector3(223, 334, 138), Vector3.ZERO, SOFT)
@@ -285,6 +297,26 @@ func _hinge(s: int, y: int, r: int) -> void:
 	tube(_trim, Vector3(s * (r + 12), y, 0), Vector3(s * (r + 15), y, 0), r * .27)
 
 
+# Flexing bellows sit inside the sliding cuff. A separate pivot lets the
+# outer plate lag the piston slightly without delaying the hand or boot.
+func seal(s: int) -> void:
+	for y in [-74, -59, -44, -29]:
+		shell(RUBBER, [[y, 57, 58], [y + 7, 65, 65], [y + 14, 58, 58]], Finish.SHELL, 10)
+	tube(STEEL, Vector3(s * 55, -131, 12), Vector3(s * 55, -22, 12), 11)
+
+
+func cuff(s: int) -> void:
+	pad(_plate, Vector3(62 * s, -93, 9), Vector3(32, 68, 91), Vector3(0, 0, -s * .16))
+	for z in [-17, 35]:
+		tube(DARK, Vector3(74 * s, -86, z), Vector3(82 * s, -86, z), 9)
+
+
+func tail(_s: int) -> void:
+	pad(WEB, Vector3(0, -48, 0), Vector3(33, 97, 11), Vector3.ZERO, SOFT)
+	pad(EDGE, Vector3(0, -89, 0), Vector3(37, 13, 14))
+	pad(_trim, Vector3(0, -23, -6), Vector3(21, 7, 3))
+
+
 func upper(s: int) -> void:
 	var r := 70 if _slim else 81
 	if _machine:
@@ -307,6 +339,9 @@ func upper(s: int) -> void:
 			],
 			SOFT
 		)
+		if detailed:
+			for y in [-275, -250, -225]:
+				pad(_coat.lightened(.09), Vector3(s * 42, y, 0), Vector3(51, 19, 122), Vector3(.27, 0, s * .26), SOFT)
 		shell(WEB, [[-206, r + 3, r + 7], [-167, r + 4, r + 7]], SOFT)
 	# Stepped pauldrons leave the actual shoulder free to rotate.
 	var width := 134 if _boss else (107 if _heavy else r + 11)
@@ -402,6 +437,9 @@ func thigh(s: int) -> void:
 			],
 			SOFT
 		)
+		if detailed:
+			for y in [-412, -385, -358]:
+				pad(_coat.lightened(.07), Vector3(0, y, 53), Vector3(127, 21, 49), Vector3(.21, 0, s * .23), SOFT)
 		for y in [-292, -160]:
 			shell(DARK, [[y, r + 3, 108], [y + 30, r + 4, 110]], SOFT)
 		pad(WEB, Vector3(r * s, -222, 0), Vector3(69, 161, 142), Vector3.ZERO, SOFT)
@@ -439,6 +477,10 @@ func shin(s: int) -> void:
 
 
 func boot(_s: int) -> void:
+	if detailed:
+		for i in 7:
+			pad(EDGE if i in [0, 5] else DARK, Vector3(0, -81, -163 + i * 37), Vector3(161, 17, 19), Vector3(0, .08, 0))
+		pad(EDGE, Vector3(0, -66, -196), Vector3(102, 11, 9))
 	shell(RUBBER, [[-90, 71, 139, -52], [-79, 80, 146, -52], [-49, 78, 144, -53]], SOFT, 12, .54)
 	shell(DARK, [[-52, 76, 142, -53], [-8, 74, 131, -52], [31, 64, 80, -6], [54, 59, 62]], SOFT, 12, .65)
 	pad(_plate if _machine else WEB, Vector3(0, -29, -150), Vector3(146, 56, 99), Vector3(-.21, 0, 0))

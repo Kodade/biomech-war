@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
+The deployment preview now shows your selected primary. Bots and other players hold each weapon differently, including a two-handed grip on the 1911. Nearby operators plant their boots on ramps. At a distance, foot placement is approximate.
+
+A visible tracer briefly raises the remote weapon and shows recoil. The weapon follows the player’s pitch only while raised. You cannot reliably tell when another player aims down sights or fires without a tracer. Hitboxes, movement, damage and shot timing are unchanged. Use v0.8.0 on every machine for multiplayer. Launch with `-- --legacy-presentation` to restore the previous look for one session.
+
+**Playtesting still open**
+
+- Show both presentations to five fresh viewers. At least four of five should describe the reload without a progress indicator and prefer the new sense of weight.
+- Record any discomfort or trouble tracking targets. Check aim and movement with a physical mouse and controller.
+- Play two consecutive matches across households in the same lobby and compare results on every machine.
+
+Automated checks do not establish these playtest results.
+
 ## [0.7.0] - 2026-12-21
 
 Choose Human Resistance or Biomech Infiltrator to see your gloves and sleeves across all ten slots and Field Trials. Watch the 1911 slide lock open on the last round, work the M24 bolt or load the M870 one shell at a time. The MP5 and R-6 have distinct sights and reloads. The RPG-7 shows the round seating, and the Phase-40 vents as it heats up.
