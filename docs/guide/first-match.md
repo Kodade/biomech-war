@@ -31,11 +31,11 @@ Select **PRACTICE / SECTOR 7**. Practice is a short guided route on the real Sec
 
 The banner at the top shows **PRACTICE / step of 5** and the next instruction. Follow the on-screen distance marker. **UP** and **DOWN** tell you when the goal is above or below you.
 
-1. **West vest.** Walk into the blue-striped crate for 100 armor. The **ARMOR** bar fills.
-2. **Tunnel ammo.** Go under the overpass and touch the amber-striped crate. It refills ammo and throwables.
-3. **Climb to the upper deck.** Leave the tunnel and go around to the foot of the west ramp. Jump (**Space** or **A**) at the lips of the ramp.
-4. **Overpass power crate.** Walk into the red-striped crate. You receive the RPG-7 and Phase-40, and the game switches to the RPG-7. One **RECRUIT** bot joins.
-5. **Use both power weapons.** Fire the RPG-7 at the Recruit from a distance to avoid splash damage. Then press **9** (or cycle with the wheel or bumpers) for the Phase-40. Fire a short burst and release to cool it. At 100% heat it locks for a moment.
+1. **WEST VEST.** Walk into the blue-striped crate for 100 armor. The **ARMOR** bar fills.
+2. **TUNNEL AMMO.** Go under the overpass and touch the amber-striped crate. It refills ammo and throwables.
+3. **OVERPASS POWER CRATE.** Leave the tunnel and go around to the foot of the west ramp. Climb to the upper deck, jumping (**Space** or **A**) at the lips of the ramp. Walk into the red-striped crate. You receive the RPG-7 and Phase-40, the game switches to the RPG-7 and one **RECRUIT** bot joins.
+4. **RPG-7.** Fire a rocket. Aim at the Recruit from a distance to avoid splash damage. The step completes when you fire.
+5. **PHASE-40.** Press **9** (or cycle with the wheel or bumpers) to equip it. Fire at least two shots, then release fire until the heat starts to drop. At 100% heat the rifle locks for a moment.
 
 If you die, you respawn after three seconds and keep your progress. There is no time limit.
 

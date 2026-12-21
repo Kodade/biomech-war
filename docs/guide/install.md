@@ -9,7 +9,7 @@
 
 | System | File | Notes |
 | --- | --- | --- |
-| macOS, Apple Silicon or Intel | `BioMechWar-v0.9.1-macOS-signed.dmg` | Signed and notarized by Apple |
+| macOS, Apple Silicon or Intel | `BioMechWar-v0.9.1-macOS-signed.dmg` | Developer ID–signed and notarized by Apple |
 | Windows 10/11, 64-bit | `BioMechWar-Windows.zip` | Signed `BioMechWar.exe` inside |
 | Linux, x86_64 | `BioMechWar-Linux.tar.gz` | Needs a Vulkan-capable graphics driver |
 
