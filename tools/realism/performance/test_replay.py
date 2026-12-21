@@ -162,7 +162,7 @@ class Portable(unittest.TestCase):
                     shots = [[i, verify.MODELS[i], True, 2, 1] for i in [1] + sequence[:-1]]
                     if carbine:
                         swaps, shots = [], [[1, "r6", True, 2, 1]]
-                    quick = [] if carbine else [[slot, 1, True, True, True] for slot in (5, 6, 10)]
+                    quick = [] if carbine else [[slot, 1, 1, True, True, True] for slot in (5, 6, 10)]
                     rows.append(dict(skin=skin, kind=kind, deployment_ms=5, shots=shots,
                                      swaps=swaps, quick=quick))
         for stage in ("F", "H"):
@@ -172,11 +172,12 @@ class Portable(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "swap sequence"):
                 verify.events(rows, stage, verify.KITS[stage], True)
             rows[0]["swaps"] = swaps
-            for field in (1, 2, 3, 4):
-                rows[0]["quick"][0][field] = 0
+            for field, wrong in ((1, 0), (1, 2), (2, 0), (2, 2), (3, False), (4, False), (5, False)):
+                original = rows[0]["quick"][0][field]
+                rows[0]["quick"][0][field] = wrong
                 with self.assertRaisesRegex(ValueError, "quick throw"):
                     verify.events(rows, stage, verify.KITS[stage], True)
-                rows[0]["quick"][0][field] = True if field != 1 else 1
+                rows[0]["quick"][0][field] = original
             for swap in rows[0]["swaps"]:
                 swap[-1] = False
                 with self.assertRaises(ValueError):

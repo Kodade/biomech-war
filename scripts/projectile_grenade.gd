@@ -1,5 +1,7 @@
 extends RigidBody3D
 
+const Kit := preload("res://scripts/realism/throw_kit.gd")
+const Rollout := preload("res://scripts/realism/rollout.gd")
 const Combat := preload("res://scripts/combat_authority.gd")
 ## Physical throwable for Frag Grenade (splash damage) and Flashbang (blind/stun).
 
@@ -25,6 +27,10 @@ func _build_visuals() -> void:
 	shape.shape = sphere
 	add_child(shape)
 
+	if Rollout.enabled():
+		add_child(_airborne_model())
+		return
+
 	var mesh := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.07
@@ -45,6 +51,12 @@ func _build_visuals() -> void:
 		mat.emission_energy_multiplier = 1.2
 	mesh.material_override = mat
 	add_child(mesh)
+
+
+func _airborne_model() -> Node3D:
+	if is_flashbang:
+		return Kit.airborne("flashbang", Color(.4, .75, 1), 1.5)
+	return Kit.airborne("frag", Color(1, .25, .1), 1.2)
 
 
 # Only presentation crosses the network. Damage and blindness stay on their

@@ -12,12 +12,20 @@ var _surface := ""
 var _lamp: MeshInstance3D
 
 
-static func model(size_factor := 1.0) -> Node3D:
+static func model(size_factor := 1.0, airborne := false) -> Node3D:
 	var disc := Node3D.new()
 	disc.name = "EchoPuck"
 	disc.scale = Vector3.ONE * size_factor
+	if airborne:
+		# Keep the wide disc within the collision envelope, under the blinking beacon.
+		var shell := preload("res://scripts/realism/throw_kit.gd").airborne("echo", Color("ffa945"), .6)
+		shell.scale = Vector3(3.5, .55, 3.5)
+		shell.position.y = -.01
+		disc.add_child(shell)
 	for part in [["Shell", RADIUS, 0.10, 0.0, "26394a"], ["Band", 0.143, 0.023, 0.0, "ffa945"],
 			["Cap", 0.10, 0.018, 0.055, "617589"], ["Beacon", 0.055, 0.024, 0.068, "68ffff"]]:
+		if airborne and part[0] != "Beacon":
+			continue
 		var piece := MeshInstance3D.new()
 		var cylinder := CylinderMesh.new()
 		cylinder.top_radius = part[1]
@@ -38,7 +46,7 @@ static func model(size_factor := 1.0) -> Node3D:
 
 
 func _ready() -> void:
-	var body := model()
+	var body := model(1.0, preload("res://scripts/realism/rollout.gd").enabled())
 	add_child(body)
 	_lamp = body.get_node("Beacon")
 	var collision := CollisionShape3D.new()

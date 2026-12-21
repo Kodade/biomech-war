@@ -176,6 +176,7 @@ func quick_throws(player, row):
 		var action = {5: "quick_frag", 6: "quick_flash", 10: "quick_smoke"}[slot]
 		var weapon = manager.weapons[slot]
 		var before = weapon.mag
+		var prior = Visibility.projectile_count(current_scene, slot)
 		Input.action_press(action)
 		await process_frame
 		Input.action_release(action)
@@ -187,25 +188,23 @@ func quick_throws(player, row):
 		if active and (not check_rig(overlay) or overlay.id != weapon.model_id):
 			fail("Wrong quick throw rig")
 			return
-		# The shell must be drawn before release. Hiding the whole overlay
-		# during recovery is not evidence that the hand let go.
-		var seen = false
-		var released = false
+		var launches = Visibility.projectile_count(current_scene, slot) - prior
+		var empty = false
 		while manager._cooldown > 0:
-			if active and manager.get("_quick") == overlay and overlay.pair.is_visible_in_tree():
-				if overlay.kit.shell.is_visible_in_tree():
-					if not Visibility.canister(overlay, player.camera):
-						fail("Invisible quick equipment at slot %d" % slot)
-						return
-					seen = true
-				elif seen and not overlay.kit.shell.visible:
-					released = true
+			if active and manager.get("_quick") == overlay:
+				if not Visibility.empty_hand(overlay, player.camera):
+					fail("Missing glove or duplicate quick equipment at slot %d" % slot)
+					return
+				empty = true
 			await process_frame
 		check_rifle(player)
-		if manager.get("_quick") or not manager._viewmodel_root.visible:
+		if manager.current_slot != 1 or manager.get("_quick") or not manager._viewmodel_root.visible:
 			fail("Quick throw did not restore rifle")
 			return
-		row.quick.append([slot, before - weapon.mag, active, released, activation(player)])
+		if launches != 1 or before - weapon.mag != 1 or empty != modern:
+			fail("Invalid quick handoff at slot %d" % slot)
+			return
+		row.quick.append([slot, before - weapon.mag, launches, active, empty, activation(player)])
 
 
 func first_shot(player, row):

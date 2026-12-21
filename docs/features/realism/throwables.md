@@ -1,8 +1,8 @@
 # Stage F · Held equipment
 
 Issue #57. The editable original models are in
-[throw_kit.gd](../../../scripts/realism/throw_kit.gd). All parts are local,
-on layer 2, with no physics. They share the validated imported arm pair,
+[throw_kit.gd](../../../scripts/realism/throw_kit.gd). The held parts use
+layer 2 with no physics. They share the validated imported arm pair,
 a recessed 34 mm grip and the existing local contact audio pool. No new
 external art or audio. Both factions use the same targets.
 
@@ -18,21 +18,23 @@ external art or audio. Both factions use the same targets.
 
 [WeaponManager](../../../scripts/weapon_manager.gd) retains input, reload
 cancellation, recoil, slot, ammo and the entire 900 ms cooldown. The
-authoritative projectile launches immediately. The local hand animation
-therefore trails the world projectile. No windup delays the throw.
-[Throwables](../../../scripts/realism/throwables.gd) samples that cooldown
-for pull start at 81 ms, separation at 207 ms and release at 351 ms.
-The left hand takes the ring or tab with it. The right opens on follow
-through. Each contact plays once even if a frame crosses multiple cues.
+authoritative projectile launches immediately. The ready pose places the
+support hand on the pull before input. On accepted input the shell and pull
+disappear together and the empty glove follows through.
+[Throwables](../../../scripts/realism/throwables.gd) samples the cooldown
+for contact sounds at 36, 135 and 270 ms. Each plays once even if a frame
+crosses multiple cues.
 
 The selected slot keeps its pair. At 657 ms it starts drawing the next
 item if available. Empty hands leave the frame until resupply. A quick
 throw from another slot temporarily hides the underlying model, returning
-it at 657 ms. A full-screen scope retains its view and suppresses this
+it at 315 ms. A full-screen scope retains its view and suppresses this
 overlay. Switching, starting another reload, clearing scope or dying
 discards the overlay. The manager keeps its original cooldown throughout.
-Legacy mode and failed validation use the procedural inventory. [World props](world.md) follow the replicated slot. Projectile visuals,
-collision and host proxy paths are unchanged.
+Legacy mode and failed validation use the procedural inventory. [World props](world.md)
+follow the replicated slot. In modern mode the airborne prop uses the same
+shell design on layer 1 with a warning glow. Collision, damage, fuse and
+host proxy paths are unchanged.
 
 ## Field Trials audit
 
@@ -89,7 +91,7 @@ Network, Air and subjective audio checks remain with integration.
 
 ## QA follow-up
 
-The pull now travels down and left so the cuff clears the aim point.
+The support hand moves down and left so the cuff clears the aim point.
 The Echo neck spans 58–72 mm along the handle, overlapping the collar
 and disc by 1 mm each. The headless test checks continuity through the
 stack and includes the neck in the moving glove checks.

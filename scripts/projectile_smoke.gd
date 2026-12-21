@@ -104,6 +104,10 @@ func _build_visuals() -> void:
 	shape.shape = sphere
 	add_child(shape)
 
+	if preload("res://scripts/realism/rollout.gd").enabled():
+		add_child(preload("res://scripts/realism/throw_kit.gd").airborne("smoke", Color(1, .78, .35), 1.8))
+		return
+
 	# Steel canister body (#2E3540)
 	var body_mesh := MeshInstance3D.new()
 	body_mesh.name = "CanisterBody"
