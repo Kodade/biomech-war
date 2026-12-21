@@ -773,6 +773,9 @@ func _broadcast_state() -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _rpc_move(seq: int, life: int, pos: Vector3, yaw: float, pitch: float, speed: float, crouch: bool) -> void:
+	# A queued packet can arrive after the lobby has detached the old arena.
+	if not is_inside_tree():
+		return
 	if multiplayer.is_server() and multiplayer.get_remote_sender_id() == peer_id:
 		# Coalesce bursts so at most one capsule sweep runs per host frame.
 		if life == _life and seq > _movement_seq and (_pending_move.is_empty() or seq > _pending_move[0]):
