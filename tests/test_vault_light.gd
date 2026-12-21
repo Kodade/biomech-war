@@ -16,7 +16,9 @@ func check(ok: bool, label: String) -> void:
 
 
 func run() -> void:
-	check(not Light.enabled(PackedStringArray()), "default off")
+	check(Light.enabled(PackedStringArray()), "default on")
+	check(not Light.enabled(PackedStringArray(["--rifle-study"])), "study room")
+	check(not Light.enabled(PackedStringArray(["--legacy-presentation"])), "legacy room")
 	check(Light.enabled(PackedStringArray(["--realism"])), "opt in")
 	check(not Light.enabled(PackedStringArray(["--legacy-presentation", "--realism"])), "rollback")
 	var arena := Node3D.new()

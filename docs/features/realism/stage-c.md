@@ -1,8 +1,8 @@
 # Stage C · Moving Resistance AR-15 in Bio-Vault
 
-Run with `-- --realism` to use the imported arms, magazine motion, footfalls
-and reflex sight on the local Human Resistance AR-15. Either body choice
-works. Restart without the flag to use the ordinary presentation.
+Both Human Resistance body choices use the imported arms, magazine motion,
+footfalls and reflex sight on the local AR-15 by default.
+Restart with `-- --legacy-presentation` to restore the ordinary presentation.
 `--rifle-study` still selects the procedural [Stage A study](stage-a/README.md).
 The game still owns the camera, hit ray, ammo, reload clock and remote models.
 

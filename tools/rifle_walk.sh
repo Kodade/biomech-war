@@ -10,7 +10,7 @@ for mode in "${modes[@]}"; do
   mkdir -p "$RIFLE_OUT"
   flag=--legacy-presentation
   if [ "$mode" = study ]; then flag=--rifle-study; fi
-  if [ "$mode" = realism ]; then flag=--realism; fi
+  if [ "$mode" = realism ]; then flag=""; fi  # Exercise the shipping default.
   (
     export HOME="$(mktemp -d)"
     export CFFIXED_USER_HOME="$HOME"
@@ -18,7 +18,7 @@ for mode in "${modes[@]}"; do
     python3 -c 'import subprocess,sys
 subprocess.run(sys.argv[1:],timeout=150,check=True)' "${GODOT:-godot}" \
       --write-movie "$RIFLE_OUT/game.avi" --resolution 1280x720 --audio-driver Dummy \
-      --fixed-fps 60 --quit-after 1300 -s tools/rifle_walk.gd -- "$flag" "${2:-}" \
+      --fixed-fps 60 --quit-after 1300 -s tools/rifle_walk.gd -- ${flag:+"$flag"} "${2:-}" \
       >"$RIFLE_OUT/run.log" 2>&1
   )
   if grep -E "SCRIPT ERROR|ERROR:" "$RIFLE_OUT/run.log"; then exit 1; fi

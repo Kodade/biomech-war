@@ -1,6 +1,6 @@
 # Stage D · Bio-Vault light
 
-Launch with `-- --realism`. The rack dressing is map-local. Only the local
+Bio-Vault lighting is on by default. The rack dressing is map-local. Only the local
 imported Resistance AR-15 trades the two general blue keys and flashlight
 spill for the existing rack spots and cool Vault fixtures. The same camera
 fill drops from 2.8 to 0.68. Switching away restores the original masks and
@@ -13,13 +13,17 @@ shadow maps, screen passes, collision shapes or per-frame room queries.
 
 ## Activation contract
 
-The room and rifle factory both use `vault_light.gd` and its `enabled()`
-gate. Keep DEFAULT_ON false through technical QA.
-`--legacy-presentation` must win even when both switches are present.
-Before changing the default, verify all four flag combinations on the
-integrated route and check performance on the target machines. Flip just
-the shared default and update the default-off test at release activation.
-Missing assets and unsupported characters must retain the ordinary weapon.
+The room, rifle factory and procedural pose use the same mode in
+`vault_light.gd`. Pass game switches after Godot’s `--` separator.
+
+- No switch or `--realism` enables the imported pair and room details.
+- `--rifle-study` alone selects the procedural Stage A pose and original room.
+  Explicit `--realism` takes precedence over the study.
+- `--legacy-presentation` always restores the ordinary pose and original room,
+  regardless of switch order.
+
+Missing or invalid assets and unsupported characters retain the ordinary weapon
+and fill. Room details are independent of the local loadout.
 
 ## Focused verification
 

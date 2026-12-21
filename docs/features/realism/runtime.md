@@ -1,9 +1,8 @@
 # Stage C local AR runtime
 
 See [Stage C](stage-c.md) for the integrated moving route and evidence.
-Run with `-- --realism` for the local Human Resistance AR-15. Omitting the
-flag retains the existing models. The separate `--rifle-study` option still
-selects the procedural study. Both Resistance body choices use the same
+The local Human Resistance AR-15 uses the imported pair by default.
+See the [launch flags](light.md#activation-contract) for rollback and study mode. Both Resistance body choices use the same
 pair. An invalid pair, Infiltrator or R-6 follows the existing model path.
 
 WeaponManager owns ammo, the 1.90 s countdown and shot origins. Its child
@@ -37,8 +36,9 @@ done
 ```
 
 In a copy missing the arms GLB and import sidecar, append
-`--expect-fallback` after `--realism` to verify procedural fallback.
-The unified runner exercises both launch modes.
+`-- --expect-fallback` to the first command to verify procedural fallback.
+The unified runner checks an invalid scene, default and explicit activation,
+study mode and rollback, including conflicting flags.
 
 On M2 Max Metal Forward+ with Godot 4.7.2 the normal pink dot centroid
 was centered at both native sizes. Bold, recoil and simulated wall views

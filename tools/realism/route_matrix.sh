@@ -11,7 +11,7 @@ capture() (
   python3 -c 'import subprocess,sys
 subprocess.run(sys.argv[1:],timeout=150,check=True)' "${GODOT:-godot}" \
     --resolution "$2" --audio-driver Dummy --fixed-fps 60 --quit-after 1300 \
-    -s tools/rifle_walk.gd -- --realism --matrix "${3:-}" >"$RIFLE_OUT/run.log" 2>&1
+    -s tools/rifle_walk.gd -- --matrix "${3:-}" >"$RIFLE_OUT/run.log" 2>&1
   if grep -E "SCRIPT ERROR|ERROR:" "$RIFLE_OUT/run.log"; then exit 1; fi
   grep 'Rifle walk true' "$RIFLE_OUT/run.log"
 )

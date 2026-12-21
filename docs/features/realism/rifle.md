@@ -1,6 +1,6 @@
 # Stage B · Local AR-15
 
-This is an opt-in first-person asset. No runtime loader, arms, fixed reticle,
+This is the local Resistance first-person asset. No runtime loader, arms, fixed reticle,
 world prop, animation clock or collision lives here. Keep the procedural
 fallback and remote path independent.
 

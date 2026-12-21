@@ -30,8 +30,9 @@ func _run() -> void:
 	var manager: Node = player.weapon_manager
 	var camera: Camera3D = player.camera
 	var output := OS.get_environment("RIFLE_OUT")
-	var realism := args.has("--realism") and not args.has("--legacy-presentation")
-	var study := args.has("--rifle-study")
+	const Light := preload("res://scripts/realism/vault_light.gd")
+	var realism := Light.enabled(args)
+	var study := Light.mode(args) == Light.Mode.STUDY
 	var study_script := load("res://scripts/rifle_pose.gd")
 	if output.is_empty() or study != is_instance_of(manager._reload_pose, study_script):
 		printerr("Missing output folder or unexpected rifle pose")

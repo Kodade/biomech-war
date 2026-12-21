@@ -1,5 +1,5 @@
 extends SceneTree
-## Run once normally and again with -- --realism in a disposable profile.
+## The runner supplies expected procedural modes independently of the game gate.
 var failures := 0
 
 
@@ -14,6 +14,14 @@ func check(ok: bool, label: String) -> void:
 
 
 func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	# Shadow the imported scene in this process only, leaving the checkout intact.
+	var invalid := PackedScene.new()
+	if args.has("--invalid-rifle"):
+		var empty := Node3D.new()
+		check(invalid.pack(empty) == OK, "pack invalid fixture")
+		empty.free()
+		invalid.take_over_path(preload("res://scripts/realism/rifle_pair.gd").RIFLE)
 	var arena := Node3D.new()
 	root.add_child(arena)
 	current_scene = arena
@@ -28,13 +36,15 @@ func run() -> void:
 	var manager = actor.weapon_manager
 	manager.set_process(false)
 	await process_frame
-	var args := OS.get_cmdline_user_args()
-	var enabled := args.has("--realism") and not args.has("--legacy-presentation")
-	if OS.get_cmdline_user_args().has("--expect-fallback"):
-		check(not actor.realism_active and manager._reload_pose != null, "invalid asset fallback")
-		quit(1 if failures else 0)
-		return
-	check((actor.get("realism_active") == true) == enabled and (manager._rifle != null) == enabled, "opt-in only")
+	var study := args.has("--expect-study")
+	var enabled := not (study or args.has("--legacy-presentation") or args.has("--expect-fallback"))
+	check(actor.realism_active == enabled and (manager._rifle != null) == enabled, "local rifle activation")
+	if not enabled:
+		var expected = load("res://scripts/rifle_pose.gd") if study else load("res://scripts/weapon_models.gd").ReloadPose
+		check(manager._reload_pose != null and manager._reload_pose.get_script() == expected,
+				"study pose" if study else "ordinary procedural pose")
+		check(manager._viewmodel_root.get_child(0).has_node("Gloves/Left")
+				and not actor._fp_sleeves.get_child(0).visible, "procedural gloves without duplicate arms")
 	if manager._rifle:
 		check(not actor._fp_sleeves.get_child(0).visible and not manager._reload_pose, "one set of arms")
 		await check_aim(actor, manager)

@@ -1,7 +1,8 @@
 # Stage A · AR-15 framing in Bio-Vault
 
 Launch Godot 4.7.2 with `-- --rifle-study` to try the local procedural rifle.
-Restart without the flag to restore the original presentation. Nothing is saved.
+Restart with `-- --legacy-presentation` for the original pose or without
+switches for the imported Resistance rifle. Nothing is saved.
 The support glove carries the wrist bridge, the sleeves turn toward the elbows
 and the magazine follows the hand offscreen briefly before returning from
 the left. The same rigid magazine stands in for both magazines. The existing
@@ -19,7 +20,7 @@ bash tools/rifle_walk.sh /tmp/bmw-stage-a
 bash tools/rifle_walk.sh /tmp/bmw-stage-a/clean --clean
 ```
 
-Each invocation writes a study and baseline pair with separate disposable
+Each invocation records study, baseline and default realism with separate
 profiles. Each run has a 150-second timeout and a 1,300-frame engine cap.
 Play study.mp4 and baseline.mp4 at 1×. Both follow the same 15-second route
 with no bots. Walk and strafe past the rack, turn, aim, fire four shots, reload
@@ -29,7 +30,7 @@ the second reload by switching to MP5 and back. Check for 29/116 on return.
 The script checks all 900 ticks for matching horizontal position, yaw, FOV,
 slot, ammo, reserve and reload time. Each trace.csv records projected centers
 before post-processing. Inspect silhouettes.png alongside projections.txt.
-The upper row is baseline and the lower row is the study. Columns show
+The rows show baseline, study and default realism from top to bottom. Columns show
 grip, clearance, fetch, insertion and return. Check the full frames around
 194, 204 and 213 for sleeve occlusion and the gap below the receiver.
 

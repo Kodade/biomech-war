@@ -7,6 +7,7 @@ const RocketScript := preload("res://scripts/projectile_rocket.gd")
 const GrenadeScript := preload("res://scripts/projectile_grenade.gd")
 const ArcClamp := preload("res://scripts/arc_clamp.gd")
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
+const VaultLight := preload("res://scripts/realism/vault_light.gd")
 const RiflePose := preload("res://scripts/rifle_pose.gd")
 const RifleRuntime := preload("res://scripts/realism/rifle_runtime.gd")
 const WeaponModelsScript := preload("res://scripts/weapon_models.gd")
@@ -1241,7 +1242,7 @@ func _refresh_viewmodel() -> void:
 		_reload_pose = null
 		owner_player.realism_active = true
 		_rifle.ready()
-	elif model_id == "ar15" and model.has_node("Gloves/Wrist") and OS.get_cmdline_user_args().has("--rifle-study"):
+	elif model_id == "ar15" and model.has_node("Gloves/Wrist") and VaultLight.mode() == VaultLight.Mode.STUDY:
 		_reload_pose = RiflePose.new(model)
 	else:
 		_reload_pose = WeaponModelsScript.ReloadPose.new(model)

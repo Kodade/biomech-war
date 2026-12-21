@@ -99,6 +99,11 @@ for t in test_assets_and_audio test_soundscape test_character_motion test_combat
   test_resistance_rig test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_vault_light test_rifle_runtime; do
   run_godot_test "$t" "$t"
 done
+run_godot_test test_rifle_invalid test_rifle_runtime -- --invalid-rifle --expect-fallback
+run_godot_test test_rifle_legacy test_rifle_runtime -- --legacy-presentation
+run_godot_test test_rifle_study test_rifle_runtime -- --rifle-study --expect-study
+run_godot_test test_rifle_study_explicit test_rifle_runtime -- --rifle-study --realism
+run_godot_test test_rifle_study_rollback test_rifle_runtime -- --legacy-presentation --rifle-study --realism
 run_godot_test test_rifle_rollback test_rifle_runtime -- --realism --legacy-presentation
 run_godot_test test_rifle_runtime_enabled test_rifle_runtime -- --realism
 run_godot_test test_rifle_performance test_rifle_performance -- --realism

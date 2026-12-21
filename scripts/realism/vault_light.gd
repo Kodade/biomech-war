@@ -2,11 +2,19 @@ extends RefCounted
 ## One switch for the room and local presentation. Legacy always wins.
 const PBR := preload("res://scripts/pbr_materials.gd")
 const Kit := preload("res://scripts/vault/kit.gd")
-const DEFAULT_ON := false
+enum Mode { LEGACY, STUDY, REALISM }
+
+
+static func mode(args := OS.get_cmdline_user_args()) -> Mode:
+	if args.has("--legacy-presentation"):
+		return Mode.LEGACY
+	if args.has("--rifle-study") and not args.has("--realism"):
+		return Mode.STUDY
+	return Mode.REALISM
 
 
 static func enabled(args := OS.get_cmdline_user_args()) -> bool:
-	return not args.has("--legacy-presentation") and (DEFAULT_ON or args.has("--realism"))
+	return mode(args) == Mode.REALISM
 
 
 # North lab spots already include layer 2. Trade the global blue keys for

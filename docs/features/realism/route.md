@@ -18,7 +18,7 @@ order for clean playback. Each MP4 uses 450 alternate frames from a 900-tick
 run and the same run's trimmed stereo game mix. Clean hides the entire HUD
 layer, including the bodycam post effect. The separate matrix isolates that
 effect with the HUD still visible. The baseline passes `--legacy-presentation`
-explicitly and rejects the imported rifle. The game still defaults to legacy.
+explicitly and rejects the imported rifle. The realism movie and matrix use the game default.
 
 | Seconds | Observable checks |
 | --- | --- |
@@ -118,7 +118,7 @@ The [lighting checks](light.md) produced 64 frames per mode across four
 scales with matching collision manifests. Warm rack highlights and cool
 containment reflections remain visible at 40%, though fine details soften.
 The original fill and flashlight mask returned on swap. Sector 7 kept the
-original fill. Default and combined rollback runs matched explicit legacy.
+original fill. Before activation, default and combined rollback runs matched explicit legacy.
 
 ## Remaining checks
 
@@ -127,5 +127,5 @@ arm clearance and rapid turns still need playtesting. The crossing rig has
 no AI or network identity.
 Seven texture handles still appear at shutdown as in Stage C. Fixed-rate
 movies cannot establish live frame time, physical input comfort or fresh
-viewer preference. Keep the shared default off pending those checks,
-target hardware QA and the full activation suite.
+viewer preference. Repeat those checks and target hardware QA on the integrated
+candidate before release.
