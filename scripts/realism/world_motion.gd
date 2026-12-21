@@ -107,6 +107,9 @@ func contact(
 	var i := 0 if side < 0 else 1
 	# Retain the crouched stance offset that the stride blends away.
 	target.z -= .134 * _crouch * weight * .85
+	# Shorten the back of the crouched stride. With a low hip, a trailing
+	# ankle pushes the guard through the floor even when its pivot clears.
+	target.z = lerpf(target.z, minf(target.z, -.12 + .28 * target.z), _crouch)
 	var normal := Vector3.UP
 	var height := 0.0
 	# Remote interpolation can move and turn the rig after physics.

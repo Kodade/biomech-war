@@ -275,9 +275,12 @@ func test_slope_turn(actor: Node3D, camera: Camera3D, ramp: StaticBody3D) -> voi
 		for distance in [2, 13, 20]:
 			actor.setup("Man", "Human Resistance")
 			var boots := [actor.left_foot, actor.right_foot]
+			var shins := [actor.left_shin, actor.right_shin]
 			var meshes := []
-			for boot in boots:
-				meshes.append(boot.get_node("Suit").mesh.get_faces())
+			var guards := []
+			for side in 2:
+				meshes.append(boots[side].get_node("Suit").mesh.get_faces())
+				guards.append(shins[side].get_node("Suit").mesh.get_faces())
 			var plants := [0, 0]
 			var lowest := INF
 			var turn_gap := 0.0
@@ -295,10 +298,13 @@ func test_slope_turn(actor: Node3D, camera: Camera3D, ramp: StaticBody3D) -> voi
 					samples += 1
 				if frame < 15:
 					continue
-				for shin: Node3D in [actor.left_shin, actor.right_shin]:
-					lowest_knee = minf(lowest_knee, ramp.to_local(shin.global_position).y)
+				var inverse := ramp.global_transform.affine_inverse()
 				for side in 2:
-					var pose: Transform3D = ramp.global_transform.affine_inverse() * boots[side].global_transform
+					# The knee pivot may clear a ramp while the guard clips it.
+					var shin: Transform3D = inverse * shins[side].global_transform
+					for vertex: Vector3 in guards[side]:
+						lowest_knee = minf(lowest_knee, (shin * vertex).y)
+					var pose: Transform3D = inverse * boots[side].global_transform
 					var gap := INF
 					for vertex: Vector3 in meshes[side]:
 						gap = minf(gap, (pose * vertex).y)
@@ -310,7 +316,7 @@ func test_slope_turn(actor: Node3D, camera: Camera3D, ramp: StaticBody3D) -> voi
 			print("Turn ", angle, " distance ", distance, " plants ", plants, " range mm ", lowest * 1000, " to ", turn_gap * 1000)
 			if distance == 20:
 				check(samples > 0 and samples <= 26, "shared support at most once per six ticks on slow walk")
-			check(lowest_knee > 0, "crouched knee above ramp")
+			check(lowest_knee > 0, "shin mesh above ramp, minimum %.3f mm" % (lowest_knee * 1000))
 			check(lowest > -.002, "crouch and turn clear ramp")
 			check(turn_gap < .005, "stopped boots stay planted through turn")
 			check(mini(plants[0], plants[1]) >= 10, "both boots plant repeatedly")
