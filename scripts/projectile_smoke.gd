@@ -16,6 +16,18 @@ var thrower: Node3D = null
 var _detonated: bool = false
 
 
+## Keep the opacity tween and the stress probe reading the same value.
+class PuffMaterial extends ShaderMaterial:
+	var albedo_color: Color:
+		set(value):
+			albedo_color = value
+			set_shader_parameter("tint", value)
+
+	func _init(color: Color) -> void:
+		shader = preload("res://shaders/smoke_puff.gdshader")
+		albedo_color = color
+
+
 ## Runtime smoke cloud volume registered in the `"smoke_volume"` node group.
 ## Exposes `get_smoke_radius()` and `is_smoke_active()` so AI / LOS queries can
 ## cleanly respect active smoke clouds without depending on visual child nodes.
@@ -253,14 +265,8 @@ static func spawn_smoke_volume(
 		puff.position = Vector3(rel_offset.x * safe_radius * 0.2, 0.25, rel_offset.z * safe_radius * 0.2)
 		puff.scale = Vector3.ONE * 0.35
 
-		var puff_mat := StandardMaterial3D.new()
 		var shade_shift: float = float(i % 3) * 0.03
-		puff_mat.albedo_color = Color(0.50 + shade_shift, 0.57 + shade_shift, 0.66 + shade_shift, 0.0)
-		puff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		puff_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		puff_mat.roughness = 1.0
-		puff_mat.metallic = 0.0
-		puff_mat.cull_mode = BaseMaterial3D.CULL_BACK
+		var puff_mat := PuffMaterial.new(Color(0.50 + shade_shift, 0.57 + shade_shift, 0.66 + shade_shift, 0.0))
 		puff.material_override = puff_mat
 		cloud_root.add_child(puff)
 
@@ -330,12 +336,7 @@ static func spawn_smoke_volume(
 	haze_sphere.rings = 6
 	haze.draw_pass_1 = haze_sphere
 
-	var haze_mat := StandardMaterial3D.new()
-	haze_mat.albedo_color = Color(0.56, 0.64, 0.74, 0.32)
-	haze_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	haze_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	haze_mat.roughness = 1.0
-	haze.material_override = haze_mat
+	haze.material_override = PuffMaterial.new(Color(0.56, 0.64, 0.74, 0.32))
 	haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	haze.position = Vector3(0.0, 0.65, 0.0)
 	cloud_root.add_child(haze)
