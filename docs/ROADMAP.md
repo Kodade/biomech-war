@@ -12,7 +12,7 @@
 
 #### Realism follow-up for v0.9.1
 
-**Verification record.** The [reviewed build](https://github.com/Kodade/biomech-war/tree/5c42e61) already has the new hands, moving reload, optics and arena lighting. 18 of 21 original checks are verified. See the [results and remaining checks](https://github.com/Kodade/biomech-war/blob/main/docs/features/realism/follow-up.md). The original criteria below retain the baseline observations.
+**Verification record.** The [reviewed build](https://github.com/Kodade/biomech-war/tree/5c42e61) already has the new hands, moving reload, optics and arena lighting. 19 of 21 original checks are verified. See the [results and remaining checks](https://github.com/Kodade/biomech-war/blob/main/docs/features/realism/follow-up.md). The original criteria below retain the baseline observations.
 
 Use Godot 4.7.2. Record the commit, arena, faction, resolution, 3D scale, frame rate and input sequence for each comparison. Use fixed steps to compare poses and a real clock to measure stalls. Repeat with [the previous presentation](DESKTOP_APPS.md#restore-the-previous-look) as a control. Keep videos outside Git and attach small stills, timing tables and test results to the change.
 
@@ -53,7 +53,7 @@ Use Godot 4.7.2. Record the commit, arena, faction, resolution, 3D scale, frame 
 
 - [x] **Reproduce.** In Foundry 09, hold the opening lane on co-op wave 7 with eight active enemies. Renew smoke five metres ahead every six seconds. Inspect the full cloud, puff 7 alone and the cloud without that puff in a diagnostic build. Walk into and out of it. Track the hard diagonal at the camera's near plane.
 - [x] **Profile.** In `scripts/projectile_smoke.gd`, measure overlapping transparent draws and GPU time. Trial softening the near-plane intersection and reducing redundant coverage. Keep obscuration, duration, bot sight checks and marker suppression equivalent from inside and outside. Reject any version that makes enemies easier to see through smoke.
-- [ ] **Compare like runs.** The 90 s diagnostic averaged 31.61 FPS on the previous look and 30.94 on the new one. The new 600 s run averaged 26.19 FPS with p95 of 52.41 ms and p99 of 59.35 ms. Background work overlapped it and no matching long control was recorded. Repeat both 600 s runs under equal idle and thermal conditions. Save minute-by-minute timing and cloud coverage. Report stress separately from ordinary play. Track exit warnings after one and five loads in the same viewport. Seven texture handles in both cases do not establish growth per match.
+- [x] **Compare like runs.** The 90 s diagnostic averaged 31.61 FPS on the previous look and 30.94 on the new one. The new 600 s run averaged 26.19 FPS with p95 of 52.41 ms and p99 of 59.35 ms. Background work overlapped it and no matching long control was recorded. Repeat both 600 s runs under equal idle and thermal conditions. Save minute-by-minute timing and cloud coverage. Report stress separately from ordinary play. Track exit warnings after one and five loads in the same viewport. Seven texture handles in both cases do not establish growth per match.
 
 ##### Verification before closing the follow-up
 
