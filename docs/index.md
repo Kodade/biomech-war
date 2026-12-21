@@ -2,7 +2,7 @@
 
 A dark biomechanical first-person shooter set in the ruins of 2029. Fight bots solo, survive co-op waves or host your friends across four night arenas. Free for macOS, Windows and Linux.
 
-**Current release: [v0.9.1](CHANGELOG.md)**, 21 December 2026 · [Download](https://biomechwar.kodade.com/#download)
+**Current release: [{{ release_tag }}](CHANGELOG.md)** · [Download](https://biomechwar.kodade.com/#download)
 
 ## Start here
 
@@ -22,7 +22,7 @@ A dark biomechanical first-person shooter set in the ruins of 2029. Fight bots s
 | [Graphics, audio and comfort](guide/settings.md) | Raise your frame rate, tune sound and reduce motion |
 | [Troubleshooting](guide/troubleshooting.md) | Fix install, performance, input and connection problems |
 
-## What is in v0.9.1 {#features}
+## What you can play {#features}
 
 - Free-for-All, Team Deathmatch and ten-wave co-op survival with bosses, on four arenas.
 - Guided Sector 7 Practice, solo Skirmish and bots at three difficulty levels.
@@ -32,7 +32,7 @@ A dark biomechanical first-person shooter set in the ruins of 2029. Fight bots s
 
 Character and faction choices are cosmetic. Every operator has the same health, speed and hitbox.
 
-**Still being playtested:** physical mouse and controller feel, and back-to-back rematches between different households. See [what is still open](CHANGELOG.md#091-2026-12-21).
+See the [release notes](CHANGELOG.md) for recent changes and outstanding playtests.
 
 ## Controls
 
@@ -52,4 +52,4 @@ Developers and modders can run the game in the Godot editor. See [Run from sourc
 
 ## About these docs {#previewing-these-docs-locally}
 
-These pages describe stable v0.9.1. Plans and proposals live in the [Roadmap](ROADMAP.md) and are not in the game until a release says so. Technical pages for builders and server hosts are under **Development** in the navigation. Found a mistake? [Open an issue](https://github.com/Kodade/biomech-war/issues).
+These pages describe the stable desktop release. Plans and proposals live in the [Roadmap](ROADMAP.md) and are not in the game until a release says so. Technical pages for builders and server hosts are under **Development** in the navigation. Found a mistake? [Open an issue](https://github.com/Kodade/biomech-war/issues).

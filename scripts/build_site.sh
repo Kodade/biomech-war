@@ -10,7 +10,9 @@ rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/brand" "$OUT_DIR/fonts"
 
 # 1. Landing page (HTML / CSS / JS)
-cp "$ROOT_DIR/web/index.html" "$ROOT_DIR/web/styles.css" "$ROOT_DIR/web/app.js" "$OUT_DIR/"
+cp "$ROOT_DIR/web/styles.css" "$ROOT_DIR/web/app.js" "$OUT_DIR/"
+TAG="$(python3 "$ROOT_DIR/scripts/site_release.py")"
+sed "s/{{ release_tag }}/$TAG/g" "$ROOT_DIR/web/index.html" > "$OUT_DIR/index.html"
 
 # 2. Root web icons, manifest, and Open Graph image
 cp "$ROOT_DIR/assets/brand/web/favicon.ico" \
@@ -38,12 +40,14 @@ cp "$ROOT_DIR/assets/fonts/"*.woff2 "$OUT_DIR/fonts/"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 cp "$ROOT_DIR/mkdocs.yml" "$STAGE/"
+mkdir "$STAGE/scripts"
+cp "$ROOT_DIR/scripts/site_release.py" "$STAGE/scripts/"
 cp -R "$ROOT_DIR/docs" "$STAGE/docs"
 cp "$ROOT_DIR/CHANGELOG.md" "$STAGE/docs/CHANGELOG.md"
 
 # 5. Build MkDocs into /docs/
 if command -v uvx >/dev/null 2>&1; then
-  (cd "$STAGE" && uvx --with mkdocs-material mkdocs build --strict -d "$OUT_DIR/docs")
+  (cd "$STAGE" && uvx --with 'mkdocs-material>=9.5,<10' mkdocs@1.6.1 build --strict -d "$OUT_DIR/docs")
 else
   (cd "$STAGE" && mkdocs build --strict -d "$OUT_DIR/docs")
 fi

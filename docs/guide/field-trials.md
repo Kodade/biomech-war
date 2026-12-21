@@ -4,7 +4,7 @@ Field Trials are experimental modes, equipment and challenges. They are marked *
 
 Select **FIELD TRIALS** on the main menu. Choose an arena where the trial offers one, then select a trial to deploy. Arrows or D-pad move, **Enter** or **A** selects, **Esc** or **B** goes back.
 
-These trials are playable in v0.9.1. They are still being playtested, and their rules may change.
+These trials are still being playtested, and their rules may change.
 
 | Trial | Where | Players |
 | --- | --- | --- |

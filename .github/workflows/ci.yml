@@ -47,6 +47,7 @@ jobs:
         run: |
           python -m pip install --quiet "mkdocs-material>=9.5,<10"
           bash scripts/build_site.sh
+          python3 -B tests/test_site_release.py
 
       - name: Exercise desktop release workflow offline
         run: bash tests/test_release_desktop.sh
@@ -68,6 +69,7 @@ jobs:
           bash -n play.sh
           bash -n scripts/build_site.sh
           bash -n scripts/check_site.sh
+          bash -n scripts/install_site_agent.sh
           bash -n scripts/build_desktop.sh
           bash -n scripts/sign_macos_dmg.sh
           bash -n tests/run_all.sh

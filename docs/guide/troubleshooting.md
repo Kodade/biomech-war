@@ -6,7 +6,7 @@ Find your symptom, try the fix, then check the expected result. If nothing works
 
 | Symptom | Fix |
 | --- | --- |
-| macOS says the app is damaged or cannot be verified | Delete the app, download `BioMechWar-v0.9.1-macOS-signed.dmg` again from the [release page](https://github.com/Kodade/biomech-war/releases/latest) and drag a fresh copy to Applications. Do not use a Mac `.zip` from an older release. |
+| macOS says the app is damaged or cannot be verified | Delete the app, download `BioMechWar-{{ release_tag }}-macOS-signed.dmg` again from the [release page](https://github.com/Kodade/biomech-war/releases/latest) and drag a fresh copy to Applications. Do not use a Mac `.zip` from an older release. |
 | Windows warns about an unrecognized app | Check that the ZIP came from the official release page. Extract the whole ZIP before running `BioMechWar.exe`. |
 | Linux: `Permission denied` | Run `chmod +x BioMechWar.x86_64` in the game folder, then start it again. |
 | Linux: the window does not open or reports a Vulkan error | Install or update your GPU's Vulkan driver, then try again |
@@ -38,7 +38,7 @@ Find your symptom, try the fix, then check the expected result. If nothing works
 
 See [When a friend cannot join](../PLAYING_MULTIPLAYER.md#when-a-friend-cannot-join) for step-by-step fixes. The most common causes:
 
-- **Different versions.** Everyone must run v0.9.1. Check the badge on the main menu.
+- **Different versions.** Everyone must run the same version. Check the badge on the main menu.
 - **The host's router does not forward UDP port 7777.** The lobby shows **NAT: LAN ONLY (UPnP UNAVAILABLE)**. Use a shared private network such as Tailscale, or a dedicated server.
 - **An expired or mistyped code.** Codes look like `S7-4829`. Ask the host to read the current code from the lobby.
 
