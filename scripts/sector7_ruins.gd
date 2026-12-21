@@ -72,6 +72,7 @@ func _ready() -> void:
 		_build_industrial_details()
 	_build_warning_lights()
 	_build_landmark_cues()
+	preload("res://scripts/realism/arena_details.gd").install(self, "sector7_ruins")
 	_session.start_session(_get_pickup_defs(), _get_bot_spawns())
 
 
@@ -133,9 +134,11 @@ func _build_atmosphere() -> void:
 		weather.seed = 732
 		weather.frequency = 0.013
 		weather.fractal_octaves = 6
-		_clouds = ImageTexture.create_from_image(weather.get_seamless_image(384, 384))
+		var noise := weather.get_seamless_image(384, 384)
+		_clouds = ImageTexture.create_from_image(noise)
 		sky_mat.set_shader_parameter("cloud", _clouds)
-		_asphalt_mat.set_shader_parameter("basins", _clouds)
+		_asphalt_mat.set_shader_parameter("basins",
+			preload("res://scripts/realism/arena_details.gd").drainage(noise, _clouds))
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky

@@ -30,6 +30,7 @@ func _ready() -> void:
 	_build_service()
 	_build_dispatch()
 	_light_yard()
+	preload("res://scripts/realism/arena_details.gd").install(self, "switchyard_12")
 	_session.start_session(_pickups(), _bots(side))
 	if GameConfig.private_yard:
 		# The multiplayer load barrier creates the local HUD later.

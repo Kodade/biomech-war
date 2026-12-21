@@ -64,6 +64,14 @@ run_step() {
   if [[ "$name" == "Rendered spread "* ]] && ! grep -qx 'PASS rendered spread' "$log"; then
     errs="$errs Missing rendered spread result"
   fi
+  if [[ "$name" == spread-* ]] && ! grep -qx 'PASS headless spread' "$log"; then
+    errs="$errs Missing headless spread result"
+  fi
+  if [[ "$name" == cases-rendered-* ]]; then
+    grep -qx 'PASS rendered cases' "$log" || errs="$errs Missing rendered case result"
+  elif [[ "$name" == cases-* ]]; then
+    grep -qx 'PASS headless cases' "$log" || errs="$errs Missing headless case result"
+  fi
   if [ "$rc" -eq 0 ] && [ -z "$errs" ]; then
     echo "--> PASS: $name"
     PASSED+=("$name")
@@ -131,18 +139,38 @@ run_godot_test test_rifle_runtime_enabled test_rifle_runtime -- --realism
 run_godot_test test_rifle_performance test_rifle_performance -- --realism
 run_godot_test test_realism_stride_legacy test_realism_stride -- --legacy-presentation
 
-# GPU particle creation changes the global random stream only with a display.
-if [ "${RENDERED_TESTS:-0}" = 1 ]; then
-  for mode in default legacy-presentation invalid-rifle; do
-    profile="$LOG_DIR/rendered-$mode"
+# Compare fresh processes so resource caches and RNG state cannot cross runs.
+for mode in realism legacy-presentation; do
+  ARENA_OUT="$LOG_DIR/arena-$mode" run_godot_test "arena-$mode" test_realism_arenas -- "--$mode"
+  run_godot_test "impacts-$mode" test_realism_impacts -- "--$mode"
+  run_godot_test "cases-$mode" test_realism_cases -- "--$mode"
+  if [ "${RENDERED_TESTS:-0}" = 1 ]; then
+    profile="$LOG_DIR/rendered-cases-$mode"
     mkdir -p "$profile"
-    flag="--$mode"
-    if [ "$mode" = default ]; then flag=""; fi
-    CHECK_GODOT_ERRORS=1 run_step "Rendered spread $mode" env HOME="$profile" CFFIXED_USER_HOME="$profile" \
+    CHECK_GODOT_ERRORS=1 run_step "cases-rendered-$mode" env HOME="$profile" CFFIXED_USER_HOME="$profile" \
       XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
       timeout 40 "$GODOT" --windowed --resolution 640x360 --audio-driver Dummy --fixed-fps 60 \
-      -s tests/test_rendered_spread.gd -- ${flag:+"$flag"}
+      -s tests/test_realism_cases.gd -- --rendered-cases "--$mode"
+  fi
+done
+for map in sector7_ruins foundry_09 deadlock_bridge switchyard_12; do
+  run_step "Arena parity $map" cmp "$LOG_DIR/arena-realism/$map.txt" "$LOG_DIR/arena-legacy-presentation/$map.txt"
+done
+
+for mode in default legacy-presentation invalid-rifle; do
+  for effects in dry wet; do
+    run_godot_test "spread-$mode-$effects" test_rendered_spread -- --headless-spread "--$mode" "--$effects"
+    if [ "${RENDERED_TESTS:-0}" = 1 ]; then
+      profile="$LOG_DIR/rendered-$mode-$effects"
+      mkdir -p "$profile"
+      CHECK_GODOT_ERRORS=1 run_step "Rendered spread $mode $effects" env HOME="$profile" CFFIXED_USER_HOME="$profile" \
+        XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
+        timeout 40 "$GODOT" --windowed --resolution 640x360 --audio-driver Dummy --fixed-fps 60 \
+        -s tests/test_rendered_spread.gd -- "--$mode" "--$effects"
+    fi
   done
+done
+if [ "${RENDERED_TESTS:-0}" = 1 ]; then
   for script in test_power_cover test_throwables; do
     profile="$LOG_DIR/rendered-$script"
     mkdir -p "$profile"

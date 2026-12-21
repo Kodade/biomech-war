@@ -108,9 +108,12 @@ func _pour(side: int) -> void:
 		mesh.rings = 28 if stream else 0
 		var mat := ShaderMaterial.new()
 		mat.shader = Melt
-		mat.set_shader_parameter("cooling", side > 0)
+		if stream and preload("res://scripts/realism/vault_light.gd").enabled():
+			mat.shader = preload("res://scripts/realism/arena_pour.gdshader")
+		else:
+			mat.set_shader_parameter("cooling", side > 0)
+			mat.set_shader_parameter("stream", stream)
 		mat.set_shader_parameter("scale_map", preload("res://assets/textures/worn_plaster_wall_diff_1k.jpg"))
-		mat.set_shader_parameter("stream", stream)
 		mesh.material = mat
 		var item := MeshInstance3D.new()
 		item.name = ("Stream" if stream else "Bath") + ("West" if side < 0 else "East")
