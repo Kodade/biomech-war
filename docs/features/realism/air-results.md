@@ -123,7 +123,7 @@ b9a1935 M | 3 | 59.966 | 19.013 | 20.275 | 2082 | 1516 | 606.3
 
 The baseline kept eight enemies active over 15,321 frames and renewed the cloud every six seconds. All ten images showed dense smoke with the diagonal cut visible over the weapon. Background CPU sampled every ten seconds had a 5.0% median and a 29.76% peak across eight cores. No thermal warning was reported. These samples do not establish equal chip temperatures. RSS is the measured peak in MiB. Each minute counts intervals by start time. Changed/800 measures the central samples whose brightness differed from the clear reference.
 
-The corrected modern attempt lost focus after five measured minutes. Physical input interrupted the retry during minute seven. Neither produced a complete timing file. The console locked before a fresh trial. Complete the corrected modern run and both legacy runs before comparing presentations. This baseline alone cannot establish an improvement or the separate 60 FPS stress goal.
+The corrected modern attempt lost focus after five measured minutes. Physical input interrupted the retry. Each attempt saved six of ten cloud images. Neither produced a complete timing file. The console locked before a fresh trial. Complete the corrected modern run and both legacy runs before comparing presentations. This baseline alone cannot establish an improvement or the separate 60 FPS stress goal.
 
 Build | FPS | p95 | p99 | Frames | RSS
 --- | ---: | ---: | ---: | ---: | ---:
