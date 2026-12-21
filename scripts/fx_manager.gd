@@ -557,6 +557,10 @@ class ShotPool extends Node3D:
 		var ground: float
 		var age := 2.0
 
+		# The pool can outlive a paused viewmodel waiting to eject brass.
+		func expired() -> bool:
+			return age >= 1.35
+
 	var slots: Array[Shot] = []
 	var cursor := 0
 	var rng := RandomNumberGenerator.new()
@@ -658,7 +662,7 @@ class ShotPool extends Node3D:
 	func _process(delta: float) -> void:
 		var active := false
 		for shot in slots:
-			if shot.age >= 1.35:
+			if shot.expired():
 				continue
 			shot.age += delta
 			active = true
@@ -680,5 +684,5 @@ class ShotPool extends Node3D:
 					shot.velocity *= Vector3(0.55, -0.32, 0.55)
 					shot.spin *= 0.44
 					shot.casing.rotation.z = PI * 0.5
-				shot.casing.visible = shot.age < 1.35
+				shot.casing.visible = not shot.expired()
 		set_process(active)

@@ -2,6 +2,8 @@ extends Node3D
 ## Detached local presentation. The local manager can retain both scenes for one round.
 const RIFLE := "res://assets/realism/rifle/ar15.glb"
 const ARMS := "res://assets/realism/arms/resistance.glb"
+const INFILTRATOR := "res://assets/realism/arms/infiltrator.glb"
+const ARM_PATHS := {"Human Resistance": ARMS, "Biomech Infiltrator": INFILTRATOR}
 const MARKERS := {
 	"GripRight": Vector3(0, -.082, .102), "GripLeft": Vector3(0, .006, -.213),
 	"MagWell": Vector3(0, -.035, -.035), "Sight": Vector3(0, .082, .01),
@@ -23,6 +25,12 @@ const SKIN_SIZE := {
 	"Suede": Vector3(.20,.14,.46),
 }
 
+const ARMOR_SIZE := {
+	"Glove": SKIN_SIZE.Glove, "Seal": Vector3(.58,.36,.52),
+	"Carapace": Vector3(.49,.33,.57), "Titanium": Vector3(.45,.26,.47),
+	"Status": Vector3(.18,.07,.31),
+}
+
 var rifle: Node3D
 var arms: Node3D
 var rig: Skeleton3D
@@ -34,18 +42,24 @@ var bone_rests: Array[Transform3D] = []
 # Keep resources, never a live skeleton or animation state, between equips.
 class Assets:
 	var gun: PackedScene
+	var carbine: PackedScene
 	var sleeves: PackedScene
+	var skin: String
 
 
 static func load_assets() -> Assets:
 	var assets := Assets.new()
 	assets.gun = _scene(RIFLE)
-	assets.sleeves = _scene(ARMS)
+	# Resolve the autoload after startup, including in standalone SceneTree tests.
+	var config := (Engine.get_main_loop() as SceneTree).root.get_node("GameConfig")
+	assets.skin = config.character_skin
+	if ARM_PATHS.has(assets.skin):
+		assets.sleeves = _scene(ARM_PATHS[assets.skin])
 	return assets
 
 
 static func create(assets: Assets = load_assets()):
-	return _assemble(assets.gun, assets.sleeves)
+	return _assemble(assets.gun, assets.sleeves, assets.skin == "Biomech Infiltrator")
 
 
 static func _scene(path: String) -> PackedScene:
@@ -54,7 +68,7 @@ static func _scene(path: String) -> PackedScene:
 	return load(path) as PackedScene
 
 
-static func _assemble(gun: PackedScene, sleeves: PackedScene):
+static func _assemble(gun: PackedScene, sleeves: PackedScene, armored := false):
 	if not gun or not sleeves or not gun.can_instantiate() or not sleeves.can_instantiate():
 		return null
 	var pair = new()
@@ -68,13 +82,13 @@ static func _assemble(gun: PackedScene, sleeves: PackedScene):
 		pair.add_child(instance)
 	pair.rifle = pair.get_child(0)
 	pair.arms = pair.get_child(1)
-	if not pair._validate():
+	if not pair._validate(armored):
 		pair.free()
 		return null
 	return pair
 
 
-func _validate() -> bool:
+func _validate(armored: bool) -> bool:
 	# Allow only the authored presentation hierarchy, never physics or lights.
 	for node in find_children("*", "", true, false):
 		if node.get_class() not in ["Node3D", "MeshInstance3D", "Skeleton3D", "AnimationPlayer"]:
@@ -113,19 +127,19 @@ func _validate() -> bool:
 			if box.end.distance_to(expected.end) > .001:
 				return false
 		rests[part.name] = part.transform
-	return _validate_arms()
+	return _validate_arms(ARMOR_SIZE if armored else SKIN_SIZE)
 
 
-func _validate_arms() -> bool:
+func _validate_arms(sizes: Dictionary) -> bool:
 	rig = arms.get_node_or_null("Resistance/Skeleton3D") as Skeleton3D
 	player = arms.get_node_or_null("AnimationPlayer") as AnimationPlayer
 	if not rig or not player or rig.get_bone_count() != 38 or player.root_node != NodePath(".."):
 		return false
 	if player.autoplay != "" or player.get_animation_list().size() != POSES.size():
 		return false
-	if arms.find_children("*", "", true, false).size() != 10 or rig.get_child_count() != 7:
+	if arms.find_children("*", "", true, false).size() != sizes.size() + 3 or rig.get_child_count() != sizes.size():
 		return false
-	for label in SKIN_SIZE:
+	for label in sizes:
 		var mesh := rig.get_node_or_null(label) as MeshInstance3D
 		if not mesh or not mesh.skin or mesh.skin.get_bind_count() != 38:
 			return false
@@ -139,7 +153,7 @@ func _validate_arms() -> bool:
 		if (surface.surface_get_format(0) & required) != required:
 			return false
 		var box := mesh.mesh.get_aabb()
-		var minimum: Vector3 = SKIN_SIZE[label]
+		var minimum: Vector3 = sizes[label]
 		if box.size.x < minimum.x or box.size.y < minimum.y or box.size.z < minimum.z:
 			return false
 		if not box.is_finite() or not box.has_volume() or not AABB(Vector3(-.34,-.4,-.31), Vector3(.68,.46,.69)).encloses(box):

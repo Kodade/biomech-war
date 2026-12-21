@@ -14,6 +14,7 @@ var glass := ShaderMaterial.new()
 var clearance := .4
 var _distance_scale := (.4 - .08) / 1.08
 var _elapsed := 0.0
+var reload_duration := 1.9
 var _empty := false
 
 
@@ -22,7 +23,7 @@ static func eligible(model: String, actor: CharacterBody3D) -> bool:
 		return false
 	if not actor or not actor.has_method("realism_carry") or not actor.is_local_authority():
 		return false
-	if GameConfig.character_skin != "Human Resistance" or not ResourceLoader.exists(MOTION_PATH):
+	if not Pair.ARM_PATHS.has(GameConfig.character_skin) or not ResourceLoader.exists(MOTION_PATH):
 		return false
 	return true
 
@@ -30,6 +31,11 @@ static func eligible(model: String, actor: CharacterBody3D) -> bool:
 static func create(model: String, actor: CharacterBody3D, assets: Pair.Assets):
 	if not assets or not eligible(model, actor):
 		return null
+	# The inventory caches resources at deployment. A changed cosmetic needs
+	# fresh sleeves on re-equip, never a live skeleton from another operator.
+	if assets.skin != GameConfig.character_skin:
+		assets.skin = GameConfig.character_skin
+		assets.sleeves = Pair._scene(Pair.ARM_PATHS[assets.skin])
 	var imported := Pair.create(assets) as Pair
 	if not imported:
 		return null
@@ -104,6 +110,11 @@ func probe(camera: Camera3D, actor: CharacterBody3D) -> void:
 			clearance = minf(clearance, ray.from.distance_to(hit.position))
 
 
+# Slot-specific eye relief and reload framing stay on the visual side.
+func framing_offset(_manager: Node3D) -> Vector3:
+	return Vector3.ZERO
+
+
 func present(manager: Node3D, delta: float, ads: bool) -> void:
 	var actor: CharacterBody3D = manager.owner_player
 	var shake := GameConfig.get_camera_shake_scale()
@@ -111,11 +122,12 @@ func present(manager: Node3D, delta: float, ads: bool) -> void:
 	var angle: Vector3 = manager._recoil_rot.limit_length(.04 if ads else .085) * shake
 	if not ads:
 		angle += manager._view_lag * shake
-	var offset: Vector3 = manager._base_pos + carry + manager._recoil_offset.limit_length(.024) * shake
+	var offset: Vector3 = manager._base_pos + framing_offset(manager) + carry + manager._recoil_offset.limit_length(.024) * shake
 	# Holding aim keeps the camera narrow through reload. Move the entire
 	# assembly together so neither wrist nor the world camera needs correction.
 	var narrow := 1.0 - smoothstep(56.0, 78.0, manager.camera.fov)
-	var lift := smoothstep(0, .32, _elapsed) - smoothstep(1.58, 1.9, _elapsed)
+	var phase := _elapsed / reload_duration
+	var lift := smoothstep(0, .32/1.9, phase) - smoothstep(1.58/1.9, 1, phase)
 	var framing := narrow * lift
 	offset += Vector3(.035, .055, -.14) * framing
 	# Scale about the eye to pull the muzzle in without changing the sight line.

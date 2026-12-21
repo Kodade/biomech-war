@@ -1,9 +1,10 @@
 # Stage C local AR runtime
 
 See [Stage C](stage-c.md) for the integrated moving route and evidence.
-The local Human Resistance AR-15 uses the imported pair by default.
-See the [launch flags](light.md#activation-contract) for rollback and study mode. Both Resistance body choices use the same
-pair. An invalid pair, Infiltrator or R-6 follows the existing model path.
+The local AR-15 uses the imported pair by default for both factions.
+See the [launch flags](light.md#activation-contract) for rollback and study mode. Both body choices share the same grip targets.
+[Stage E](infiltrator.md) adds the armored rig and [1911 and M24 grips](grips.md).
+[Stage F](carbines.md) adds the MP5 and trial R-6. Invalid assets use the existing model path.
 
 WeaponManager owns ammo, the 1.90 s countdown and shot origins. Its child
 ViewmodelRoot compensates for the manager transform and presents the

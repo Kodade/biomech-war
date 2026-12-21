@@ -53,6 +53,10 @@ func run() -> void:
 	print("Imported ", actor.get("realism_active"), " initial emitters ", pool.get_child_count())
 	gun.switch_slot(8)
 	ok = ok and gun.current_slot == 8 and not gun._is_scoped
+	if not args.has("--baseline"):
+		ok = ok and (gun._rifle != null) == imported and actor.realism_active == imported
+		if imported:
+			ok = ok and gun._rifle.pair.rig != null and not gun._rifle.pistol
 	var target := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()

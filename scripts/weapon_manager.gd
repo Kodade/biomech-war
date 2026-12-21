@@ -9,6 +9,8 @@ const ArcClamp := preload("res://scripts/arc_clamp.gd")
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
 const VaultLight := preload("res://scripts/realism/vault_light.gd")
 const RiflePose := preload("res://scripts/rifle_pose.gd")
+const Carbines := preload("res://scripts/realism/carbines.gd")
+const GripRuntime := preload("res://scripts/realism/grip_runtime.gd")
 const RifleRuntime := preload("res://scripts/realism/rifle_runtime.gd")
 const WeaponModelsScript := preload("res://scripts/weapon_models.gd")
 
@@ -396,7 +398,7 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 		GameConfig.SoloSession.ECHO:
 			weapons[6].merge({"name": "ECHO PUCK", "model_id": "echo"}, true)
 	# Pay for both imports during deployment even when opening with another gun.
-	if RifleRuntime.eligible(weapons[1].model_id, owner_player):
+	if RifleRuntime.eligible("ar15", owner_player):
 		_rifle_assets = RifleRuntime.Pair.load_assets()
 	_send_input.call_deferred("equip", current_slot)
 
@@ -502,6 +504,8 @@ func _process(delta: float) -> void:
 	# Sniper scope: holding ADS on a "scoped" weapon swaps to the full-screen optic overlay
 	var cur: Dictionary = weapons[current_slot]
 	_set_scoped(is_ads and bool(cur.get("scoped", false)))
+	if _rifle is GripRuntime and not _rifle.pistol:
+		_viewmodel_root.visible = _rifle.raise < 1
 
 	_update_plasma_heat(delta)
 	_handle_slot_keys()
@@ -531,7 +535,12 @@ func _set_scoped(scoped: bool) -> void:
 func clear_scope() -> void:
 	_cancel_reload()
 	if _rifle:
+		if _rifle is Carbines:
+			_rifle.reset()
+			_muzzle_flash_timer = 0
+			_muzzle_light.hide()
 		_rifle.set_aim(false)
+		_viewmodel_root.show()
 		owner_player.hud.set_reflex_aim(false)
 	_set_scoped(false)
 
@@ -661,6 +670,8 @@ func _handle_reload() -> void:
 func _cancel_reload() -> void:
 	if _reloading:
 		if _rifle:
+			if _rifle is GripRuntime:
+				_rifle.locked = _rifle.pistol and weapons[current_slot].mag == 0
 			_rifle.reset()
 		if _reload_pose:
 			_reload_pose.sample(0.0)
@@ -738,6 +749,8 @@ func _fire_once(w: Dictionary) -> void:
 	var muzzle_pos: Vector3 = _get_muzzle_world_position()
 	match w["type"]:
 		"hitscan":
+			if _rifle is GripRuntime:
+				_rifle.fire(w.mag == 0)
 			_trigger_muzzle_flash()
 			if am != null:
 				am.play_gunshot(w["name"])
@@ -907,7 +920,13 @@ func _trigger_muzzle_flash() -> void:
 		var port := _port.global_position if is_instance_valid(_port) else to_global(Vector3(0.03, 0.02, 0))
 		var floor_y := owner_player.global_position.y if is_instance_valid(owner_player) else global_position.y - 1.4
 		var flash := _active_muzzle.global_position if _rifle else _get_muzzle_world_position()
-		_shot_pool.emit_shot(id, flash, port, global_basis, floor_y)
+		var index := _shot_pool.cursor
+		_shot_pool.emit_shot("ar15" if id == "r6" and _rifle else id, flash, port, global_basis, floor_y)
+		if _rifle is Carbines:
+			_rifle.extract(_shot_pool.slots[index])
+		elif _rifle is GripRuntime:
+			_rifle.pending_case = _shot_pool.slots[index]
+			_rifle.pending_case.casing.hide()
 	_muzzle_light.visible = true
 	_muzzle_light.light_energy = 13.0
 	_muzzle_flash_timer = 0.05
@@ -915,7 +934,8 @@ func _trigger_muzzle_flash() -> void:
 
 func _get_muzzle_world_position() -> Vector3:
 	if _rifle:
-		return to_global(WeaponModelsScript.DEFAULT_MUZZLE_OFFSETS.ar15)
+		var id: String = weapons[current_slot].model_id
+		return to_global(WeaponModelsScript.DEFAULT_MUZZLE_OFFSETS["ar15" if id == "r6" else id])
 	if _active_muzzle != null and is_instance_valid(_active_muzzle) and _active_muzzle.is_inside_tree():
 		# Carry is local. Keep replicated tracers and sound at the original source.
 		if _reload_pose is RiflePose:
@@ -1228,10 +1248,20 @@ func _refresh_viewmodel() -> void:
 	var w: Dictionary = weapons[current_slot]
 	var model_id: String = w["model_id"]
 	if _rifle:
+		if _rifle is GripRuntime or _rifle is Carbines:
+			_rifle.reset()
+		_viewmodel_root.show()
 		owner_player.realism_active = false
 		owner_player.hud.set_reflex_aim(false)
 	_viewmodel_root.transform = Transform3D.IDENTITY
-	_rifle = RifleRuntime.create(model_id, owner_player, _rifle_assets)
+	# Each local adapter owns its model IDs. Return null for unsupported or invalid assets.
+	_rifle = null
+	for adapter in [GripRuntime, Carbines]:
+		_rifle = adapter.equip(model_id, owner_player, _rifle_assets, w)
+		if _rifle:
+			break
+	if not _rifle:
+		_rifle = RifleRuntime.create(model_id, owner_player, _rifle_assets)
 	var model: Node3D = _rifle.pair if _rifle else WeaponModelsScript.build_weapon_model(model_id)
 	if current_slot == 5 and GameConfig.support_enabled(GameConfig.SupportTrial.ARC):
 		ArcClamp.add_coils(model)

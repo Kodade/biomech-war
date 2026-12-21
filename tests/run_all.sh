@@ -99,9 +99,18 @@ for t in test_assets_and_audio test_soundscape test_character_motion test_combat
   test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_deployment_options test_settings_integration \
   test_round_presets test_round_compatibility test_field_trials test_switchyard_12 test_splicer test_signal_theft \
   test_field_kit_trials test_last_signal test_local_challenge \
-  test_resistance_rig test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_vault_light test_rifle_runtime; do
+  test_resistance_rig test_infiltrator_arms test_realism_grips test_carbines test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_vault_light test_rifle_runtime; do
   run_godot_test "$t" "$t"
 done
+run_godot_test test_infiltrator_motion test_rifle_motion -- --infiltrator
+run_godot_test test_infiltrator_runtime test_rifle_runtime -- --infiltrator
+run_godot_test test_infiltrator_invalid test_rifle_runtime -- --infiltrator --invalid-arms --expect-fallback
+run_godot_test test_infiltrator_legacy test_rifle_runtime -- --infiltrator --legacy-presentation
+run_godot_test test_grips_legacy test_realism_grips -- --realism --legacy-presentation
+run_godot_test test_grips_missing test_realism_grips -- --missing-arms
+run_godot_test test_carbines_legacy test_carbines -- --legacy-presentation
+run_godot_test test_carbines_missing test_carbines -- --missing-arms
+run_godot_test test_carbines_invalid test_carbines -- --invalid-r6
 run_godot_test test_rifle_invalid test_rifle_runtime -- --invalid-rifle --expect-fallback
 run_godot_test test_rifle_legacy test_rifle_runtime -- --legacy-presentation
 run_godot_test test_rifle_study test_rifle_runtime -- --rifle-study --expect-study

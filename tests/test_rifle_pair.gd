@@ -97,7 +97,7 @@ func verify() -> void:
 				else:
 					for i in skin.size():
 						assert(skin[i].distance_to(initial[i]) < .01)
-		print(pose, " clear on all seven surfaces at six roll samples")
+		print(pose, " clear on all surfaces at six roll samples")
 	pair.free()
 	print("PASS detached rifle pair, rejection, sleeve framing and regrip")
 	quit(0)
@@ -107,7 +107,11 @@ func verify() -> void:
 func skin_faces(rig: Skeleton3D) -> PackedVector3Array:
 	var skin := PackedVector3Array()
 	for mesh: MeshInstance3D in rig.get_children():
-		var vertices := SkinProbe.deform(mesh, rig)
+		var vertices: PackedVector3Array
+		if mesh.name in [&"Carapace", &"Titanium", &"Status"]:
+			vertices = rigid_vertices(mesh, rig)
+		else:
+			vertices = SkinProbe.deform(mesh, rig)
 		var indices: PackedInt32Array = mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
 		for index in indices:
 			skin.append(vertices[index] * 1000)
@@ -129,3 +133,19 @@ func clear_edges(faces: PackedVector3Array, target: TriangleMesh) -> bool:
 				print("Intersection in mm ", hit)
 				return false
 	return true
+
+
+# Unlike the fabric probe, require one full influence per hard-shell vertex.
+func rigid_vertices(mesh: MeshInstance3D, rig: Skeleton3D) -> PackedVector3Array:
+	var poses: Array[Transform3D] = []
+	for i in mesh.skin.get_bind_count():
+		var bone := rig.find_bone(mesh.skin.get_bind_name(i))
+		poses.append(rig.get_bone_global_pose(bone) * mesh.skin.get_bind_pose(i))
+	var arrays := mesh.mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var joints: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	for i in points.size():
+		assert(weights[4*i] == 1.0)
+		points[i] = poses[joints[4*i]] * points[i]
+	return points
