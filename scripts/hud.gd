@@ -2930,6 +2930,12 @@ func _make_crosshair_bar(bar_color: Color) -> ColorRect:
 	return bar
 
 
+## Only the four bars yield to the physical reflex lens. Hit cues stay live.
+func set_reflex_aim(active: bool) -> void:
+	for bar in [_ch_top, _ch_bottom, _ch_left, _ch_right]:
+		bar.visible = not active
+
+
 func _update_crosshair_bars() -> void:
 	if _ch_top == null:
 		return

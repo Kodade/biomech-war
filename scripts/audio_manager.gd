@@ -81,6 +81,8 @@ const CLIP_BUS: Dictionary = {
 	"gun_r6": &"Weapons", "gun_ar15": &"Weapons", "gun_mp5": &"Weapons", "gun_1911": &"Weapons",
 	"gun_rpg": &"Weapons", "gun_shotgun": &"Weapons", "gun_sniper": &"Weapons",
 	"gun_plasma": &"Weapons",
+	"rifle_release": &"Foley", "rifle_out": &"Foley", "rifle_seat": &"Foley",
+	"rifle_bolt": &"Foley", "rifle_grip": &"Foley",
 	"reload": &"Foley", "empty_click": &"Foley", "smoke_hiss": &"Foley",
 	"footstep": &"Foley", "footstep_metal": &"Foley", "footstep_rubble": &"Foley",
 	"bot_step_standard": &"Foley", "bot_step_enforcer": &"Foley", "bot_step_juggernaut": &"Foley",
@@ -521,6 +523,15 @@ func _present_impacts(batch: Array) -> void:
 	play_impact_3d(batch[0].position, batch[0].category)
 
 
+const CONTACT_LEVELS := {"release": -10.0, "out": -12.0, "seat": -6.0, "bolt": -7.0, "grip": -15.0}
+
+
+## The local rifle timeline owns contact times, including cancel and empty.
+func play_rifle_contact(cue: String) -> void:
+	if CONTACT_LEVELS.has(cue):
+		_play_2d("rifle_" + cue, CONTACT_LEVELS[cue], 1.0)
+
+
 ## Magazine out / magazine in "click-clack".
 func play_reload() -> void:
 	_play_2d("reload", -4.0, _jitter(0.03))
@@ -605,7 +616,7 @@ func play_armor_hit_3d(world_pos: Vector3, broke: bool = false) -> void:
 
 ## First-person footstep on `surface` ("concrete", "metal", "rubble").
 ## Sprinting steps are a bit louder and snappier.
-func play_footstep(sprinting: bool = false, surface: String = DEFAULT_SURFACE, crouched := false) -> void:
+func play_footstep(sprinting: bool = false, surface: String = DEFAULT_SURFACE, crouched := false, rifle := false) -> void:
 	var clip_name: String = _surface_clip(surface)
 	var vol: float = -8.0 if sprinting else (-17.0 if crouched else -12.0)
 	if clip_name == "footstep_metal":
@@ -616,7 +627,9 @@ func play_footstep(sprinting: bool = false, surface: String = DEFAULT_SURFACE, c
 		_play_2d(clip_name, vol, _jitter(0.06))
 	# Clothing brushes the harness just after contact. Its onset is baked into
 	# each variation so it cannot fire late on a pause or scene change.
-	if not crouched:
+	if crouched and rifle:
+		_play_2d("strap", -29.0, _jitter(0.05))
+	elif not crouched:
 		_play_2d("strap", -16.0 if sprinting else -23.0, _jitter(0.08))
 
 
@@ -968,6 +981,9 @@ func _build_all_clips() -> void:
 	_synth_clip("pickup_vest", _make_chime.bind([659.3, 987.8, 1318.5], 0.06, false), 1)
 	_synth_clip("pickup_rpg", _make_chime.bind([523.3, 784.0], 0.09, true), 1)
 	_synth_clip("gun_r6", preload("res://scripts/r6_carbine.gd").shot.bind(self), 1)
+	# Append so the deterministic noise in legacy clips stays identical.
+	for cue in CONTACT_LEVELS:
+		_synth_clip("rifle_" + cue, _make_rifle_contact.bind(cue), 1)
 
 
 ## AR-15 (5.56): very sharp supersonic crack + punchy low thump + short room echo.
@@ -1063,6 +1079,29 @@ func _make_smoke_hiss() -> AudioStreamWAV:
 	# Turbulent mid-frequency rush that tapers off smoothly
 	_add_whoosh(b, 0.05, 2.25, 0.55, 3800.0, 1200.0, 0.12, 0.85)
 	return _to_wav(b, 0.82, 1.4)
+
+
+func _make_rifle_contact(cue: String) -> AudioStreamWAV:
+	var b := _new_buffer(0.18)
+	match cue:
+		"release": # Spring catch.
+			_add_noise(b, 0, .018, .5, .004, 8500, 3000)
+			_add_metal(b, 0, .08, 2150, .4, .012)
+		"out": # Magazine dragging along the well.
+			_add_whoosh(b, 0, .14, .5, 3400, 650, .006, .055)
+			_add_metal(b, .06, .07, 920, .1, .014)
+		"seat":
+			_add_noise(b, 0, .04, .7, .009, 4900, 700)
+			_add_tone(b, 0, .11, 240, 115, .02, .6, .001, .022)
+			_add_metal(b, .012, .13, 1060, .4, .024)
+		"bolt": # Steel slide followed by the stop.
+			_add_whoosh(b, 0, .048, .6, 950, 6400, .002, .04)
+			_add_noise(b, .036, .04, .9, .007, 8400, 1400)
+			_add_metal(b, .036, .14, 1380, .6, .028)
+		"grip":
+			_add_noise(b, 0, .09, .4, .02, 920)
+			_add_whoosh(b, .008, .14, .25, 2200, 400, .012, .045)
+	return _to_wav(b, .78, 1.4)
 
 
 ## Reload: "click" (mag out) ... "clack" (mag seated, slightly heavier).

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-21
+
+Choose Human Resistance and equip the AR-15 to see the new first-person rifle, gloves and reflex sight. Both body choices get the same view. Watch the support hand pull the magazine free, seat its replacement and return to the grip. Footsteps and reload sounds follow the movement.
+
+In Bio-Vault, warm rack lights and cool lab fixtures now light the rifle and gloves as you move between rooms. Look for patch panels on the racks and wet patches beside the drains.
+
+These changes are on by default. They leave shot paths, reload timing, hitboxes and other players’ views of your character unchanged. To restore the previous look for one session, launch the game with `-- --legacy-presentation`. Use v0.6.0 on every machine for multiplayer.
+
+**Playtesting still open**
+
+- Ask five new viewers which presentation they prefer and whether they can describe the reload without the progress bar.
+- Check aiming and movement with a physical mouse and controller.
+- Play two consecutive rematches across households in the same lobby and compare results on every machine.
+
 ## [0.5.0] - 2026-12-19
 
 Stay together for a rematch. The host can change maps and modes in the same lobby, save a three-match rotation and let the group vote between rounds. Use v0.5.0 on every machine.

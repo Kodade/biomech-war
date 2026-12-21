@@ -1014,10 +1014,12 @@ static func _hand(parent: Node3D, pose: Transform3D, side: int, horizontal: bool
 	var wrist := pose * Vector3(x, -0.012, 0.029)
 	if horizontal:
 		wrist = pose.origin + Vector3(-0.046, -0.025, 0.052)
-		_link(parent, pose.origin + Vector3(x, -0.008, 0.02), wrist, 0.032, leather)
+		var bridge := _link(parent, pose.origin + Vector3(x, -0.008, 0.02), wrist, 0.032, leather)
+		bridge.name = "Wrist"
 	var elbow := Vector3(side * 0.33, -0.34, 0.27)
 	var radius := 0.046 if GameConfig.character_gender == "Woman" else 0.053
 	var arm := Node3D.new()
+	arm.name = hand.name + "Sleeve"
 	parent.add_child(arm)
 	arm.transform = Transform3D(Basis.looking_at(elbow - wrist, Vector3.UP), wrist)
 	var length := wrist.distance_to(elbow)
@@ -1034,6 +1036,7 @@ static func _hand(parent: Node3D, pose: Transform3D, side: int, horizontal: bool
 	_add_box(arm, Vector3(0.028, 0.003, 0.005), Vector3(0, radius * 0.84 + 0.006, -0.027), stripe)
 
 
-static func _link(hand: Node3D, a: Vector3, b: Vector3, radius: float, mat: Material) -> void:
+static func _link(hand: Node3D, a: Vector3, b: Vector3, radius: float, mat: Material) -> MeshInstance3D:
 	var link := _add_cylinder(hand, radius * 0.92, radius, a.distance_to(b), (a + b) / 2, mat, Vector3.ZERO, 10)
 	link.quaternion = Quaternion(Vector3.UP, (b - a).normalized())
+	return link

@@ -26,6 +26,8 @@ extends Node3D
 ## - Bots spawn in solo, or in multiplayer only when GameConfig.include_bots_in_mp is true
 ## - get_player_spawn_points() returns 10 safe ground-level respawn spots
 
+const VaultLight := preload("res://scripts/realism/vault_light.gd")
+const Details := preload("res://scripts/realism/vault_details.gd")
 const Lab = preload("res://scripts/server_lab/room.gd")
 const LabLayout = preload("res://scripts/server_lab/layout.gd")
 const Kit = preload("res://scripts/vault/kit.gd")
@@ -290,6 +292,13 @@ func _build_server_lab() -> void:
 		room.name = "NorthServerLab"
 		add_child(room)
 		room.build(_session.get_atmosphere_quality())
+		if VaultLight.enabled():
+			Details.build(room)
+
+
+func set_vault_view_light(fill: OmniLight3D, beam: SpotLight3D, active: bool) -> void:
+	if _chamber and VaultLight.enabled():
+		VaultLight.equip(self, fill, beam, active)
 
 
 # =========================================================================

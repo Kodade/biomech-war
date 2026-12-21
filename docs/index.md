@@ -2,7 +2,7 @@
 
 **BioMech War** is a gritty, *Terminator*-inspired biomechanical first-person shooter set in **Sector 7 Ruins (2029 Future-War Night)**. Built in **Godot 4** as a hands-on project to learn game development and AI-assisted coding together.
 
-[Install the latest desktop release](DESKTOP_APPS.md) · [What’s new in v0.5.0](CHANGELOG.md)
+[Install the latest desktop release](DESKTOP_APPS.md) · [What’s new in v0.6.0](CHANGELOG.md)
 
 ## Features
 

@@ -15,6 +15,7 @@ func _check(ok: bool, label: String) -> void:
 
 func _run() -> void:
 	var models := load("res://scripts/weapon_models.gd")
+	_check_rifle_pose(models)
 	for id in models.DEFAULT_MUZZLE_OFFSETS:
 		var gun: Node3D = models.build_weapon_model(id)
 		var wear := gun.get_node("SightWear") as MeshInstance3D
@@ -63,3 +64,49 @@ func _run() -> void:
 			"tall rocket, square vest and wide ammo case")
 	print("Weapon readability failures ", failures)
 	quit(int(failures > 0))
+
+
+func _check_rifle_pose(models: Script) -> void:
+	var config := root.get_node("GameConfig")
+	var skin: String = config.character_skin
+	var gender: String = config.character_gender
+	for style in ["Human Resistance", "Biomech Infiltrator"]:
+		for size in ["Man", "Woman"]:
+			config.character_skin = style
+			config.character_gender = size
+			var rifle: Node3D = models.build_weapon_model("ar15")
+			var pose = load("res://scripts/rifle_pose.gd").new(rifle)
+			var bridge: MeshInstance3D = pose.hand.get_node("Wrist")
+			var end := Vector3.UP * (bridge.mesh as CylinderMesh).height * 0.5
+			var support: Transform3D = pose.hand.transform
+			var sleeve: Transform3D = pose.sleeve.transform
+			var trigger: Node3D = rifle.get_node("Gloves/Right")
+			var fixed := trigger.transform
+			for frame in 115:
+				var t := frame / 114.0
+				pose.sample(t)
+				var cuff: Vector3 = pose.hand.transform * (bridge.transform * end)
+				_check(cuff.distance_to(pose.sleeve.position) < 0.005, "wrist meets sleeve")
+				_check(trigger.transform == fixed, "trigger grip stays locked")
+				if t >= 0.25 and t <= 0.69:
+					var palm: Vector3 = pose.hand.transform * pose.hand.get_node("Palm").position
+					# Each magazine segment is a rotated box. Measure against
+					# its mesh in local space, including the curved lower half.
+					var nearest := INF
+					for part: MeshInstance3D in pose.magazine.get_children():
+						var box := part.get_aabb()
+						var local: Vector3 = part.transform.affine_inverse() * (palm - pose.magazine.position)
+						nearest = minf(nearest, local.distance_to(local.clamp(box.position, box.end)))
+					var pad: MeshInstance3D = pose.hand.get_node("Palm")
+					var radius := pad.get_aabb().size.x * pad.scale.x * 0.5
+					_check(absf(nearest - radius) < 0.005, "palm touches magazine")
+			for cancel in [0.12, 0.42, 0.91]:
+				pose.sample(cancel)
+				pose.sample(0.0)
+				_check(pose.hand.transform == support and pose.sleeve.transform == sleeve
+						and pose.rear.transform == pose.rear_rest
+						and rifle.transform == pose.rest and pose.magazine.position == Vector3.ZERO
+						and pose.action.position == Vector3.ZERO, "cancel restores rifle")
+			rifle.free()
+	config.character_skin = skin
+	config.character_gender = gender

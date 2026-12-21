@@ -61,6 +61,9 @@ run_step() {
   elif [ "${CHECK_GODOT_ERRORS:-0}" = 1 ]; then
     errs="$(grep -E "$GODOT_ERROR_RE" "$log" | head -20)"
   fi
+  if [[ "$name" == "Rendered spread "* ]] && ! grep -qx 'PASS rendered spread' "$log"; then
+    errs="$errs Missing rendered spread result"
+  fi
   if [ "$rc" -eq 0 ] && [ -z "$errs" ]; then
     echo "--> PASS: $name"
     PASSED+=("$name")
@@ -82,16 +85,46 @@ run_step "bash -n play.sh"               bash -n play.sh
 # Import first so a fresh clone (or CI runner) has .godot/ caches and class UIDs ready.
 CHECK_GODOT_ERRORS=1 run_step "godot --import" "$GODOT" --headless --path . --import --quit
 
+run_godot_test() {
+  local name="$1" script="$2"
+  shift 2
+  # Settings, arena choices and records must not carry over to another test.
+  mkdir -p "$LOG_DIR/${name}"
+  CHECK_GODOT_ERRORS=1 run_step "${name}.gd" env HOME="$LOG_DIR/${name}" CFFIXED_USER_HOME="$LOG_DIR/${name}" \
+    XDG_DATA_HOME="$LOG_DIR/${name}/data" XDG_CONFIG_HOME="$LOG_DIR/${name}/config" XDG_CACHE_HOME="$LOG_DIR/${name}/cache" timeout 300 "$GODOT" --headless --path . -s "res://tests/$script.gd" "$@"
+}
+
 for t in test_assets_and_audio test_soundscape test_character_motion test_combat_authority test_v042_p1_combat_ai test_v043_p2_polish test_hit_regions test_bot_targeting test_v022_player_feel test_menu_and_arenas \
   test_solo_skirmish test_sector7_practice test_first_deployment test_match_results test_controls_and_dedicated \
   test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_deployment_options test_settings_integration \
   test_round_presets test_round_compatibility test_field_trials test_switchyard_12 test_splicer test_signal_theft \
-  test_field_kit_trials test_last_signal test_local_challenge; do
-  # Settings, arena choices and records must not carry over to another test.
-  mkdir -p "$LOG_DIR/$t"
-  CHECK_GODOT_ERRORS=1 run_step "$t.gd" env HOME="$LOG_DIR/$t" CFFIXED_USER_HOME="$LOG_DIR/$t" \
-    XDG_DATA_HOME="$LOG_DIR/$t/data" XDG_CONFIG_HOME="$LOG_DIR/$t/config" XDG_CACHE_HOME="$LOG_DIR/$t/cache" timeout 300 "$GODOT" --headless --path . -s "res://tests/$t.gd"
+  test_field_kit_trials test_last_signal test_local_challenge \
+  test_resistance_rig test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_vault_light test_rifle_runtime; do
+  run_godot_test "$t" "$t"
 done
+run_godot_test test_rifle_invalid test_rifle_runtime -- --invalid-rifle --expect-fallback
+run_godot_test test_rifle_legacy test_rifle_runtime -- --legacy-presentation
+run_godot_test test_rifle_study test_rifle_runtime -- --rifle-study --expect-study
+run_godot_test test_rifle_study_explicit test_rifle_runtime -- --rifle-study --realism
+run_godot_test test_rifle_study_rollback test_rifle_runtime -- --legacy-presentation --rifle-study --realism
+run_godot_test test_rifle_rollback test_rifle_runtime -- --realism --legacy-presentation
+run_godot_test test_rifle_runtime_enabled test_rifle_runtime -- --realism
+run_godot_test test_rifle_performance test_rifle_performance -- --realism
+run_godot_test test_realism_stride_legacy test_realism_stride -- --legacy-presentation
+
+# GPU particle creation changes the global random stream only with a display.
+if [ "${RENDERED_TESTS:-0}" = 1 ]; then
+  for mode in default legacy-presentation invalid-rifle; do
+    profile="$LOG_DIR/rendered-$mode"
+    mkdir -p "$profile"
+    flag="--$mode"
+    if [ "$mode" = default ]; then flag=""; fi
+    CHECK_GODOT_ERRORS=1 run_step "Rendered spread $mode" env HOME="$profile" CFFIXED_USER_HOME="$profile" \
+      XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" \
+      timeout 40 "$GODOT" --windowed --resolution 640x360 --audio-driver Dummy --fixed-fps 60 \
+      -s tests/test_rendered_spread.gd -- ${flag:+"$flag"}
+  done
+fi
 
 run_step "run_coop_net_test.sh" env GODOT="$GODOT" timeout 300 bash tests/run_coop_net_test.sh
 
