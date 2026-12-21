@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-21
+
+- First weapon swaps are faster in both presentations. Preparing models during deployment can add a short wait before play.
+- Thrown grenades leave your hand as soon as they launch. The M24 shows one aiming point as you raise or lower the scope.
+- The AR-15 trigger finger follows each burst. Hands and sleeves move more naturally during reloads, and other players’ boots make better contact with slopes.
+- Smoke no longer shows a sharp diagonal edge up close. In a ten-minute Foundry 09 test with eight enemies on an M2 MacBook Air, the default presentation improved from 25.5 to 51.3 FPS. Heavy smoke can still bring the frame rate below 60 FPS.
+
+Use v0.9.2 on every machine for multiplayer. To restore the previous look for one session, launch with `-- --legacy-presentation`. Launch normally to switch back.
+
+**Playtesting still open**
+
+The five-viewer reload and weapon-weight check, physical mouse and controller testing, and signed Windows gameplay across households are still pending. The multiplayer test covers Team Deathmatch, a map change for Free-for-All and one more match in the same lobby.
+
 ## [0.9.1] - 2026-12-21
 
 Weapons reuse mesh data during assembly to reduce work the first time you equip them. You may still notice a brief hitch on the first swap after launch, especially with the MP5 or M870. Aim, damage and weapon timing are unchanged.

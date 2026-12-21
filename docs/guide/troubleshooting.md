@@ -14,7 +14,7 @@ Find your symptom, try the fix, then check the expected result. If nothing works
 
 ## Stutter or low frame rate
 
-- **A hitch on the first weapon swap after launch** is a known issue, most noticeable with the MP5 or M870. Later swaps are smooth. v0.9.1 reduced it.
+- **A hitch on the first weapon swap** should be less noticeable in v0.9.2. The game now prepares weapon models during deployment, so the map may take a little longer to load. If a swap still stalls, report the weapon and whether it happens again on the same map.
 - **A pause while a map loads for the first time** can happen while the graphics driver prepares shaders. The next load is quicker.
 - **Low frame rate all the time:** open **SETTINGS → GRAPHICS**, choose **Performance**, then lower **3D Render Scale**. See [Finding a good setting](settings.md#finding-a-good-setting).
 - **Drops in heavy smoke with many bots:** use fewer bots or a lower render scale.
