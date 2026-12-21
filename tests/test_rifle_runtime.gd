@@ -37,6 +37,7 @@ func run() -> void:
 	if manager._rifle:
 		check(not actor._fp_sleeves.get_child(0).visible and not manager._reload_pose, "one set of arms")
 		await check_aim(actor, manager)
+		check_framing(actor, manager)
 		check_reload(actor, manager)
 		manager.switch_slot(2)
 		check(not actor.realism_active and manager._viewmodel_root.transform == Transform3D.IDENTITY, "ordinary slot")
@@ -64,6 +65,16 @@ func check_aim(actor, manager) -> void:
 	var camera: Camera3D = actor.camera
 	var runtime = manager._rifle
 	Input.action_press("ads")
+	var handoff := 0
+	for frame in range(1, 31):
+		manager._process(1.0 / 60)
+		var dot: bool = runtime.glass.get_shader_parameter("aiming")
+		var bars: bool = actor.hud._ch_top.visible
+		if dot and handoff == 0:
+			handoff = frame
+		if bars == dot or (frame <= 11 and dot) or (handoff and bars):
+			check(false, "aim handoff frame %d" % frame)
+	check(handoff > 11 and handoff < 20, "bars until lens aligns at frame %d" % handoff)
 	manager._process(1.0)
 	var sight: Node3D = runtime.pair.rifle.get_node("Sight")
 	var direction := -camera.global_basis.z
@@ -103,6 +114,8 @@ func check_aim(actor, manager) -> void:
 	var bounds: AABB = view * runtime.pair.rifle.get_node("Receiver").get_aabb()
 	check(bounds.end.z < -camera.near and manager.weapons[1].mag == 29, "stock clears on shot")
 	Input.action_release("ads")
+	manager._process(.001)
+	check(actor.hud._ch_top.visible and not runtime.glass.get_shader_parameter("aiming"), "immediate exit")
 	runtime.clearance = 2
 	manager._process(1.0)
 	check(actor.hud._ch_top.visible and not runtime.glass.get_shader_parameter("aiming"), "hip restores bars")
@@ -158,3 +171,29 @@ func check_reload(actor, manager) -> void:
 	manager._quick_tactical(5)
 	check(rested(manager._rifle) and not manager._reloading and actor.realism_active
 			and manager.weapons[5].mag == grenades - 1, "quick throw")
+
+
+func check_framing(actor, manager) -> void:
+	var camera: Camera3D = actor.camera
+	var pair = manager._rifle.pair
+	var rig: Skeleton3D = pair.rig
+	var magazine: MeshInstance3D = pair.rifle.get_node("Magazine")
+	var size := camera.get_viewport().get_visible_rect().size
+	Input.action_press("ads")
+	camera.fov = 56
+	manager._process(1.0)
+	begin(manager, 3)
+	var previous := 0.0
+	for seconds: float in [.475, .798, 1.083, 1.23]:
+		manager._process(seconds - previous)
+		previous = seconds
+		var wrist := rig.get_bone_global_pose(rig.find_bone("Wrist_L"))
+		var hand := camera.unproject_position(rig.to_global(wrist.origin)) / size
+		var mag := camera.unproject_position(magazine.to_global(magazine.get_aabb().get_center())) / size
+		var muzzle := camera.unproject_position(manager._active_muzzle.global_position) / size
+		check(hand.y < .94 and mag.y < .94 and muzzle.x > .56 and actor.hud._ch_top.visible,
+				"held aim reload %.3f" % seconds)
+	manager._cancel_reload()
+	Input.action_release("ads")
+	camera.fov = 78
+	manager._process(1.0)

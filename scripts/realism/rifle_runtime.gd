@@ -85,13 +85,35 @@ func present(manager: Node3D, delta: float, ads: bool) -> void:
 	if not ads:
 		angle += manager._view_lag * shake
 	var offset: Vector3 = manager._base_pos + carry + manager._recoil_offset.limit_length(.024) * shake
+	# Holding aim keeps the camera narrow through reload. Move the entire
+	# assembly together so neither wrist nor the world camera needs correction.
+	var narrow := 1.0 - smoothstep(56.0, 78.0, manager.camera.fov)
+	var lift := smoothstep(0, .32, _elapsed) - smoothstep(1.58, 1.9, _elapsed)
+	var framing := narrow * lift
+	offset += Vector3(.035, .055, -.14) * framing
 	# Scale about the eye to pull the muzzle in without changing the sight line.
-	var target := clampf((clearance - .08) / 1.08, .18, 1.0)
+	var target := clampf((clearance - .08) / (1.08 + .14 * framing), .18, 1.0)
 	_distance_scale = lerpf(_distance_scale, target, 1.0 - exp(-22.0 * delta))
 	var pose := Transform3D(Basis.from_euler(angle), offset).scaled(Vector3.ONE * _distance_scale)
 	# Keep the rear of the stock ahead of the 50 mm near plane during kick.
 	var receiver: AABB = pose * pair.transform * Pair.BOUNDS.Receiver
 	pose.origin.z -= maxf(0, receiver.end.z + .054)
 	manager._viewmodel_root.transform = manager.transform.affine_inverse() * pose
-	set_aim(ads)
-	actor.hud.set_reflex_aim(ads)
+	var aligned := ads and _clear_aperture(manager.camera)
+	set_aim(aligned)
+	actor.hud.set_reflex_aim(aligned)
+
+
+# Keep the bars until the eye ray clears both ends of the chamfered hood.
+# The 10 mm inner circle leaves room for the bold dot and its soft edge.
+func _clear_aperture(camera: Camera3D) -> bool:
+	var eye := pair.rifle.global_transform.affine_inverse() * camera.global_transform
+	var ray := -eye.basis.z
+	if ray.z >= -.001:
+		return false
+	for depth: float in [-.010, .038]:
+		var distance := (depth - eye.origin.z) / ray.z
+		var hit := eye.origin + ray * distance
+		if distance <= 0 or Vector2(hit.x, hit.y - .082).length() > .010:
+			return false
+	return true

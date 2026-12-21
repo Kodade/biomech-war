@@ -87,6 +87,9 @@ func verify() -> void:
 	collider.position.y = -.5
 	floor_body.add_child(collider)
 	root.add_child(floor_body)
+	# Force the procedural path regardless of the launch flag or future default.
+	var config := root.get_node("GameConfig")
+	config.character_skin = "Biomech Infiltrator"
 	var player = load("res://scripts/player.gd").new()
 	root.add_child(player)
 	player.set_physics_process(false)
@@ -105,7 +108,6 @@ func verify() -> void:
 	player._physics_process(DT)
 	assert(audio._next_2d == (voice + 2) % audio._pool_2d.size())
 	assert(player.realism_carry(DT, false).length() > .001)
-	var config := root.get_node("GameConfig")
 	var saved: float = config.camera_shake_scale
 	config.camera_shake_scale = 0
 	assert(player.realism_carry(DT, false) == Vector3.ZERO)

@@ -82,17 +82,25 @@ run_step "bash -n play.sh"               bash -n play.sh
 # Import first so a fresh clone (or CI runner) has .godot/ caches and class UIDs ready.
 CHECK_GODOT_ERRORS=1 run_step "godot --import" "$GODOT" --headless --path . --import --quit
 
+run_godot_test() {
+  local name="$1" script="$2"
+  shift 2
+  # Settings, arena choices and records must not carry over to another test.
+  mkdir -p "$LOG_DIR/${name}"
+  CHECK_GODOT_ERRORS=1 run_step "${name}.gd" env HOME="$LOG_DIR/${name}" CFFIXED_USER_HOME="$LOG_DIR/${name}" \
+    XDG_DATA_HOME="$LOG_DIR/${name}/data" XDG_CONFIG_HOME="$LOG_DIR/${name}/config" XDG_CACHE_HOME="$LOG_DIR/${name}/cache" timeout 300 "$GODOT" --headless --path . -s "res://tests/$script.gd" "$@"
+}
+
 for t in test_assets_and_audio test_soundscape test_character_motion test_combat_authority test_v042_p1_combat_ai test_v043_p2_polish test_hit_regions test_bot_targeting test_v022_player_feel test_menu_and_arenas \
   test_solo_skirmish test_sector7_practice test_first_deployment test_match_results test_controls_and_dedicated \
   test_controls_custom test_comfort test_graphics_tuning test_weapon_readability test_deployment_options test_settings_integration \
   test_round_presets test_round_compatibility test_field_trials test_switchyard_12 test_splicer test_signal_theft \
   test_field_kit_trials test_last_signal test_local_challenge \
-  test_resistance_rig test_rifle_asset test_rifle_pair; do
-  # Settings, arena choices and records must not carry over to another test.
-  mkdir -p "$LOG_DIR/$t"
-  CHECK_GODOT_ERRORS=1 run_step "$t.gd" env HOME="$LOG_DIR/$t" CFFIXED_USER_HOME="$LOG_DIR/$t" \
-    XDG_DATA_HOME="$LOG_DIR/$t/data" XDG_CONFIG_HOME="$LOG_DIR/$t/config" XDG_CACHE_HOME="$LOG_DIR/$t/cache" timeout 300 "$GODOT" --headless --path . -s "res://tests/$t.gd"
+  test_resistance_rig test_rifle_asset test_rifle_pair test_rifle_motion test_realism_stride test_rifle_runtime; do
+  run_godot_test "$t" "$t"
 done
+run_godot_test test_rifle_runtime_enabled test_rifle_runtime -- --realism
+run_godot_test test_realism_stride_enabled test_realism_stride -- --realism
 
 run_step "run_coop_net_test.sh" env GODOT="$GODOT" timeout 300 bash tests/run_coop_net_test.sh
 

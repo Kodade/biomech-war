@@ -20,25 +20,37 @@ def read_walk(folder):
     for part in ("palm", "mag"):
         off = sum(r[part + "_y"] >= 720 for r in reload)
         print(part, off, "below frame of", len(reload))
-        if folder.name == "study":
+        if folder.name in ("study", "realism"):
             assert off <= 12
     for tick in (389, 408, 425):
         r = rows[tick]
         print(tick, "palm %.1f, %.1f  magazine %.1f, %.1f" %
               (r["palm_x"], r["palm_y"], r["mag_x"], r["mag_y"]))
-        if folder.name == "study":
+        if folder.name in ("study", "realism"):
             assert max(r["palm_y"], r["mag_y"]) < 720
     clearance = min(math.hypot(r["muzzle_x"] - 640, r["muzzle_y"] - 360) for r in reload)
     print("minimum muzzle distance from center %.1f px" % clearance)
-    if folder.name == "study":
+    if folder.name in ("study", "realism"):
         assert clearance > 75
+    if folder.name == "realism":
+        cues = [line.split() for line in (folder / "run.log").read_text().splitlines()
+                if line.startswith("Contact ")]
+        expected = [("release", .47), ("out", .63), ("seat", 1.23), ("grip", 1.83)]
+        assert len(cues) == 6
+        for i, (_, name, tick, _, remaining) in enumerate(cues):
+            cue, seconds = expected[i % 4]
+            row = rows[int(tick)]
+            assert name == cue and row["reload"] == float(remaining)
+            assert seconds <= 1.90 - row["reload"] < seconds + 1 / 60
+        print("Six contact crossings matched, no late seat or grip after swap")
     return rows
 
 
 base = Path(sys.argv[1])
 before = read_walk(base / "baseline")
-after = read_walk(base / "study")
-for a, b in zip(before, after):
-    for key in ("x", "z", "yaw", "fov", "slot", "ammo", "reserve", "reload"):
-        assert a[key] == b[key], (a["tick"], key)
-print("900 matched gameplay samples")
+for mode in ("study", "realism"):
+    after = read_walk(base / mode)
+    for a, b in zip(before, after):
+        for key in ("x", "z", "yaw", "fov", "slot", "ammo", "reserve", "reload"):
+            assert a[key] == b[key], (mode, a["tick"], key)
+    print(mode, "900 matched gameplay samples")

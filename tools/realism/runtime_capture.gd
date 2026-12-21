@@ -64,11 +64,15 @@ func run() -> void:
 		var projection := camera.unproject_position(sight.global_position) * Vector2(size) / root.get_visible_rect().size
 		print(label, " ", size, " sight offset ", projection - center)
 		if label in ["ads", "bold", "wall", "kick", "raise"]:
-			# Count the selected pink pixels in a small patch around the ray.
+			# Exclude the pink HUD bars that still surround an off-axis lens.
+			if actor.hud._ch_top.visible != (label == "raise"):
+				quit(1)
+				return
+			var radius := 4 if size.y == 720 else 6
 			var total := Vector2.ZERO
 			var count := 0
-			for x in range(-10, 10):
-				for y in range(-10, 10):
+			for x in range(-radius, radius):
+				for y in range(-radius, radius):
 					var color := image.get_pixelv(Vector2i(center) + Vector2i(x, y))
 					if color.r > color.g + .15 and color.b > color.g + .1:
 						total += Vector2(x + .5, y + .5)

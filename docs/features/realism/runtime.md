@@ -1,6 +1,6 @@
 # Stage C local AR runtime
 
-Integrate motion `71994fc`, stride and audio `e5efa92`, then this change.
+See [Stage C](stage-c.md) for the integrated moving route and evidence.
 Run with `-- --realism` for the local Human Resistance AR-15. Omitting the
 flag retains the existing models. The separate `--rifle-study` option still
 selects the procedural study. Both Resistance body choices use the same
@@ -15,7 +15,7 @@ the final cue and finishing on the same frame is valid. Cancelling samples
 zero immediately. The generic reload clip is suppressed for this pair.
 
 The lens shader uses the projected center ray and opaque hood depth.
-Only the four HUD bars hide during aim. Wall clearance uses two world
+The four HUD bars hide only when the center ray clears the front and rear hood openings. Wall clearance uses two world
 rays and eased scaling around the eye with a stock near-plane guard.
 This is cosmetic. A sudden obstruction can overtake the easing, and the
 two rays cannot cover every edge or part of the arm silhouette.
@@ -35,13 +35,11 @@ done
 
 In a copy missing the arms GLB and import sidecar, append
 `--expect-fallback` after `--realism` to verify procedural fallback.
-Register the flagged test in integration so it exercises the new path.
+The unified runner exercises both launch modes.
 
 On M2 Max Metal Forward+ with Godot 4.7.2 the normal pink dot centroid
 was centered at both native sizes. Bold, recoil and simulated wall views
 stayed within 0.11 output pixels. The off-axis raise had no pink center
 pixels. Headless checks also cover the 0.4 m physical wall, near/mid/far
 rays, turn lag at zero and full shake, all reticle colors and both weights,
-hit feedback, interrupted swaps, death and quick frag. Physical input,
-full-route playback, different display ratios and network regression
-remain integration checks.
+hit feedback, interrupted swaps, death and quick frag. Physical input and different display ratios remain manual checks.

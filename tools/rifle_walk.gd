@@ -21,6 +21,7 @@ func _run() -> void:
 	var manager: Node = player.weapon_manager
 	var camera: Camera3D = player.camera
 	var output := OS.get_environment("RIFLE_OUT")
+	var realism := OS.get_cmdline_user_args().has("--realism")
 	var study := OS.get_cmdline_user_args().has("--rifle-study")
 	var study_script := load("res://scripts/rifle_pose.gd")
 	if output.is_empty() or study != is_instance_of(manager._reload_pose, study_script):
@@ -33,6 +34,11 @@ func _run() -> void:
 		await process_frame
 	player.position = Vector3(0, 0.1, 22)
 	player.hud.visible = not OS.get_cmdline_user_args().has("--clean")
+	var start := Engine.get_frames_drawn()
+	print("Route start ", start)
+	if realism and manager._rifle:
+		manager._rifle.contact.connect(func(cue):
+			print("Contact ", cue, " ", Engine.get_frames_drawn() - start, " remaining ", manager._reload_remaining))
 	var shots := 0
 	for tick in 900:
 		player.rotation.y = 0.22 * (1.0 - smoothstep(145, 215, tick)) + 2.9 * smoothstep(675, 733, tick)
@@ -55,12 +61,25 @@ func _run() -> void:
 			842: manager.switch_slot(1)
 		await RenderingServer.frame_post_draw
 		var pose = manager._reload_pose
-		if not pose.hand or not pose.magazine or (tick >= 842 and study != is_instance_of(pose, study_script)):
+		var imported: bool = manager._rifle != null
+		if imported != (realism and manager.current_slot == 1) or (
+				not imported and (not pose or not pose.hand or not pose.magazine
+				or (manager.current_slot == 1 and study != is_instance_of(pose, study_script)))):
 			printerr("Unexpected weapon at tick ", tick)
 			quit(1)
 			return
-		var palm := camera.unproject_position(pose.hand.get_node("Palm").global_position)
-		var mag := camera.unproject_position(pose.magazine.get_child(0).global_position)
+		var palm: Vector2
+		var mag: Vector2
+		if imported:
+			var pair = manager._rifle.pair
+			var rig: Skeleton3D = pair.rig
+			var wrist := rig.get_bone_global_pose(rig.find_bone("Wrist_L"))
+			palm = camera.unproject_position(rig.to_global(wrist.origin))
+			var magazine: MeshInstance3D = pair.rifle.get_node("Magazine")
+			mag = camera.unproject_position(magazine.to_global(magazine.get_aabb().get_center()))
+		else:
+			palm = camera.unproject_position(pose.hand.get_node("Palm").global_position)
+			mag = camera.unproject_position(pose.magazine.get_child(0).global_position)
 		var muzzle := camera.unproject_position(manager._active_muzzle.global_position)
 		var rifle: Dictionary = manager.weapons[1]
 		trace.store_csv_line(PackedStringArray([tick, player.position.x, player.position.z,
@@ -80,5 +99,9 @@ func _run() -> void:
 	print("Rifle walk ", ok, " shots ", shots, " position ", player.position)
 	unload_current_scene()
 	await process_frame
-	await process_frame
+	# Movie Maker mixes only on frame advance. Drain the looping arena voices
+	# while the driver is still ticking, after the scene has left the tree.
+	root.get_node("AudioManager").queue_free()
+	for frame in 8:
+		await process_frame
 	quit(0 if ok else 1)
