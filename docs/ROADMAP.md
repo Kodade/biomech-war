@@ -12,7 +12,7 @@
 
 #### Realism follow-up for v0.9.1
 
-**Verification record.** The [reviewed build](https://github.com/Kodade/biomech-war/tree/5c42e61) already has the new hands, moving reload, optics and arena lighting. 15 of 21 original checks are verified. See the [results and remaining checks](https://github.com/Kodade/biomech-war/blob/main/docs/features/realism/follow-up.md). The original criteria below retain the baseline observations.
+**Verification record.** The [reviewed build](https://github.com/Kodade/biomech-war/tree/5c42e61) already has the new hands, moving reload, optics and arena lighting. 18 of 21 original checks are verified. See the [results and remaining checks](https://github.com/Kodade/biomech-war/blob/main/docs/features/realism/follow-up.md). The original criteria below retain the baseline observations.
 
 Use Godot 4.7.2. Record the commit, arena, faction, resolution, 3D scale, frame rate and input sequence for each comparison. Use fixed steps to compare poses and a real clock to measure stalls. Repeat with [the previous presentation](DESKTOP_APPS.md#restore-the-previous-look) as a control. Keep videos outside Git and attach small stills, timing tables and test results to the change.
 
@@ -25,7 +25,7 @@ Use Godot 4.7.2. Record the commit, arena, faction, resolution, 3D scale, frame 
 
 ##### 2. Remove the first weapon-switch pause
 
-- [ ] **Reproduce.** Start Sector 7 Practice in three fresh processes per presentation, alternating order. Match the M2 Air diagnostic at 1280 × 720, 40% 3D scale and 2× MSAA. Fire after spawn protection. Cycle slots 2 → 3 → 7 → 8 → 1 four times, reload the scene and repeat. Separate the first process launch from later deployments and repeat swaps.
+- [x] **Reproduce.** Start Sector 7 Practice in three fresh processes per presentation, alternating order. Match the M2 Air diagnostic at 1280 × 720, 40% 3D scale and 2× MSAA. Fire after spawn protection. Cycle slots 2 → 3 → 7 → 8 → 1 four times, reload the scene and repeat. Separate the first process launch from later deployments and repeat swaps.
 
     | First switch | v0.9.1 frame | Previous presentation |
     | --- | ---: | ---: |
@@ -35,7 +35,7 @@ Use Godot 4.7.2. Record the commit, arena, faction, resolution, 3D scale, frame 
 
 - [x] **Locate the cost.** Repeat swaps took about 17 ms. Only 10.6 ms of the worst M870 frame ran inside equip. Use `tools/benchmark_weapons.gd` and the Stage H events trace to separate synchronous assembly, first draw, shader or pipeline preparation and the next frame. Inspect `_refresh_viewmodel` in `scripts/weapon_manager.gd`, `scripts/weapon_models.gd` and the carbine, pump and grip runtimes under `scripts/realism/`.
 - [x] **Change one cost at a time.** Trial preparing shared immutable meshes and materials during deployment. Keep skeletons, pose, visibility and mutable materials per instance. Preserve gameplay random sequences, including the seeded shot-spread test. Record startup, first playable frame, first shot, first and repeat swaps, peak memory, p95 and p99. Reject a change that moves the stall into first fire or breaks repeat deployment.
-- [ ] **Pass the proposed target.** Keep each first switch below 33 ms including the wait for the next frame. Report every run, including outliers. Recheck the separate fullscreen warm target below.
+- [x] **Pass the proposed target.** Keep each first switch below 33 ms including the wait for the next frame. Report every run, including outliers. Recheck the separate fullscreen warm target below.
 
 ##### 3. Keep a single M24 sight picture throughout aim
 
@@ -79,7 +79,7 @@ python3 "$qa/run.py" warm --revision "$rev" --stage H --acceptance
 python3 "$qa/run.py" stress --revision "$rev" --stage H --acceptance
 ```
 
-- [ ] **Performance and fallback.** Require each of three fullscreen Foundry five-bot runs to reach ≥59 FPS and p95 ≤20 ms after 15 s warmup and 60 s measured at 40% scale and 2× MSAA. Track the ten-minute smoke goal separately. Confirm the legacy flag wins if both flags are passed, settings survive restart and missing assets fall back safely.
+- [x] **Performance and fallback.** Require each of three fullscreen Foundry five-bot runs to reach ≥59 FPS and p95 ≤20 ms after 15 s warmup and 60 s measured at 40% scale and 2× MSAA. Track the ten-minute smoke goal separately. Confirm the legacy flag wins if both flags are passed, settings survive restart and missing assets fall back safely.
 - [x] **Walking and visibility.** Walk both directions through Bio-Vault and the four updated arenas. Check target contrast across thresholds, cover, impact marks and sightlines. Compare white and pink reticles, regular and bold, at 40%, 50%, 67% and native scale. Check reduced motion and zero shake. Observe a remote rifle walk, crouch, turn and pistol return at 2, 13 and 20 m on level ground and slopes. Inspect high knee lift and planted boots at slow speed. A tracer can suggest a raise but cannot confirm silent aim. Keep all four cosmetics identical in hitbox, HP, movement and reach.
 - [ ] **Five fresh viewers.** Alternate AB and BA order. Show each clean 15 s clip once at normal speed with identical sound and hidden controls. Ask what happened in the reload and which weapon weight they preferred. Record answers, lost tracking and discomfort before revealing the key or showing HUD footage. Stop for discomfort. At least four of the same five must both explain the reload unaided and prefer the new weight. Investigate unresolved issues and record retests separately.
 - [ ] **Live play.** Test mouse and physical controller, including signed Windows gameplay. Record missed shots and tracking issues. Retain all 12 automated map and mode cases with network delay and loss. Then play [two consecutive matches across households](PLAYING_MULTIPLAYER.md#cross-household-feedback) in one lobby without rejoining. Compare scores and returns to the lobby on each machine. Record remaining gaps explicitly.

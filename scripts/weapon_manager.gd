@@ -7,6 +7,7 @@ const RocketScript := preload("res://scripts/projectile_rocket.gd")
 const GrenadeScript := preload("res://scripts/projectile_grenade.gd")
 const ArcClamp := preload("res://scripts/arc_clamp.gd")
 const FxManagerScript := preload("res://scripts/fx_manager.gd")
+const SwitchResources := preload("res://scripts/realism/switch_resources.gd")
 const VaultLight := preload("res://scripts/realism/vault_light.gd")
 const RiflePose := preload("res://scripts/rifle_pose.gd")
 const Pump := preload("res://scripts/realism/pump.gd")
@@ -405,7 +406,9 @@ func setup(p_camera: Camera3D, p_player: CharacterBody3D) -> void:
 	# Pay for both imports during deployment even when opening with another gun.
 	if RifleRuntime.eligible("ar15", owner_player):
 		_rifle_assets = RifleRuntime.Pair.load_assets()
-		preload("res://scripts/realism/switch_resources.gd").prepare()
+		SwitchResources.prepare()
+	elif VaultLight.mode() == VaultLight.Mode.LEGACY:
+		SwitchResources.prepare(SLOT_MODELS.slice(1))
 	_send_input.call_deferred("equip", current_slot)
 
 	# Optional v0.1.5 projectile scripts (see PLASMA_PROJECTILE_PATH note above)

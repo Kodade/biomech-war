@@ -14,6 +14,8 @@ The 20 clearance paths passed at both 720p and 1080p. The short Stage H probes r
 
 Run `tools/benchmark_weapons.gd` in a fresh 1280 × 720 window at 40% scale and 2× MSAA with a 60 FPS cap. Use the same benchmark script on both revisions. Alternate modern, legacy, legacy, modern, modern, legacy. Each process fires after protection and runs four laps, reloads the scene and repeats.
 
+The [M2 Air tables](air-results.md) include all first switches, the legacy M24 correction and the warm results. The corrected Air build stayed below 33 ms on all 240 windowed and 320 fullscreen switches. Modern median deployment increased by 197 ms.
+
 These are **M2 Max diagnostics**. Before and After isolate the deployment change. Combined repeats the test after integrating the gameplay fixes. Later changes only affected smoke rendering, its regression test and documentation. The five-slot route does not create a smoke cloud. All times are milliseconds. Each slot shows the inclusive first frame of its deployment. The percentiles cover all 20 switches in that deployment.
 
 Build | Process | Deployment | MP5 | 1911 | M870 | M24 | AR-15 | Fire | Load | p95 | p99
@@ -79,16 +81,16 @@ Excluded modern | Human Resistance cold | 16.912 | 17.105 | 17.252 | 17.481 | 14
 Excluded modern | Human Resistance restart | 16.546 | 16.152 | 15.529 | 14.452 | 16.327 | 14.856 | 16.661 | 9.281 | 16.363 | 14.469
 Excluded modern | Biomech Infiltrator cold | 15.884 | 16.384 | 14.128 | 13.997 | 16.892 | 17.186 | 15.986 | 15.405 | 17.544 | 10.355
 Excluded modern | Biomech Infiltrator restart | 14.486 | 16.165 | 16.227 | 17.222 | 19.743 | 14.672 | 12.625 | 12.782 | 15.112 | 16.343
-Final modern | Human Resistance cold | 16.35 | 24.654 | 17.874 | 17.037 | 24.721 | 14.835 | 17.332 | 12.691 | 16.206 | 17.809
-Final modern | Human Resistance restart | 15.784 | 18.216 | 17.267 | 17.012 | 16.915 | 16.606 | 16.237 | 16.199 | 17.077 | 17.124
-Final modern | Biomech Infiltrator cold | 17.557 | 24.988 | 17.261 | 15.342 | 16.004 | 17.215 | 14.945 | 15.989 | 16.903 | 16.72
-Final modern | Biomech Infiltrator restart | 16.705 | 17.545 | 16.217 | 16.702 | 19.153 | 15.916 | 16.489 | 16.301 | 15.533 | 16.028
-Final legacy | Human Resistance cold | 15.212 | 16.233 | 15.485 | 18.863 | 15.514 | 16.836 | 15.886 | 16.885 | 17.184 | 15.826
-Final legacy | Human Resistance restart | 15.153 | 16.609 | 17.46 | 13.12 | 15.16 | 16.193 | 17.186 | 14.798 | 17.098 | 17.34
-Final legacy | Biomech Infiltrator cold | 15.309 | 16.296 | 17.19 | 16.034 | 16.292 | 17.061 | 15.393 | 16.546 | 17.241 | 14.987
-Final legacy | Biomech Infiltrator restart | 17.278 | 17.501 | 17.397 | 17.949 | 17.675 | 13.19 | 16.843 | 18.13 | 19.408 | 12.886
+0a6897d modern | Human Resistance cold | 16.35 | 24.654 | 17.874 | 17.037 | 24.721 | 14.835 | 17.332 | 12.691 | 16.206 | 17.809
+0a6897d modern | Human Resistance restart | 15.784 | 18.216 | 17.267 | 17.012 | 16.915 | 16.606 | 16.237 | 16.199 | 17.077 | 17.124
+0a6897d modern | Biomech Infiltrator cold | 17.557 | 24.988 | 17.261 | 15.342 | 16.004 | 17.215 | 14.945 | 15.989 | 16.903 | 16.72
+0a6897d modern | Biomech Infiltrator restart | 16.705 | 17.545 | 16.217 | 16.702 | 19.153 | 15.916 | 16.489 | 16.301 | 15.533 | 16.028
+0a6897d legacy | Human Resistance cold | 15.212 | 16.233 | 15.485 | 18.863 | 15.514 | 16.836 | 15.886 | 16.885 | 17.184 | 15.826
+0a6897d legacy | Human Resistance restart | 15.153 | 16.609 | 17.46 | 13.12 | 15.16 | 16.193 | 17.186 | 14.798 | 17.098 | 17.34
+0a6897d legacy | Biomech Infiltrator cold | 15.309 | 16.296 | 17.19 | 16.034 | 16.292 | 17.061 | 15.393 | 16.546 | 17.241 | 14.987
+0a6897d legacy | Biomech Infiltrator restart | 17.278 | 17.501 | 17.397 | 17.949 | 17.675 | 13.19 | 16.843 | 18.13 | 19.408 | 12.886
 
-The largest first switches in the final probes were 24.988 ms modern and 19.408 ms legacy. On lap three of the first legacy deployment, a repeat switch to slot 10 took 38.084 ms, of which 0.922 ms ran in equip. This repeat exceeds 33 ms and is separate from the first-use target. The two-second bot samples only validate instrumentation.
+The largest first switches in the Studio probes on 0a6897d were 24.988 ms modern and 19.408 ms legacy. On lap three of the first legacy deployment, a repeat switch to slot 10 took 38.084 ms, of which 0.922 ms ran in equip. This repeat exceeds 33 ms and is separate from the first-use target. The two-second bot samples only validate instrumentation.
 
 ## 09–11 · M24
 
@@ -112,11 +114,11 @@ The first revision made a nearby black and white target easier to see at five of
 
 At 40% scale and 2× MSAA the two clouds added 24 visible draws. A 64 × 36 ray grid estimated 6.26 puff layers on average and 17 at peak, excluding particles and opaque occlusion. The Metal HUD reported whole-scene GPU medians of 10.80 → 5.10 ms with smoke, 11.14 → 5.07 ms on repeat and 4.295 → 4.72 ms with smoke hidden. Without haze, 22 draws remained and times were 8.37 → 4.96 ms. The initial 4.36 ms shader trial was superseded after the close-range checks. The final legacy control with the same shader measured 5.01 and 5.17 ms with both clouds and 4.67 ms with smoke hidden. These are paused M2 Max diagnostic samples. Godot returned zero for viewport GPU time, so the figures use the fourth Metal HUD batch per view. The background load was uncontrolled.
 
-The M2 Air comparison remains open. Follow the [performance procedure](perf-qa.md) for unchanged and updated code in both presentations. Start each run on AC, locally signed in, with the built-in display active and no competing work or user input. Preserve each discarded run. For the long comparison record each minute of the 600 measured seconds, active enemy counts, smoke coverage, frame times, memory and thermal conditions. Compare matched workloads even if they miss the separate 60 FPS goal.
+The [M2 Air baseline](air-results.md#ten-minute-smoke-trials) averaged 25.535 FPS over ten minutes. The comparison remains open. Follow the [performance procedure](perf-qa.md) for unchanged and updated code in both presentations. Start each run on AC, locally signed in, with the built-in display active and no competing work or user input. Preserve each discarded run. For the long comparison record each minute of the 600 measured seconds, active enemy counts, smoke coverage, frame times, memory and thermal conditions. Compare matched workloads even if they miss the separate 60 FPS goal.
 
 ## 18–21 · Integration and playtests
 
-- **18** — All 13 rollback checks passed, including conflicting flags, saved settings, invalid and missing assets and recovery. The fullscreen target still needs three separate M2 Air runs in Foundry with five bots, 40% scale, 2× MSAA, 15 seconds of warmup and 60 measured. Require ≥59 FPS and p95 ≤20 ms in each. Retain the previous presentation as a control.
+- **18** — All 13 rollback checks passed, including conflicting flags, saved settings, invalid and missing assets and recovery. All three [fullscreen M2 Air trials](air-results.md#five-bot-warm-trials) passed with five bots. Modern measured 59.984, 59.985 and 59.189 FPS with p95 of 19.142, 19.173 and 19.635 ms. Two trials in the first legacy set missed. The full legacy retry passed after cooldown.
 - **19** — The eye-height checks covered both directions on Bio-Vault, Sector 7, Foundry 09, Deadlock Bridge and Switchyard. All ten sampled lanes kept a clear line to the moving target and showed a new impact. The 48 combinations of white or pink, regular or bold, four render scales and three shake levels retained the sight. Peak vertical camera travel from neutral fell from 1.113 mm to 0.57 mm to zero. A connected peer walked, crouched, turned and returned with the pistol on level ground and both slope directions at 2, 13 and 20 m. Silent aim has no replicated signal. A tracer triggered a temporary raise. The new ground sample fixed a 38 mm sole-center gap at 20 m. A shorter trailing stride kept the shin guard clear during the uphill crouch. Knee lift remained pronounced uphill. At 20 m on the ramps the boots moved a median 2.9–5.2 mm per tick across consecutive near-ground samples. Furnace backlighting and bright reflections on the wet bridge made distant movement harder to distinguish. Four cosmetics matched for hit regions, health, movement and reach. Arena collision manifests matched the control. See [world motion](world.md).
 - **20** — The HUD and clean 15-second walks matched across 900 gameplay ticks. Each screening clip has 450 frames with identical stereo audio. No viewer responses yet. Show five new viewers the clean pair once each at 1×, alternating AB and BA. Hide controls and stop for discomfort. Lock verbatim reload descriptions, preferred weight and any tracking issues before revealing the key or HUD. Four of the same five must both explain the reload unaided and prefer the new weight. Record retests separately.
 - **21** — All 12 automated network cases passed with delay and loss, plus a local three-player rematch. Still needed are physical mouse and controller tracking and misses, matching signed Windows gameplay and the [cross-household sequence](../../PLAYING_MULTIPLAYER.md#cross-household-feedback). Compare scores, winners and lobby returns after TDM, a map change for FFA and one more match without rejoining. Record platforms, builds and disconnects privately.
