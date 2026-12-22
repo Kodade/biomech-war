@@ -58,14 +58,26 @@ nav a, .links a, .telemetry a { padding-block: .85rem; }
 .scene {
   position: absolute;
   z-index: -2;
-  left: 25%;
-  top: 0;
-  width: 97%;
+  right: 0;
+  top: 49%;
+  transform: translateY(-50%);
+  width: 67%;
+  aspect-ratio: 16/9;
+  max-height: 100%;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, #000 28%, #000 91%, transparent);
+}
+.scene img, .scene video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 47% 57%;
-  mask-image: linear-gradient(to right, transparent, #000 23%);
+  mask-image: linear-gradient(transparent, #000 17%, #000 78%, transparent);
 }
+.scene video { opacity: 0; transition: opacity .35s; }
+.scene video.ready { opacity: 1; }
+.scene:has(.ready) img { visibility: hidden; transition: visibility 0s .35s; }
 .hero::before, .hero::after {
   content: "";
   position: absolute;
@@ -75,8 +87,10 @@ nav a, .links a, .telemetry a { padding-block: .85rem; }
 .hero::before {
   inset: 0;
   background:
-    linear-gradient(90deg, #070c12 3%, #070c12e8 25%, #070c1296 43%, transparent 64%),
-    linear-gradient(0deg, #06090ed9, transparent 37%);
+    linear-gradient(90deg, #070c12 33%, #070c12ab 43%, transparent 61%);
+}
+@media (min-width: 1680px) {
+  .hero::before { background: linear-gradient(90deg, #070c12 33%, #070c12b8 46%, transparent 61%); }
 }
 .hero::after {
   inset: 20px;
@@ -98,6 +112,29 @@ nav a, .links a, .telemetry a { padding-block: .85rem; }
   padding: .4rem .75rem;
   font-size: .72rem;
 }
+#motion {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  color: #e0e1df;
+  padding: 0;
+  margin: -.4rem -.75rem -.4rem 0;
+}
+#motion:hover { color: var(--amber); }
+#motion::after {
+  content: "";
+  width: 0;
+  border-block: 7px solid transparent;
+  border-left: 11px solid;
+}
+.hud.playing #motion::after {
+  width: 5px;
+  height: 13px;
+  border: none;
+  border-inline: 4px solid;
+}
 .rec { color: #ff6861; }
 .rec::before, #health::before {
   content: "";
@@ -110,7 +147,7 @@ nav a, .links a, .telemetry a { padding-block: .85rem; }
   box-shadow: 0 0 9px currentColor;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .rec::before { animation: blink 1.6s ease-in-out infinite alternate; }
+  .playing .rec::before { animation: blink 1.6s ease-in-out infinite alternate; }
   @keyframes blink { to { opacity: .35; } }
 }
 .intro { padding: clamp(4.25rem, 5.75vw, 6.75rem) 0; }
@@ -204,7 +241,7 @@ dialog {
 }
 dialog::backdrop { background: #010407ed; }
 body:has(dialog[open]) { overflow: hidden; }
-video { aspect-ratio: 16/9; background: #000; display: block; width: 100%; }
+dialog video { aspect-ratio: 16/9; background: #000; display: block; width: 100%; }
 .player-head { display: flex; align-items: center; justify-content: space-between; padding: .4rem .75rem .4rem 1.35rem; }
 .player-head button { min-width: 44px; min-height: 44px; color: white; font-size: 1.05rem; border: none; padding: .5rem; }
 .player-head button:hover, #fallback a { color: var(--amber); }
@@ -215,7 +252,7 @@ video { aspect-ratio: 16/9; background: #000; display: block; width: 100%; }
 @media (max-width: 1060px) {
   .grid { grid-template-columns: 1fr 1fr; gap: 2rem 1.5rem; }
   .cta, #watch { font-size: 1rem; padding: .75rem .95rem; min-height: 3.42rem; }
-  .scene { left: 26%; }
+  .scene { width: 73%; min-height: 68%; }
   .details { column-gap: 1rem; }
   .hud { bottom: 1.7rem; right: 2rem; }
 }
@@ -229,9 +266,9 @@ video { aspect-ratio: 16/9; background: #000; display: block; width: 100%; }
 }
 @media (max-width: 820px) {
   .intro { padding: 3.65rem 0 4.5rem; }
-  .scene { left: 25%; }
+  .scene { width: 74%; min-height: 65%; }
   .hero::before {
-    background: linear-gradient(90deg, #070c12 15%, #070c12a8 43%, transparent 68%),
+    background: linear-gradient(90deg, #070c12 15%, #070c12cf 44%, transparent 67%),
       linear-gradient(0deg, #070c12 0%, transparent 59%);
   }
   .hud { top: 1.1rem; right: 1.3rem; bottom: auto; font-size: .62rem; }
@@ -239,9 +276,11 @@ video { aspect-ratio: 16/9; background: #000; display: block; width: 100%; }
 }
 @media (max-width: 700px) {
   .wrap { width: 88%; }
-  .hero::before { background: linear-gradient(transparent 35vw, #070c12a8 55vw, #070c12 85vw); }
+  .hero::before { background: linear-gradient(transparent 32vw, #070c12c4 55vw, #070c12 81vw); }
   .hero::after { inset: 12px; }
-  .scene { left: 0; width: 100%; height: 86vw; mask-image: none; object-position: 46% 38%; }
+  .scene { top: 0; transform: none; width: 100%; height: 82vw; min-height: 0; mask-image: none; }
+  .scene img, .scene video { mask-image: linear-gradient(#000 55%, transparent); }
+  #motion { margin: -.28rem -.48rem -.28rem 0; }
   .intro { padding: 53vw .55rem 2.4rem; }
   .hud { top: 1.25rem; right: 1.25rem; font-size: .55rem; gap: .6rem; padding: .28rem .48rem; }
   .kicker { font-size: .72rem; text-shadow: 0 1px 5px #000; }

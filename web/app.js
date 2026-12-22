@@ -100,11 +100,65 @@
   });
   resume();
 
+  // Only load the silent loop while the hero is in view and motion is wanted.
+  const dialog = document.querySelector("dialog");
+  const scene = document.querySelector(".scene video");
+  const motion = document.querySelector("#motion");
   const clock = document.querySelector("#clock");
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    setInterval(() => {
-      clock.textContent = new Date(performance.now()).toISOString().slice(11, 19);
-    }, 1000);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let enabled = !reduced.matches && !navigator.connection?.saveData;
+  let visible = !("IntersectionObserver" in window);
+
+  function showState(playing) {
+    motion.parentElement.classList.toggle("playing", playing);
+    motion.setAttribute("aria-label", playing ? "Pause background video" : "Play background video");
+  }
+
+  function syncScene() {
+    if (!enabled || !visible || document.hidden || dialog?.open) {
+      scene.pause();
+      return;
+    }
+    if (!scene.src) scene.src = scene.dataset.src;
+    scene.muted = true;
+    scene.play().catch(error => {
+      if (error.name !== "AbortError") {
+        enabled = false;
+        showState(false);
+      }
+    });
+  }
+
+  if (scene.canPlayType("video/mp4")) {
+    motion.hidden = false;
+    motion.addEventListener("click", () => {
+      enabled = scene.paused;
+      syncScene();
+    });
+    scene.addEventListener("playing", () => {
+      scene.classList.add("ready");
+      showState(true);
+    });
+    scene.addEventListener("pause", () => showState(false));
+    scene.addEventListener("error", () => {
+      scene.classList.remove("ready");
+      motion.hidden = true;
+    });
+    scene.addEventListener("timeupdate", () => {
+      clock.textContent = new Date(scene.currentTime * 1000).toISOString().slice(11, 19);
+    });
+    reduced.addEventListener("change", () => {
+      enabled = !reduced.matches && !navigator.connection?.saveData;
+      syncScene();
+    });
+    document.addEventListener("visibilitychange", syncScene);
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        syncScene();
+      }).observe(scene);
+    }
+    syncScene();
   }
 
   const copy = document.querySelector("#copy-clone");
@@ -123,7 +177,6 @@
 
   // Keep the direct MP4 link as a fallback. Load the player only on request.
   const watch = document.getElementById("watch");
-  const dialog = document.querySelector("dialog");
   const player = dialog?.querySelector("video");
   const fallback = document.getElementById("fallback");
   if (!player || !dialog.showModal || !player.canPlayType("video/mp4")) return;
@@ -133,6 +186,7 @@
     event.preventDefault();
     fallback.hidden = true;
     dialog.showModal();
+    syncScene();
     player.src = watch.href;
     player.play().catch(error => {
       if (error.name === "NotSupportedError" && dialog.open) fallback.hidden = false;
@@ -143,6 +197,7 @@
     if (event.target === dialog) dialog.close();
   });
   dialog.addEventListener("close", () => {
+    syncScene();
     player.pause();
     player.removeAttribute("src");
     player.load();

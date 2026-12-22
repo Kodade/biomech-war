@@ -96,17 +96,20 @@ class ReleaseTests(unittest.TestCase):
         public = dest / "relay-server/public"
         landing = (public / "index.html").read_text()
         for asset in ("enforcer.webp", "bridge.webp", "squad.webp", "boss.webp",
-                      "battle.webp", "gameplay.mp4"):
+                      "battle.webp", "hero.mp4", "gameplay.mp4"):
             self.assertIn(f'"media/{asset}"', landing)
             self.assertEqual((public / "media" / asset).stat().st_size,
                              (ROOT / "web/media" / asset).stat().st_size)
         self.assertIn('preload="none"', landing)
         self.assertNotIn('src="media/gameplay.mp4"', landing)
-        size = (public / "media/gameplay.mp4").stat().st_size
-        self.assertGreater(size, 0)
-        self.assertLess(size, 25 * 1024 * 1024)
-        self.assertIn(f"/media/gameplay.mp4\n  X-Trailer-Bytes: {size}\n",
-                      (public / "_headers").read_text())
+        self.assertIn('data-src="media/hero.mp4"', landing)
+        self.assertIn('<video muted loop playsinline preload="none"', landing)
+        headers = (public / "_headers").read_text()
+        for video in ("hero.mp4", "gameplay.mp4"):
+            size = (public / "media" / video).stat().st_size
+            self.assertGreater(size, 0)
+            self.assertLess(size, 25 * 1024 * 1024)
+            self.assertIn(f"/media/{video}\n  X-Video-Bytes: {size}\n", headers)
         for name in ["index.html", "docs/index.html", "docs/guide/install/index.html",
                      "docs/guide/troubleshooting/index.html", "docs/search/search_index.json"]:
             html = (public / name).read_text()
