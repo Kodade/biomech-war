@@ -9,12 +9,15 @@ OUT_DIR="$ROOT_DIR/relay-server/public"
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/brand" "$OUT_DIR/fonts" "$OUT_DIR/media"
 
-# 1. Landing page, gameplay stills and on-demand trailer
+# 1. Landing page, gameplay stills, silent loop and on-demand trailer
 cp "$ROOT_DIR/web/styles.css" "$ROOT_DIR/web/app.js" "$OUT_DIR/"
-cp "$ROOT_DIR/web/media/"*.webp "$ROOT_DIR/web/media/gameplay.mp4" "$OUT_DIR/media/"
+cp "$ROOT_DIR/web/media/"*.webp "$OUT_DIR/media/"
 # The assets binding can omit Content-Length. Supply the total for byte ranges.
-bytes="$(wc -c < "$OUT_DIR/media/gameplay.mp4")"
-printf '/media/gameplay.mp4\n  X-Trailer-Bytes: %d\n' "$bytes" > "$OUT_DIR/_headers"
+for video in hero.mp4 gameplay.mp4; do
+  cp "$ROOT_DIR/web/media/$video" "$OUT_DIR/media/"
+  bytes="$(wc -c < "$OUT_DIR/media/$video")"
+  printf '/media/%s\n  X-Video-Bytes: %d\n' "$video" "$bytes"
+done > "$OUT_DIR/_headers"
 TAG="$(python3 "$ROOT_DIR/scripts/site_release.py")"
 sed "s/{{ release_tag }}/$TAG/g" "$ROOT_DIR/web/index.html" > "$OUT_DIR/index.html"
 

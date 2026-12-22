@@ -15,9 +15,9 @@ curl -fsSL https://biomechwar.kodade.com/site-revision.txt
 
 The revision file gives the current game tag and site source commit. For an automatic deployment this is the tagged commit. A separate docs refresh can have a newer commit for the same game version.
 
-The agent checks the public revision, download page, hero image, trailer link, video content type and seeking, docs, changelog, install instructions, multiplayer guide, search index, stylesheet, sitemap, redirect and room service. It records success locally only after all checks pass. A failed deployment is retried on the next scheduled run. The GitHub desktop release stays published.
+The agent checks the public revision, download page, hero image, loop and trailer links, video content types and seeking, docs, changelog, install instructions, multiplayer guide, search index, stylesheet, sitemap, redirect and room service. It records success locally only after all checks pass. A failed deployment is retried on the next scheduled run. The GitHub desktop release stays published.
 
-The site build copies the WebP stills and `gameplay.mp4` from `web/media/`. Keep the trailer below 25 MiB and test playback and seeking after changing it. The homepage loads the video only when someone selects **Watch trailer**. Keep `web/.gdignore` in place so Godot skips the site assets.
+The site build copies the WebP stills and two MP4s from `web/media/`. Keep each video below 25 MiB and test playback and seeking after changes. The silent `hero.mp4` loops while visible. Visitors who prefer reduced motion or data saving see the still until they press play. **Watch trailer** loads `gameplay.mp4` with sound and pauses the loop. Keep `web/.gdignore` in place so Godot skips the site assets.
 
 ## Prepare a release
 

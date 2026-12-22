@@ -52,9 +52,13 @@
   <main id="main">
     <section class="hero" aria-labelledby="title">
       <div class="wrap">
-        <img class="scene" src="media/enforcer.webp" alt="" fetchpriority="high" width="1920" height="1080">
-        <div class="hud" aria-hidden="true">
-          <span class="rec">REC</span> BODYCAM 07 <span id="clock">00:00:00</span>
+        <div class="scene" aria-hidden="true">
+          <img src="media/enforcer.webp" alt="" fetchpriority="high" width="1920" height="1080">
+          <video muted loop playsinline preload="none" disablepictureinpicture tabindex="-1" data-src="media/hero.mp4"></video>
+        </div>
+        <div class="hud">
+          <span class="rec" aria-hidden="true">REC</span> BODYCAM 07 <span id="clock" aria-hidden="true">00:00:00</span>
+          <button id="motion" type="button" aria-label="Play background video" hidden></button>
         </div>
         <div class="intro">
           <div class="kicker">Sector 7 &nbsp; // &nbsp; 2029</div>

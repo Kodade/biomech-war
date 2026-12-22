@@ -30,21 +30,24 @@ check() {
 check "Landing page" "/" "v$VERSION release notes"
 check "Gameplay trailer link" "/" 'href="media/gameplay.mp4"'
 check "Hero image" "/media/enforcer.webp" "WEBP"
-# A HEAD request checks the media route without downloading the movie.
-trailer="$(curl -sSLI --max-time 15 -o /dev/null -w '%{http_code} %{content_type}' "$BASE/media/gameplay.mp4" || true)"
-if [[ "$trailer" == "200 video/mp4"* ]]; then
-  echo "PASS  Gameplay trailer  /media/gameplay.mp4"
-else
-  echo "FAIL  Gameplay trailer  /media/gameplay.mp4  got: $trailer"
-  FAILED=1
-fi
-range_status="$(curl -sSL --max-time 15 --range 0-1 -o /dev/null -w '%{http_code} %{size_download}' "$BASE/media/gameplay.mp4" || true)"
-if [[ "$range_status" == "206 2" ]]; then
-  echo "PASS  Trailer seeking  /media/gameplay.mp4"
-else
-  echo "FAIL  Trailer seeking  /media/gameplay.mp4  got: $range_status"
-  FAILED=1
-fi
+check "Silent gameplay loop" "/" 'data-src="media/hero.mp4"'
+for path in /media/hero.mp4 /media/gameplay.mp4; do
+  # Check the media type and a player's initial byte probe without fetching both movies.
+  media="$(curl -sSLI --max-time 15 -o /dev/null -w '%{http_code} %{content_type}' "$BASE$path" || true)"
+  if [[ "$media" == "200 video/mp4"* ]]; then
+    echo "PASS  Video type  $path"
+  else
+    echo "FAIL  Video type  $path  got: $media"
+    FAILED=1
+  fi
+  range_status="$(curl -sSL --max-time 15 --range 0-1 -o /dev/null -w '%{http_code} %{size_download}' "$BASE$path" || true)"
+  if [[ "$range_status" == "206 2" ]]; then
+    echo "PASS  Video seeking  $path"
+  else
+    echo "FAIL  Video seeking  $path  got: $range_status"
+    FAILED=1
+  fi
+done
 if [[ -n "${SITE_COMMIT:-}" ]]; then
   check "Site revision" "/site-revision.txt" "$SITE_COMMIT"
 fi

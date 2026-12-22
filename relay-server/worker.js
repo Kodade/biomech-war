@@ -316,7 +316,7 @@ function byteWindow(body, skip, remaining) {
     async pull(controller) {
       while (true) {
         const { value, done } = await reader.read();
-        if (done) throw new Error("Incomplete trailer asset");
+        if (done) throw new Error("Incomplete video asset");
         if (skip >= value.length) {
           skip -= value.length;
           continue;
@@ -336,9 +336,9 @@ function byteWindow(body, skip, remaining) {
   });
 }
 
-async function trailer(request, assets) {
+async function serveVideo(request, assets) {
   const response = await assets.fetch(request);
-  const size = Number(response.headers.get("Content-Length") || response.headers.get("X-Trailer-Bytes"));
+  const size = Number(response.headers.get("Content-Length") || response.headers.get("X-Video-Bytes"));
   if (response.status !== 200 || !size || response.headers.has("Content-Encoding")) return response;
 
   const headers = new Headers(response.headers);
@@ -556,8 +556,8 @@ export default {
     }
 
     if (env.ASSETS) {
-      if (path === "/media/gameplay.mp4" && ["GET", "HEAD"].includes(request.method)) {
-        return trailer(request, env.ASSETS);
+      if ((path === "/media/gameplay.mp4" || path === "/media/hero.mp4") && ["GET", "HEAD"].includes(request.method)) {
+        return serveVideo(request, env.ASSETS);
       }
       return env.ASSETS.fetch(request);
     }

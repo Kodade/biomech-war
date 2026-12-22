@@ -106,8 +106,8 @@ async function contract(send, quotaMap) {
   }
 }
 
-async function trailerContract(worker) {
-  const url = 'https://relay.test/media/gameplay.mp4';
+async function videoContract(worker, file) {
+  const url = 'https://relay.test/media/' + file;
   // Simulate an assets binding that ignores Range and omits Content-Length.
   const ASSETS = {
     async fetch(request) {
@@ -118,7 +118,7 @@ async function trailerContract(worker) {
         },
       });
       return new Response(request.method === 'HEAD' ? null : body, {
-        headers: { 'Content-Type': 'video/mp4', 'X-Trailer-Bytes': '10', ETag: '"current"' },
+        headers: { 'Content-Type': 'video/mp4', 'X-Video-Bytes': '10', ETag: '"current"' },
       });
     },
   };
@@ -163,8 +163,10 @@ async function main() {
   await contract((path, init) => worker.default.fetch(new Request('https://relay.test' + path, init), env),
     worker.registrationsByIp);
   console.log('PASS Worker relay contract');
-  await trailerContract(worker.default);
-  console.log('PASS Worker trailer ranges');
+  for (const file of ['gameplay.mp4', 'hero.mp4']) {
+    await videoContract(worker.default, file);
+    console.log('PASS Worker video ranges for ' + file);
+  }
 }
 
 main().catch(error => {
