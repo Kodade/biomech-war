@@ -94,6 +94,19 @@ class ReleaseTests(unittest.TestCase):
         site.validate_source(dest, "v8.1.2")
         subprocess.run(["bash", "scripts/build_site.sh"], cwd=dest, check=True)
         public = dest / "relay-server/public"
+        landing = (public / "index.html").read_text()
+        for asset in ("enforcer.webp", "bridge.webp", "squad.webp", "boss.webp",
+                      "battle.webp", "gameplay.mp4"):
+            self.assertIn(f'"media/{asset}"', landing)
+            self.assertEqual((public / "media" / asset).stat().st_size,
+                             (ROOT / "web/media" / asset).stat().st_size)
+        self.assertIn('preload="none"', landing)
+        self.assertNotIn('src="media/gameplay.mp4"', landing)
+        size = (public / "media/gameplay.mp4").stat().st_size
+        self.assertGreater(size, 0)
+        self.assertLess(size, 25 * 1024 * 1024)
+        self.assertIn(f"/media/gameplay.mp4\n  X-Trailer-Bytes: {size}\n",
+                      (public / "_headers").read_text())
         for name in ["index.html", "docs/index.html", "docs/guide/install/index.html",
                      "docs/guide/troubleshooting/index.html", "docs/search/search_index.json"]:
             html = (public / name).read_text()

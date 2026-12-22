@@ -18,7 +18,7 @@ check() {
   if [[ "$status" != "200" ]]; then
     echo "FAIL  $label  $path  HTTP $status"
     FAILED=1
-  elif [[ -n "$needle" ]] && ! grep -qF -- "$needle" "$body"; then
+  elif [[ -n "$needle" ]] && ! LC_ALL=C grep -aqF -- "$needle" "$body"; then
     echo "FAIL  $label  $path  missing: $needle"
     FAILED=1
   else
@@ -28,6 +28,23 @@ check() {
 }
 
 check "Landing page" "/" "v$VERSION release notes"
+check "Gameplay trailer link" "/" 'href="media/gameplay.mp4"'
+check "Hero image" "/media/enforcer.webp" "WEBP"
+# A HEAD request checks the media route without downloading the movie.
+trailer="$(curl -sSLI --max-time 15 -o /dev/null -w '%{http_code} %{content_type}' "$BASE/media/gameplay.mp4" || true)"
+if [[ "$trailer" == "200 video/mp4"* ]]; then
+  echo "PASS  Gameplay trailer  /media/gameplay.mp4"
+else
+  echo "FAIL  Gameplay trailer  /media/gameplay.mp4  got: $trailer"
+  FAILED=1
+fi
+range_status="$(curl -sSL --max-time 15 --range 0-1 -o /dev/null -w '%{http_code} %{size_download}' "$BASE/media/gameplay.mp4" || true)"
+if [[ "$range_status" == "206 2" ]]; then
+  echo "PASS  Trailer seeking  /media/gameplay.mp4"
+else
+  echo "FAIL  Trailer seeking  /media/gameplay.mp4  got: $range_status"
+  FAILED=1
+fi
 if [[ -n "${SITE_COMMIT:-}" ]]; then
   check "Site revision" "/site-revision.txt" "$SITE_COMMIT"
 fi

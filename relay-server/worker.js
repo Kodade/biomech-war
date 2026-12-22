@@ -308,6 +308,65 @@ function verifyRoomOwnership(request, room) {
   return null;
 }
 
+// Static assets can return the entire MP4 even when a player requests a seek.
+// Slice the response as it streams so concurrent viewers don't buffer 18 MB each.
+function byteWindow(body, skip, remaining) {
+  const reader = body.getReader();
+  return new ReadableStream({
+    async pull(controller) {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error("Incomplete trailer asset");
+        if (skip >= value.length) {
+          skip -= value.length;
+          continue;
+        }
+        const part = value.subarray(skip, skip + remaining);
+        skip = 0;
+        remaining -= part.length;
+        controller.enqueue(part);
+        if (remaining === 0) {
+          controller.close();
+          await reader.cancel();
+        }
+        return;
+      }
+    },
+    cancel(reason) { return reader.cancel(reason); },
+  });
+}
+
+async function trailer(request, assets) {
+  const response = await assets.fetch(request);
+  const size = Number(response.headers.get("Content-Length") || response.headers.get("X-Trailer-Bytes"));
+  if (response.status !== 200 || !size || response.headers.has("Content-Encoding")) return response;
+
+  const headers = new Headers(response.headers);
+  headers.set("Accept-Ranges", "bytes");
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("Range"));
+  const validator = request.headers.get("If-Range");
+  if (request.method === "HEAD" || !range || (!range[1] && !range[2]) ||
+      (validator && validator !== headers.get("ETag"))) {
+    return new Response(response.body, { headers });
+  }
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+  if (start > end) {
+    await response.body.cancel();
+    return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  }
+  const length = end - start + 1;
+  headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
+  headers.set("Content-Length", String(length));
+  let body = response.body;
+  if (length !== size) {
+    body = byteWindow(body, start, length);
+    // Workers sets Content-Length from the stream rather than the header.
+    if (typeof FixedLengthStream !== "undefined") body = body.pipeThrough(new FixedLengthStream(length));
+  }
+  return new Response(body, { status: 206, headers });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -497,6 +556,9 @@ export default {
     }
 
     if (env.ASSETS) {
+      if (path === "/media/gameplay.mp4" && ["GET", "HEAD"].includes(request.method)) {
+        return trailer(request, env.ASSETS);
+      }
       return env.ASSETS.fetch(request);
     }
     return json({ error: "Not found" }, 404);

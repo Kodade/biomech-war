@@ -120,4 +120,32 @@
       setTimeout(() => { copy.textContent = "Copy"; }, 1800);
     });
   }
+
+  // Keep the direct MP4 link as a fallback. Load the player only on request.
+  const watch = document.getElementById("watch");
+  const dialog = document.querySelector("dialog");
+  const player = dialog?.querySelector("video");
+  const fallback = document.getElementById("fallback");
+  if (!player || !dialog.showModal || !player.canPlayType("video/mp4")) return;
+  watch.setAttribute("aria-haspopup", "dialog");
+  watch.addEventListener("click", event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    fallback.hidden = true;
+    dialog.showModal();
+    player.src = watch.href;
+    player.play().catch(error => {
+      if (error.name === "NotSupportedError" && dialog.open) fallback.hidden = false;
+    });
+  });
+  player.addEventListener("error", () => { if (dialog.open) fallback.hidden = false; });
+  dialog.addEventListener("click", event => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+    watch.focus({ preventScroll: true });
+  });
 })();
