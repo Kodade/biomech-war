@@ -39,34 +39,41 @@
   </svg>
   <header>
     <div class="wrap bar">
-      <a class="brand" href="#main"><img src="/apple-touch-icon.png?v=030" alt="" width="42" height="42" style="border-radius:6px"> BioMech War</a>
+      <a class="brand" href="#main"><img src="/brand/emblem.svg" alt="" width="42" height="42" style="border-radius:6px"> BioMech War</a>
       <nav aria-label="Main">
         <a href="#intel">Game intel</a>
         <a href="#download">Downloads</a>
         <a href="/docs/">Docs</a>
         <a href="#code">Open source</a>
       </nav>
-      <a class="version" href="https://github.com/Kodade/biomech-war/releases/latest" data-release>Latest</a>
+      <a class="version" href="https://github.com/Kodade/biomech-war/releases/latest" data-release>{{ release_tag }}</a>
     </div>
   </header>
   <main id="main">
     <section class="hero" aria-labelledby="title">
       <div class="wrap">
+        <img class="scene" src="media/enforcer.webp" alt="" fetchpriority="high" width="1920" height="1080">
         <div class="hud" aria-hidden="true">
           <span class="rec">REC</span> BODYCAM 07 <span id="clock">00:00:00</span>
         </div>
         <div class="intro">
           <div class="kicker">Sector 7 &nbsp; // &nbsp; 2029</div>
           <h1 id="title">BioMech <span>War</span></h1>
-          <p>A free tactical arena FPS. Fight biomechs solo, squad up for survival, or go head-to-head in 2–8 player matches.</p>
+          <p>A free arena FPS for Mac, Windows and Linux. Fight biomechs solo, survive 10 waves in co-op, or face off in 2–8 player matches.</p>
           <div class="actions">
             <a class="cta" id="hero-download" href="#download">
               <svg aria-hidden="true"><use href="#arrow"/></svg>
               <span>Download game</span>
             </a>
+            <a id="watch" href="media/gameplay.mp4" aria-label="Watch trailer, 30 seconds">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M5 2 22 12 5 22Z"/></svg>
+              Watch trailer <span>0:30</span>
+            </a>
+          </div>
+          <div class="details">
+            <span class="trust" id="hero-trust">Online multiplayer</span>
             <a class="secondary" href="#download">All platforms ↓</a>
           </div>
-          <div class="trust" id="hero-trust">Online multiplayer</div>
         </div>
       </div>
     </section>
@@ -82,19 +89,23 @@
       <h2>Game intel</h2>
       <div class="grid">
         <article>
-          <h3>4 procedural arenas</h3>
+          <img src="media/bridge.webp" loading="lazy" alt="" width="780" height="439">
+          <h3>Four arenas</h3>
           <p>Fight through Sector 7 Ruins, Bio Vault, Deadlock Bridge and Foundry 09. Each arena has its own spatial soundscape.</p>
         </article>
         <article>
-          <h3>3 combat modes</h3>
+          <img src="media/boss.webp" loading="lazy" alt="" width="780" height="439">
+          <h3>Three combat modes</h3>
           <p>Play Free-For-All or Team Deathmatch, or take on 10 waves of Enforcers and Juggernaut bosses in Co-op Survival.</p>
         </article>
         <article>
+          <img src="media/squad.webp" loading="lazy" alt="" width="780" height="439">
           <h3>Online multiplayer</h3>
           <p>Join with an S7-XXXX room code or find a match in the public server browser. Host up to 8 players with UPnP NAT traversal or run a headless dedicated server.</p>
         </article>
         <article id="arsenal">
-          <h3>Tactical arsenal &amp; fair PvP</h3>
+          <img src="media/battle.webp" loading="lazy" alt="" width="780" height="439">
+          <h3>Tactical arsenal</h3>
           <p>Headshots, frags, flashbangs and synchronized smoke volumes. Every cosmetic shares the same hitbox, speed and HP. Play with 3D spatial audio and full gamepad or keyboard and mouse support.</p>
         </article>
       </div>
@@ -139,6 +150,15 @@ cd biomech-war
       </div>
     </section>
   </main>
+  <dialog aria-labelledby="trailer-heading">
+    <div class="player-head">
+      <h2 id="trailer-heading">BioMech War <span>Gameplay trailer</span></h2>
+      <form method="dialog"><button aria-label="Close trailer" autofocus>✕</button></form>
+    </div>
+    <video playsinline controls preload="none" aria-label="BioMech War gameplay trailer" aria-describedby="summary"></video>
+    <p hidden id="summary">Instrumental music and gunfire accompany four arenas, an AR-15, an M24 and a Phase-40 plasma rifle. Fight solo against bots, play online with two to eight players or survive ten waves in co-op.</p>
+    <p id="fallback" hidden>Playback unavailable. <a href="media/gameplay.mp4">Open the MP4</a></p>
+  </dialog>
   <footer class="wrap">© 2026 ContractorKeith and Curtis Beck · <a href="/docs/LICENSING/">GNU AGPL-3.0</a></footer>
 </body>
 </html>

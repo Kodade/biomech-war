@@ -106,6 +106,45 @@ async function contract(send, quotaMap) {
   }
 }
 
+async function trailerContract(worker) {
+  const url = 'https://relay.test/media/gameplay.mp4';
+  // Simulate an assets binding that ignores Range and omits Content-Length.
+  const ASSETS = {
+    async fetch(request) {
+      const body = new ReadableStream({
+        start(controller) {
+          for (const part of ['abc', 'def', 'ghij']) controller.enqueue(Buffer.from(part));
+          controller.close();
+        },
+      });
+      return new Response(request.method === 'HEAD' ? null : body, {
+        headers: { 'Content-Type': 'video/mp4', 'X-Trailer-Bytes': '10', ETag: '"current"' },
+      });
+    },
+  };
+  const send = (headers, method = 'GET') => worker.fetch(new Request(url, { method, headers }), { ASSETS });
+  for (const [range, expected, contentRange] of [
+    ['bytes=0-1', 'ab', '0-1'],
+    ['bytes=2-7', 'cdefgh', '2-7'],
+    ['bytes=5-', 'fghij', '5-9'],
+    ['bytes=-2', 'ij', '8-9'],
+    ['bytes=9-99', 'j', '9-9'],
+    ['bytes=0-', 'abcdefghij', '0-9'],
+  ]) {
+    const response = await send({ Range: range });
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get('Content-Range'), 'bytes ' + contentRange + '/10');
+    assert.equal(response.headers.get('Content-Length'), String(expected.length));
+    assert.equal(await response.text(), expected);
+  }
+  const invalid = await send({ Range: 'bytes=10-' });
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.headers.get('Content-Range'), 'bytes */10');
+  assert.equal((await send({}, 'HEAD')).headers.get('Accept-Ranges'), 'bytes');
+  assert.equal(await (await send({ Range: 'bytes=0-1', 'If-Range': '"old"' })).text(), 'abcdefghij');
+  assert.equal(await (await send({})).text(), 'abcdefghij');
+}
+
 async function main() {
   const server = createMatchmakerServer();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -124,6 +163,8 @@ async function main() {
   await contract((path, init) => worker.default.fetch(new Request('https://relay.test' + path, init), env),
     worker.registrationsByIp);
   console.log('PASS Worker relay contract');
+  await trailerContract(worker.default);
+  console.log('PASS Worker trailer ranges');
 }
 
 main().catch(error => {
