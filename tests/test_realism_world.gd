@@ -49,6 +49,7 @@ func run() -> void:
 			control._anim_time = 0
 			test_kit(actor, control)
 	control.free()
+	test_slow_walk()
 	await test_ground(actor)
 	actor.free()
 	test_bots()
@@ -233,6 +234,48 @@ func test_ground(actor: Node3D) -> void:
 	check(actor._feet._support.normal.is_zero_approx(), "no terrain sample beyond 24 m")
 	camera.free()
 	ramp.free()
+
+
+# A slow walk stays low without locking the knee or sliding a planted boot.
+# Crouch speed and above keep the original gait.
+func test_slow_walk() -> void:
+	for speed in [.8, 1.6, 3.6, 6.2]:
+		var lifts := []
+		for world in [true, false]:
+			var actor: Node3D = load(RIG).new()
+			actor._world = world
+			current_scene.add_child(actor)
+			actor.set_process(false)
+			actor.setup("Man", "Human Resistance")
+			var lift := 0.0
+			var knee := PI
+			var slip := 0.0
+			var planted := 0
+			var last := Vector3.INF
+			for frame in 300:
+				actor.position += Vector3.FORWARD * speed * DT
+				actor._process(DT)
+				actor.update_locomotion(DT, speed, false)
+				if frame < 90:
+					continue
+				var boot: Vector3 = actor.left_foot.global_position
+				lift = maxf(lift, boot.y - .09)
+				knee = minf(knee, actor.left_shin.quaternion.get_angle())
+				if boot.y < .0901:
+					planted += 1
+					if last.is_finite():
+						slip = maxf(slip, absf(boot.z - last.z))
+					last = boot
+				else:
+					last = Vector3.INF
+			lifts.append(lift)
+			check(knee > .1, "knee stays bent at %.1f m/s" % speed)
+			check(slip < .001 and planted > 30, "boot plants without sliding at %.1f m/s" % speed)
+			actor.free()
+		if speed < 2:
+			check(lifts[0] < .065 and lifts[0] > .04, "low slow step, %.3f m" % lifts[0])
+		else:
+			check(absf(lifts[0] - lifts[1]) < .002, "standard gait unchanged at %.1f m/s" % speed)
 
 
 # Measure rendered vertices, including the toe cap and heel during swing.

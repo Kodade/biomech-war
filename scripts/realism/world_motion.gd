@@ -101,6 +101,12 @@ func estimate_grade(travel: Vector3, rise: float) -> void:
 		_grade = (Vector3.UP - travel.normalized() * slope).normalized()
 
 
+# Keep a slow walk low. The original step height returns by crouch speed
+# (3.6 m/s), so standard movement is unchanged.
+func step_height(speed: float, run: float) -> float:
+	return super(speed, run) * lerpf(.6, 1, smoothstep(2, 3.6, speed))
+
+
 func contact(
 	side: int, foot: Node3D, target: Vector3, swing: float, weight: float, toe: Basis, floor_y: float
 ) -> Transform3D:

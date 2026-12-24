@@ -10,7 +10,7 @@ A gritty, Terminator-inspired biomechanical first-person shooter built in **Godo
 
 [Download the latest release](https://github.com/Kodade/biomech-war/releases/latest) and follow the [install guide](https://biomechwar.kodade.com/docs/guide/install/). Choose the signed DMG on macOS, the ZIP on Windows or the tar.gz on Linux. Players do not need Godot.
 
-[Desktop v0.9.2](CHANGELOG.md) speeds up first weapon swaps, keeps a single aiming point as the M24 scope comes up and removes a sharp edge in close smoke. The [install guide](https://biomechwar.kodade.com/docs/guide/install/#restore-the-previous-look) explains how to restore the previous look. Use the same version on every machine. See the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md) for setup and test coverage, and [Your first match](docs/guide/first-match.md) for a walkthrough from Practice to online play.
+[Desktop v0.9.3](CHANGELOG.md) gives other players and bots a lower step at slow walking speeds. It follows the faster weapon swaps and smoke fixes in v0.9.2. The [install guide](https://biomechwar.kodade.com/docs/guide/install/#restore-the-previous-look) explains how to restore the previous look. Use the same version on every machine. See the [multiplayer guide](docs/PLAYING_MULTIPLAYER.md) for setup and test coverage, and [Your first match](docs/guide/first-match.md) for a walkthrough from Practice to online play.
 
 ## Run from source
 

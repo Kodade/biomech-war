@@ -94,7 +94,7 @@ Work through these in order.
 
 ## Cross-household feedback
 
-Automated tests cover rematches and simulated network problems on one machine. Two consecutive rematches across different households have **not yet been tested for v0.9.2**. You can help:
+Automated tests cover rematches and simulated network problems on one machine. Two consecutive rematches across different households have **not yet been tested for v0.9.3**. You can help:
 
 1. Two friends in separate households join one host by code.
 2. Finish Team Deathmatch and compare scores and the winner on every screen.
