@@ -127,6 +127,6 @@ Read [docs/DESIGN.md](docs/DESIGN.md) for the full design spec, then walk throug
 
 ## License & Copyright
 
-**Copyright © 2026 ContractorKeith and Curtis Beck.**
+**Copyright © 2026 ContractorKeith.**
 
 BioMech War's core game and self-hosted room-code server are licensed under **GNU AGPL-3.0** (see [LICENSE](LICENSE)). Official hosted multiplayer (`https://biomechwar.kodade.com`) and future premium add-ons are governed by our open-core model — see [docs/LICENSING.md](docs/LICENSING.md) for details.
