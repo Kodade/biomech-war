@@ -424,7 +424,7 @@ This playtest build leaves v0.4.7 as the latest public release. Use the same can
 - Branded MkDocs documentation site hosted live at `https://biomechwar.kodade.com/docs/`.
 - GitHub Actions workflow building standalone **macOS**, **Windows**, and **Linux** desktop apps on every `v*` release tag.
 - Apple Developer ID (`7J7BA9AK78`) signed macOS `.dmg` (`scripts/sign_macos_dmg.sh`).
-- GNU AGPL-3.0 `LICENSE` and open-core licensing documentation (`© 2026 ContractorKeith and Curtis Beck`).
+- GNU AGPL-3.0 `LICENSE` and open-core licensing documentation (`© 2026 ContractorKeith`).
 - Serverless Cloudflare Workers + KV deployment for `https://biomechwar.kodade.com` (`relay-server/worker.js`).
 
 ### Changed

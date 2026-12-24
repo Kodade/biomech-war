@@ -1,6 +1,6 @@
 # Licensing, Self-Hosting & Hosted Multiplayer
 
-**Copyright © 2026 ContractorKeith and Curtis Beck. All rights reserved.**
+**Copyright © 2026 ContractorKeith. All rights reserved.**
 
 ## Open-Core License (AGPL-3.0)
 
@@ -18,7 +18,7 @@ In plain English:
 
 ## Commercial Inquiries & Dual Licensing
 
-Because **ContractorKeith and Curtis Beck** hold the copyright to BioMech War, commercial or alternative licensing terms for third parties are available upon request.
+Because **ContractorKeith** holds the copyright to BioMech War, commercial or alternative licensing terms for third parties are available upon request.
 
 ## Desktop notices and source
 

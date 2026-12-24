@@ -3,7 +3,7 @@ hooks:
   - scripts/site_release.py
 site_url: https://biomechwar.kodade.com/docs/
 site_description: Player guide and release notes for BioMech War, a dark 2029 biomechanical FPS for macOS, Windows and Linux.
-copyright: "&copy; 2026 ContractorKeith and Curtis Beck"
+copyright: "&copy; 2026 ContractorKeith"
 repo_url: https://github.com/Kodade/biomech-war
 repo_name: Kodade/biomech-war
 
