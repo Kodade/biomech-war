@@ -1,5 +1,6 @@
 """Exercise the real git snapshot and docs build without publishing anything."""
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,18 @@ class ReleaseTests(unittest.TestCase):
     def fake_snapshot(tag, use_main, dest):
         (dest / "relay-server/public").mkdir(parents=True)
         return "abc"
+
+    def test_copyright_holder(self):
+        # A stale branch once restored a former name to these notices.
+        found = 0
+        for name in ("web/index.html", "mkdocs.yml", "README.md", "docs/LICENSING.md", "export_presets.cfg"):
+            holders = re.findall(r"(?:©|&copy;) \d{4} ([^<\"*·]+)", (ROOT / name).read_text(encoding="utf-8"))
+            self.assertTrue(holders, name)
+            for holder in holders:
+                self.assertRegex(holder.strip(), r"^ContractorKeith(\.( All rights reserved\.)?)?$", name)
+            found += len(holders)
+        self.assertEqual(found, 6)
+        self.assertIn("**ContractorKeith** holds the copyright", (ROOT / "docs/LICENSING.md").read_text(encoding="utf-8"))
 
     def test_only_stable(self):
         for tag, draft, pre in [("v1.2.3-rc.1", False, False), ("v1.2.3", True, False),

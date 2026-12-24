@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-24
+
+- Other players and bots take a lower step at slow walking speeds, such as with a lightly tilted stick. Crouching, walking and sprinting at full speed look the same. Movement speed and hit detection are unchanged.
+- The copyright notice in the apps, website and docs names ContractorKeith.
+
+Use v0.9.3 on every machine for multiplayer. To restore the previous look for one session, launch with `-- --legacy-presentation`. Launch normally to switch back.
+
+**Playtesting still open**
+
+The open playtests listed under v0.9.2 still apply.
+
 ## [0.9.2] - 2026-12-21
 
 - First weapon swaps are faster in both presentations. Preparing models during deployment can add a short wait before play.

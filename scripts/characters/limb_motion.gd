@@ -43,6 +43,11 @@ func contact(_side: int, _foot: Node3D, target: Vector3, _swing: float, _weight:
 	return Transform3D(toe, target)
 
 
+## Ankle rise at mid-swing, in meters.
+func step_height(_speed: float, run: float) -> float:
+	return lerpf(.094, .238, run)
+
+
 func step(
 	thigh: Node3D, shin: Node3D, foot: Node3D, side: int, hip: float, floor_y: float, crouch: float, fall := 0.0, hip_z := 0.0
 ) -> void:
@@ -61,7 +66,7 @@ func step(
 	# A sidestep widens and gathers. Never let the boots cross.
 	slide.x = side * maxf(-.022, side * slide.x)
 	target += slide
-	target.y += lift * lerpf(.094, .238, run) * (1.0 - .38 * crouch)
+	target.y += lift * step_height(speed, run) * (1.0 - .38 * crouch)
 	thigh.position = Vector3(thigh.position.x, hip, fall + hip_z)
 	target.z += fall * (.12 + side * .09)
 	var toe := Basis.from_euler(Vector3(-lift * (.26 + .61 * run) * (1 - swing), -side * .14, 0))
